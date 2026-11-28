@@ -1,6 +1,6 @@
 # Estado actual del proyecto
 
-_Última actualización: 2026-11-28 · entrada [2026-11-28-11](bitacora/2026-11-28-11-un-solo-modelo-interfaz.md)_
+_Última actualización: 2026-11-28 · entrada [2026-11-28-12](bitacora/2026-11-28-12-arranque-windows.md)_
 
 Este archivo es la foto de hoy. Se **reescribe** en cada aporte; la historia está en [`bitacora/`](bitacora/).
 

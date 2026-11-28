@@ -298,11 +298,14 @@ class _Windows:
         self.dwm = ctypes.windll.dwmapi
         self._hwnd = 0
 
-    def _preparar(self) -> int:
-        """Devuelve el HWND y, la primera vez, le devuelve a la ventana sin marco de Qt el
-        estilo de una ventana con marco (Snap, animaciones, sombra)."""
-        hwnd = int(self.marco.ventana.winId())
-        if hwnd != self._hwnd:
+    def _preparar(self, hwnd: int) -> int:
+        """La primera vez, le devuelve a la ventana sin marco de Qt el estilo de una
+        ventana con marco (Snap, animaciones, sombra).
+
+        El HWND sale del mensaje y no de ``winId()``: Windows manda ``WM_NCCALCSIZE``
+        mientras crea la ventana, y pedir ``winId()`` ahí la vuelve a crear, que manda
+        otro ``WM_NCCALCSIZE``, y así hasta agotar la pila (Nervi se cerraba al abrir)."""
+        if hwnd and hwnd != self._hwnd:
             self._hwnd = hwnd
             u = self.user32
             u.GetWindowLongPtrW.restype = self.ct.c_ssize_t
@@ -352,7 +355,7 @@ class _Windows:
         msg = self.wt.MSG.from_address(int(mensaje))
         m = msg.message
         if m == WM_NCCALCSIZE:
-            hwnd = self._preparar()
+            hwnd = self._preparar(int(msg.hWnd or 0))
             if msg.wParam and self.marco.ventana.isMaximized():
                 # Maximizada, Windows deja el marco fuera de la pantalla: se lo recorta
                 # para que no se pierdan la barra ni los bordes de los paneles.
@@ -364,7 +367,7 @@ class _Windows:
                 rect.bottom -= f
             return True, 0
         if m == WM_NCHITTEST:
-            return True, self._zona(msg.lParam)
+            return True, self._zona(msg.lParam, int(msg.hWnd or 0))
         if m in (WM_NCMOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCLBUTTONDBLCLK):
             b = self.marco.botones
             if msg.wParam == HTMAXBUTTON:
@@ -380,14 +383,14 @@ class _Windows:
             self.marco.botones.marcar_encima(None)
         return None
 
-    def _zona(self, lparam: int) -> int:
+    def _zona(self, lparam: int, hwnd: int = 0) -> int:
         """Qué hay bajo el cursor (``WM_NCHITTEST``); ``lparam`` trae coordenadas físicas."""
         punto = self.wt.POINT(
             self.ct.c_short(lparam & 0xFFFF).value, self.ct.c_short((lparam >> 16) & 0xFFFF).value
         )
         # A coordenadas del cliente (que ocupa toda la ventana) y de ahí a las lógicas
         # de Qt, sin depender de la escala de las otras pantallas.
-        self.user32.ScreenToClient(self.wt.HWND(self._preparar()), self.ct.byref(punto))
+        self.user32.ScreenToClient(self.wt.HWND(hwnd or self._hwnd), self.ct.byref(punto))
         v = self.marco.ventana
         escala = v.devicePixelRatioF()
         local = QPoint(round(punto.x / escala), round(punto.y / escala))

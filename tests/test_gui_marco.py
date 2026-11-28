@@ -116,7 +116,7 @@ def test_zonas_de_windows(qtbot):
 
     w = marco._Windows.__new__(marco._Windows)
     w.ct, w.wt, w.marco, w.user32 = ctypes, wintypes, v.marco, User32()
-    w._preparar = lambda: 0
+    w._hwnd = 0
 
     def zona(widget, punto: QPoint) -> int:
         p = widget.mapTo(v, punto)
@@ -130,4 +130,41 @@ def test_zonas_de_windows(qtbot):
     assert zona(maximizar, maximizar.rect().center()) == marco.HTMAXBUTTON
     assert zona(barra, QPoint(v.botones_etapa[0].x() - 20, 20)) == marco.HTCAPTION
     assert zona(v.botones_etapa[1], QPoint(5, 5)) == marco.HTCLIENT
+    _cerrar(v)
+
+
+def test_wm_nccalcsize_no_pide_winid(qtbot):
+    """Windows manda ``WM_NCCALCSIZE`` mientras crea la ventana: atenderlo no puede
+    pedir ``winId()``, que la volvería a crear y repetiría el mensaje sin fin."""
+    v = _ventana(qtbot)
+    llamadas = []
+
+    class Funcion:
+        def __init__(self, nombre):
+            self.nombre = nombre
+            self.restype = self.argtypes = None
+
+        def __call__(self, *args):
+            llamadas.append(self.nombre)
+            return 0
+
+    class Dll:
+        def __getattr__(self, nombre):
+            f = Funcion(nombre)
+            setattr(self, nombre, f)
+            return f
+
+    w = marco._Windows.__new__(marco._Windows)
+    w.ct, w.wt, w.marco, w.user32, w.dwm, w._hwnd = ctypes, wintypes, v.marco, Dll(), Dll(), 0
+    v.winId = lambda: pytest.fail("no se puede pedir winId() dentro de WM_NCCALCSIZE")
+    msg = wintypes.MSG()
+    msg.hWnd = 1234
+    msg.message = marco.WM_NCCALCSIZE
+    msg.wParam = 0
+    assert w.evento(b"windows_generic_MSG", ctypes.addressof(msg)) == (True, 0)
+    assert w._hwnd == 1234
+    assert "SetWindowLongPtrW" in llamadas
+    llamadas.clear()
+    w.evento(b"windows_generic_MSG", ctypes.addressof(msg))  # la segunda vez no repite
+    assert llamadas == []
     _cerrar(v)
