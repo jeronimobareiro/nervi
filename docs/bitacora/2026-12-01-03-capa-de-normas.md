@@ -32,6 +32,8 @@ Preparar el modelo, el motor y la interfaz para incorporar otras normativas en e
 - Despacho estático en Rust (genéricos) y no un objeto dinámico: misma aritmética y sin costo de tiempo.
 - Las funciones de `nervi-py` no suman todavía el argumento `norma`, porque con una sola norma no cambia nada; se agrega con la segunda y sube el contrato.
 
+- **Firma DCO:** Jerónimo Bareiro autorizó por escrito en el hilo del proyecto (01/12/2026, "Firmalo por mi") que el agente agregue su `Signed-off-by` a los commits de este trabajo. Se firmó con su nombre y su correo `noreply` de GitHub.
+
 ## Documentación actualizada
 
 - `docs/normas.md` (nuevo, también en el sitio: `mkdocs.yml` y `scripts/preparar_sitio.py`).
