@@ -1,4 +1,4 @@
-# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 2, `dinamica` 1, `proyecto` 1, `historial` 1 y `fisico` 1, borrador)
+# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 1 y `fisico` 1, borrador)
 
 > **Estado: borrador.** Se congela con la primera versión publicada de la GUI (v0.1.0). Hasta entonces se puede cambiar sin migración; después, todo cambio sigue §6.
 >
@@ -93,7 +93,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | Módulo | Estado | Requerido | Contenido |
 |---|---|---|---|
 | `modelo` | versión 1 | siempre | Modelo analítico: nudos, barras, apoyos, cargas, casos y combinaciones (§4). |
-| `diseno` | versión 2 | no | Norma, materiales, criterios y, por barra, tipo de elemento y sección de hormigón (§4b). Solo está si el proyecto tiene datos de diseño. |
+| `diseno` | versión 3 | no | Normas, materiales, criterios y, por barra, tipo de elemento y sección de hormigón (§4b). Solo está si el proyecto tiene datos de diseño. |
 | `dinamica` | versión 1 | no | Casos de los que sale la masa, cantidad de modos y espectros de respuesta del pórtico plano (§4c). Solo está si el proyecto tiene datos de dinámica. |
 | `proyecto` | versión 1 | no | Datos que identifican el proyecto y salen en la carátula de la memoria (§4d). Solo está si se cargó alguno. |
 | `historial` | versión 1 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
@@ -171,13 +171,13 @@ Cubre lo que hoy modela `nervi.Modelo` (Fase 1, pórtico plano). El esquema form
 
 Materiales y secciones con nombre (en lugar de `E, A, I` por barra), y modelo 3D (Fase 2) entran al módulo `modelo` subiendo su versión. Normas y criterios de diseño (Fase 3) van en el módulo propio `diseno`, y las masas y los espectros (Fase 2b) en el módulo propio `dinamica` (§4c), siguiendo la regla de que lo que agrega una fase nueva va en un módulo propio. Las trapezoidales, las térmicas y los momentos en el tramo entraron a la versión 1 antes de congelarla (issues #2, #4 y #3), porque solo agregan un valor de `tipo` y los archivos anteriores siguen siendo válidos. Después del congelamiento, cada agregado sube la versión del módulo que toca y trae su migración (§6). Un `tipo: "portico_2d"` sigue siendo válido para siempre: el 3D se agrega como otro `tipo`, no reemplaza al plano.
 
-## 4b. Módulo `diseno` (`diseno.json`), versión 2
+## 4b. Módulo `diseno` (`diseno.json`), versión 3
 
 Lo escribe la etapa **Diseño** de la interfaz (Fase 3, `nervi.design.proyecto`). Un proyecto sin datos de diseño no tiene este módulo; un lector que no lo conoce lo conserva sin leerlo (§3.1). Guarda **lo que eligió el usuario**, no resultados: la armadura se recalcula desde el modelo cada vez.
 
 ```json
 {
-  "norma": "ACI 318-19",
+  "normas": {"cargas": "ASCE 7-16", "hormigon": "ACI 318-19", "acero": "AISC 360-22"},
   "modelo_sha256": "3f1c…(64 caracteres hexadecimales)",
   "hormigon": {"fc": 25.0},
   "acero": {"fy": 420.0, "fyt": 420.0},
@@ -193,7 +193,7 @@ Lo escribe la etapa **Diseño** de la interfaz (Fase 3, `nervi.design.proyecto`)
 ```
 
 - **Unidades fijas:** MPa para `fc`, `fy` y `fyt`; mm para `recubrimiento` (libre hasta el estribo), `d_estribo`, `d_agregado`, `b` y `h`. No dependen de `modelo.json`.
-- `norma` ∈ {`ACI 318-19`}. `fyt` es opcional (por omisión, `fy`). `d_estribo` ∈ {6, 8, 10, 12}. `seccion_critica_a_d`: el cortante de diseño de las vigas se toma a `d` de la cara del apoyo (ACI 318-19 §9.4.3.2).
+- `normas` (desde la versión 3): la norma de cada familia de [`normas.md`](normas.md), con las tres claves obligatorias. `cargas` ∈ {`ASCE 7-16`}, `hormigon` ∈ {`ACI 318-19`}, `acero` ∈ {`AISC 360-22`} (los valores válidos son los del registro `nervi.normas`). Hasta la versión 2 se guardaba solo `norma` (la de hormigón, siempre `ACI 318-19`); la migración 2 → 3 la pasa a `normas.hormigon` y completa `cargas` y `acero` con las que la versión 2 usaba sin guardarlas, así que los resultados no cambian. `fyt` es opcional (por omisión, `fy`). `d_estribo` ∈ {6, 8, 10, 12}. `seccion_critica_a_d`: el cortante de diseño de las vigas se toma a `d` de la cara del apoyo (ACI 318-19 §9.4.3.2).
 - `diametros_columna` (desde la versión 2): lista sin repetir y no vacía de diámetros en mm, cada uno de {12, 16, 20, 25, 32}. Son las barras entre las que el programa busca la armadura de menor área de cada columna. La migración 1 → 2 la agrega con los cinco diámetros, que es lo que usaba la versión 1 sin guardarlo, así que los resultados no cambian.
 - `elementos` solo lista las barras con algún dato propio, por `id` de `modelo.json`, sin repetir. `tipo` ∈ {`auto`, `viga`, `columna`, `ninguno`}; ausente vale `auto` (viga si la barra está más cerca de la horizontal, columna si no). `b` y `h` ausentes valen las del rectángulo con el mismo `A` e `I` de la barra (`h = √(12 I / A)`, `b = A / h`). `h` es el canto en el plano del pórtico.
 - Una barra de `elementos` que ya no existe en el modelo se ignora: no es un error, porque el modelo puede cambiar después de guardar el diseño.
@@ -402,7 +402,7 @@ Implementado en `python/nervi/formato/`:
 - `construir_modelo(modelo_json) -> (Modelo, Indices)`: el módulo de formato mantiene la tabla `id → índice`; `Modelo` no cambia.
 - `desde_modelo(Modelo, combinaciones) -> modelo_json` (los `id` son índice + 1) y `validar(modelo_json)`, escrita a mano según el esquema y §4.1 para no sumar `jsonschema` como dependencia.
 - `MODULOS` en `contenedor.py`: los módulos que conoce esta versión y la versión que escribe de cada uno. `Documento.migrado_desde` dice qué módulos se migraron y `Documento.avisos` qué se conservó sin leer.
-- `migraciones.py`: una cadena por módulo. La única migración publicada es `diseno_1_a_2` (§4b).
+- `migraciones.py`: una cadena por módulo. Las migraciones publicadas son `diseno_1_a_2`, `diseno_2_a_3` (§4b) y `fisico_1_a_2`.
 - `fisico.py`: validación del módulo `fisico` (§4f); la API para armarlo está en `nervi.fisico.ModeloFisico`.
 - `tests/test_formato_compatibilidad.py` y `tests/datos/nrv/`: archivos de referencia permanentes (§6.3).
 - Pruebas en `tests/test_formato.py`: ida y vuelta bit a bit, firma `mimetype`, miembros desconocidos conservados, `id` no consecutivos, versión futura, archivo de Nero, ZIP cualquiera, `mimetype` comprimido, rutas con `..`, referencias rotas y demás reglas de §4.1.
@@ -417,6 +417,7 @@ Implementado en `python/nervi/formato/`:
 | `diseno` 1 | 2026-11-17 (borrador) | Módulo opcional de datos de diseño (§4b): norma, materiales, criterios, tipo y sección por barra, huella del modelo. Archivo de referencia `tests/datos/nrv/diseno-v1.nrv`. |
 | `dinamica` 1 | 2026-11-19 (borrador) | Módulo opcional de análisis dinámico (§4c): casos de masa, cantidad de modos y espectros con `Sa` en fracción de `g`. Archivo de referencia `tests/datos/nrv/dinamica-v1.nrv`. |
 | `diseno` 2 | 2026-11-24 (borrador) | `criterios.diametros_columna`: diámetros permitidos para la armadura de columnas (§4b). Migración `diseno_1_a_2` con los cinco diámetros. Archivo de referencia `tests/datos/nrv/diseno-v2.nrv`. |
+| `diseno` 3 | 2026-12-01 (borrador) | `normas` reemplaza a `norma`: una norma por familia (cargas, hormigón y acero), §4b y [`normas.md`](normas.md). Migración `diseno_2_a_3`. Archivo de referencia `tests/datos/nrv/diseno-v3.nrv`. |
 | `proyecto` 1 | 2026-11-24 (borrador) | Módulo opcional con los datos de la carátula de la memoria (§4d). Archivo de referencia `tests/datos/nrv/proyecto-v1.nrv`. |
 | `historial` 1 | 2026-11-24 (borrador) | Módulo opcional de auditoría (§4e): cambios propuestos por un agente de IA, un importador o un complemento, con su origen, resumen y huellas. Archivo de referencia `tests/datos/nrv/historial-v1.nrv`. |
 | `fisico` 1 | 2026-11-25 (borrador) | Módulo opcional con el modelo físico del edificio (§4f): pisos, ejes, materiales, secciones, columnas, vigas, losas macizas y muros. Archivo de referencia `tests/datos/nrv/fisico-v1.nrv`. |

@@ -1,0 +1,39 @@
+# Capa de normas
+
+Nervi se rige hoy por ACI 318 (hormigón), AISC 360 (acero) y ASCE 7 (cargas, sismo y viento), decididas el 01/12/2026 (#20). La capa de normas deja el modelo, el motor y la interfaz preparados para sumar otras (otra edición de ACI 318, CIRSOC 201, NBR 6118, EN 1992-1-1…) sin tocar los resultados de las que ya están.
+
+## Familias
+
+Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `normas` ([`formato-nrv.md`](formato-nrv.md) §4b).
+
+| Familia | Qué decide | Por defecto | Estado |
+|---|---|---|---|
+| `cargas` | Tipos de carga y combinaciones (más adelante viento y espectro) | ASCE 7-16 | Implementada: las combinaciones de ACI 318-19 §5.3.1, que coinciden con ASCE/SEI 7-16 §2.3.1 |
+| `hormigon` | Materiales, `φ`, bloque de tensiones, armaduras mínimas, separaciones, verificaciones | ACI 318-19 | Implementada (experimental) |
+| `acero` | Perfiles, pandeo, uniones (Fase 9) | AISC 360-22 | Registrada, sin implementar |
+
+## Dónde vive cada parte
+
+- **Registro** (`python/nervi/normas.py`): `Norma` (identificador, familia, cita para la memoria, módulo que la implementa, prefijo de artículos, alias), `registrar`, `obtener`, `disponibles`, `activas(diseno)` y `POR_DEFECTO`. Nada fuera del registro nombra una norma a mano.
+- **Combinaciones** (`nervi.design.combinaciones`): `generar(norma=...)` busca la norma de cargas en el registro (por identificador o alias, `"aci318-19"` sigue valiendo) y llama a `combinaciones(grupos, opciones)` de su módulo en `nervi/design/normas/`.
+- **Diseño de elementos** (`nervi.design.proyecto`): `DISENADORES_POR_NORMA[id]` tiene los diseñadores de cada tipo de elemento de cada norma de hormigón; `disenar` usa los de la norma activa (`norma_hormigon(diseno)`). Una norma sin diseñadores da un error claro.
+- **Motor** (`crates/nervi-core/src/diseno/norma.rs`): el trait `NormaHormigon` reúne lo que cambia de una norma a otra (`Es`, `εcu`, `α1`, `β1`, `φ` a flexión y a flexocompresión, armadura mínima de vigas y separaciones). `MaterialViga<N>` y `MaterialColumna<N>` llevan la norma y las funciones de `viga.rs` y `columna.rs` son genéricas sobre ella (despacho estático: se compilan una vez por norma, sin costo de tiempo y con la misma aritmética). `Aci318_19` es la única implementación y es el valor por defecto del tipo. `nervi._core.NORMAS_HORMIGON` lista las que sabe calcular el motor.
+- **Memoria**: la hoja de normativa toma la cita de la norma activa (`Norma.titulo`) y el capítulo de diseño su identificador.
+- **Interfaz**: el rótulo de la norma del panel Diseño, el encabezado de artículos de la tabla de verificaciones y el título *Diseño* de Propiedades leen la norma activa. El selector de normas llega en el próximo aporte (con muestra visual antes).
+
+## Cómo sumar una norma
+
+1. **Hormigón:** un tipo nuevo en `norma.rs` que implemente `NormaHormigon`, con cada artículo citado en un comentario y su prueba de valores de referencia; su `ID` en `NORMAS_HORMIGON` de `nervi-py` y el argumento `norma` en las funciones de `nervi-py/src/diseno.rs` que lo necesiten (sube `VERSION_CONTRATO_DISENO`). Si el método es muy distinto (por ejemplo el diagrama parábola-rectángulo), los núcleos numéricos se reutilizan y lo distinto va en el trait o en un módulo propio.
+2. Su paquete de Python (como `nervi.design.aci318`) y sus diseñadores en `DISENADORES_POR_NORMA`.
+3. **Cargas:** un módulo en `nervi/design/normas/` con `combinaciones(grupos, opciones)`.
+4. `registrar(Norma(...))` en `nervi/normas.py` con su cita completa.
+5. Ejemplos resueltos publicados reproducidos con < 0,5 % y revisión de un ingeniero estructural antes de quitarle el aviso de experimental (`AGENTS.md` §4).
+
+No se transcriben textos, tablas ni figuras de las normas: se implementa el método y se cita el artículo.
+
+## Pendientes
+
+- Selector de normas en Configuración del proyecto y en la etapa Dimensionamiento.
+- Que el modelo físico genere sus combinaciones con la norma de cargas, citando ASCE 7 en vez de ACI 318-19 §5.3.1 (hoy usa un juego fijo de dos, `idealizacion.COMBINACIONES`).
+- ACI 318-25 como segunda norma registrada (C7 de la hoja de ruta).
+- Materiales del modelo por norma: hoy `Ec = 4700 √f'c` (ACI 318-19 §19.2.2.1) está fijo en `nervi.idealizacion`.
