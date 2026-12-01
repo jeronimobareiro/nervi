@@ -989,6 +989,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resolver_modal_3d, m)?)?;
     m.add_function(wrap_pyfunction!(espectro_3d, m)?)?;
     m.add("VERSION_CONTRATO_DISENO", diseno::VERSION_CONTRATO_DISENO)?;
+    m.add("NORMAS_HORMIGON", diseno::NORMAS_HORMIGON.to_vec())?;
     m.add_function(wrap_pyfunction!(diseno::columna_seccion_en, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::columna_capacidad, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::columna_razones, m)?)?;

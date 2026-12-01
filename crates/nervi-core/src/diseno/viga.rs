@@ -21,48 +21,54 @@
 //!
 //! El algoritmo es el mismo que tenía la versión en Python, paso por paso, para
 //! que los resultados coincidan; `tests/test_viga_rust.py` lo compara con ella.
+//!
+//! Los artículos citados son los de ACI 318-19, la norma por defecto. Lo que
+//! depende de la norma (`φ`, bloque, `εcu`, armadura mínima, separaciones) se pide
+//! a la norma del material ([`super::norma::NormaHormigon`]).
 
-use super::columna::{EPS_CU, ES};
+use super::norma::{Aci318_19, NormaHormigon};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-/// Separación libre mínima entre capas de barras, mm (§25.2.2).
+/// Separación libre mínima entre capas de barras de ACI 318-19, mm (§25.2.2).
 pub const SEPARACION_ENTRE_CAPAS: f64 = 25.0;
 
-/// Hormigón y acero longitudinal de la viga, MPa.
+/// Hormigón y acero longitudinal de la viga, MPa, y la norma con que se diseña.
 #[derive(Clone, Copy, Debug)]
-pub struct MaterialViga {
+pub struct MaterialViga<N: NormaHormigon = Aci318_19> {
     pub fc: f64,
     pub fy: f64,
+    pub norma: N,
 }
 
-impl MaterialViga {
-    /// Factor `β1` del bloque rectangular equivalente (§22.2.2.4.3).
-    pub fn beta1(&self) -> f64 {
-        if self.fc <= 28.0 {
-            0.85
-        } else if self.fc >= 55.0 {
-            0.65
-        } else {
-            0.85 - 0.05 * (self.fc - 28.0) / 7.0
+impl MaterialViga<Aci318_19> {
+    /// Material con ACI 318-19.
+    pub const fn new(fc: f64, fy: f64) -> Self {
+        Self {
+            fc,
+            fy,
+            norma: Aci318_19,
         }
+    }
+}
+
+impl<N: NormaHormigon> MaterialViga<N> {
+    /// Factor `β1` del bloque rectangular equivalente (§22.2.2.4.3).
+    #[inline(always)]
+    pub fn beta1(&self) -> f64 {
+        self.norma.beta1(self.fc)
     }
 
     /// `φ` para momento sin pretensado según `εt` (§21.2.2).
+    #[inline(always)]
     pub fn phi(&self, eps_t: f64) -> f64 {
-        let eps_ty = self.fy / ES;
-        if eps_t >= eps_ty + 0.003 {
-            0.90
-        } else if eps_t <= eps_ty {
-            0.65
-        } else {
-            0.65 + 0.25 * (eps_t - eps_ty) / 0.003
-        }
+        self.norma.phi_flexion(self.fy, eps_t)
     }
 
     /// `As,min` de vigas no pretensadas, mm² (§9.6.1.2).
+    #[inline(always)]
     pub fn armadura_minima(&self, b: f64, d: f64) -> f64 {
-        (0.25 * self.fc.sqrt() / self.fy).max(1.4 / self.fy) * b * d
+        self.norma.armadura_minima_viga(self.fc, self.fy, b, d)
     }
 }
 
@@ -86,11 +92,11 @@ pub struct ResistenciaFlexion {
 
 /// Resistencia de la sección `b` × `d` con `as_` traccionada, `as_comp` comprimida a
 /// `d_comp` de la fibra comprimida y la capa más traccionada a `dt` (§22.2).
-pub fn resistencia(
+pub fn resistencia<N: NormaHormigon>(
     b: f64,
     d: f64,
     as_: f64,
-    mat: &MaterialViga,
+    mat: &MaterialViga<N>,
     as_comp: f64,
     d_comp: f64,
     dt: f64,
@@ -98,7 +104,7 @@ pub fn resistencia(
     if as_ == 0.0 {
         return ResistenciaFlexion {
             mn: 0.0,
-            phi: 0.9,
+            phi: mat.phi(f64::INFINITY),
             phi_mn: 0.0,
             c: 0.0,
             a: 0.0,
@@ -108,14 +114,15 @@ pub fn resistencia(
         };
     }
     let (fc, fy, b1) = (mat.fc, mat.fy, mat.beta1());
-    let tension = |eps: f64| (ES * eps).min(fy).max(-fy); // §20.2.2.1
-    let desplazado = |a: f64| if a > d_comp { 0.85 * fc } else { 0.0 };
+    let (es, eps_cu, alfa1) = (mat.norma.es(), mat.norma.eps_cu(), mat.norma.alfa1(fc));
+    let tension = |eps: f64| (es * eps).min(fy).max(-fy); // §20.2.2.1
+    let desplazado = |a: f64| if a > d_comp { alfa1 * fc } else { 0.0 };
     let fuerzas = |c: f64| {
         let a = b1 * c;
-        let cc = 0.85 * fc * b * a; // §22.2.2.4.1
-        let fs = tension(EPS_CU * (d - c) / c);
+        let cc = alfa1 * fc * b * a; // §22.2.2.4.1
+        let fs = tension(eps_cu * (d - c) / c);
         let fsc = if as_comp != 0.0 {
-            tension(EPS_CU * (c - d_comp) / c)
+            tension(eps_cu * (c - d_comp) / c)
         } else {
             0.0
         };
@@ -139,10 +146,10 @@ pub fn resistencia(
     }
     let c = 0.5 * (lo + hi);
     let (_, a, fs, fsc) = fuerzas(c);
-    let cc = 0.85 * fc * b * a;
+    let cc = alfa1 * fc * b * a;
     let cs = as_comp * (fsc - desplazado(a));
     let mn = (cc * (d - a / 2.0) + cs * (d - d_comp)) / 1e6;
-    let eps_t = EPS_CU * (dt - c) / c;
+    let eps_t = eps_cu * (dt - c) / c;
     let phi = mat.phi(eps_t);
     ResistenciaFlexion {
         mn,
@@ -179,9 +186,17 @@ pub struct Flexion {
 
 /// Armadura traccionada para `mu` (kN·m, en valor absoluto) en la sección `b` ×
 /// `d` con la capa extrema a `dt`, por bisección sobre el área.
-pub fn armadura_simple(mu: f64, b: f64, d: f64, dt: f64, mat: &MaterialViga, lim: f64) -> Flexion {
-    let c_lim = EPS_CU * dt / (EPS_CU + lim);
-    let as_lim = 0.85 * mat.fc * b * mat.beta1() * c_lim / mat.fy;
+pub fn armadura_simple<N: NormaHormigon>(
+    mu: f64,
+    b: f64,
+    d: f64,
+    dt: f64,
+    mat: &MaterialViga<N>,
+    lim: f64,
+) -> Flexion {
+    let eps_cu = mat.norma.eps_cu();
+    let c_lim = eps_cu * dt / (eps_cu + lim);
+    let as_lim = mat.norma.alfa1(mat.fc) * mat.fc * b * mat.beta1() * c_lim / mat.fy;
     let limite = resistencia(b, d, as_lim, mat, 0.0, 0.0, dt);
     let mut simple = None;
     if mu <= limite.phi_mn {
@@ -238,9 +253,9 @@ pub struct Disposicion {
     pub resistencia: ResistenciaFlexion,
 }
 
-/// Separación libre mínima entre barras de una capa, mm (§25.2.1).
+/// Separación libre mínima entre barras de una capa según ACI 318-19, mm (§25.2.1).
 pub fn separacion_libre_minima(d_b: f64, d_agregado: f64) -> f64 {
-    25.0_f64.max(d_b).max(4.0 / 3.0 * d_agregado)
+    Aci318_19.separacion_libre_minima(d_b, d_agregado)
 }
 
 fn area_barra(d: f64) -> f64 {
@@ -248,15 +263,15 @@ fn area_barra(d: f64) -> f64 {
 }
 
 /// Ancho mínimo de viga para una capa de barras, mm.
-fn ancho_necesario(capa: &[f64], s: &SeccionViga) -> f64 {
+fn ancho_necesario<N: NormaHormigon>(capa: &[f64], s: &SeccionViga, norma: &N) -> f64 {
     let dmax = capa.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let sep = separacion_libre_minima(dmax, s.d_agregado);
+    let sep = norma.separacion_libre_minima(dmax, s.d_agregado);
     let suma: f64 = capa.iter().sum();
     2.0 * (s.recubrimiento + s.d_estribo) + suma + (capa.len() as f64 - 1.0) * sep
 }
 
 /// Área, altura útil al centroide y a la capa extrema; capas alineadas (§25.2.2).
-fn geometria(capas: &[Vec<f64>], s: &SeccionViga) -> (f64, f64, f64) {
+fn geometria<N: NormaHormigon>(capas: &[Vec<f64>], s: &SeccionViga, norma: &N) -> (f64, f64, f64) {
     let (mut area, mut momento, mut y_min) = (0.0, 0.0, f64::INFINITY);
     let mut y_capa = s.recubrimiento + s.d_estribo;
     for capa in capas {
@@ -268,7 +283,7 @@ fn geometria(capas: &[Vec<f64>], s: &SeccionViga) -> (f64, f64, f64) {
             momento += a * y;
             y_min = y_min.min(y);
         }
-        y_capa += dmax + SEPARACION_ENTRE_CAPAS;
+        y_capa += dmax + norma.separacion_entre_capas();
     }
     (area, s.h - momento / area, s.h - y_min)
 }
@@ -327,10 +342,10 @@ type Candidata = (f64, usize, Vec<Vec<usize>>, Vec<Vec<f64>>, f64, f64);
 /// ninguna alcanza y `max_capas` es 2, en dos. Válida: entra en el ancho con la
 /// separación de §25.2.1, `φMn ≥ mu` con su `d` real, `εt ≥ lim` y armadura
 /// mínima (§9.6.1.2-3). `None` si ninguna sirve.
-pub fn elegir_barras(
+pub fn elegir_barras<N: NormaHormigon>(
     mu: f64,
     seccion: &SeccionViga,
-    mat: &MaterialViga,
+    mat: &MaterialViga<N>,
     lim: f64,
     diametros: &[f64],
     max_capas: usize,
@@ -350,7 +365,7 @@ pub fn elegir_barras(
                     .iter()
                     .map(|c| c.iter().map(|&i| diametros[i]).collect())
                     .collect();
-                let (area, d, dt) = geometria(&mm, seccion);
+                let (area, d, dt) = geometria(&mm, seccion, &mat.norma);
                 let n = capas.iter().map(Vec::len).sum();
                 (area, n, capas, mm, d, dt)
             })
@@ -359,7 +374,7 @@ pub fn elegir_barras(
         for (area, _, capas, mm, d, dt) in cands {
             let b_nec = mm
                 .iter()
-                .map(|c| ancho_necesario(c, seccion))
+                .map(|c| ancho_necesario(c, seccion, &mat.norma))
                 .fold(f64::NEG_INFINITY, f64::max);
             if b_nec > seccion.b + 1e-9 {
                 continue;
@@ -387,7 +402,7 @@ pub fn elegir_barras(
                 d,
                 dt,
                 b_nec,
-                s_libre: separacion_libre_minima(dmax, seccion.d_agregado),
+                s_libre: mat.norma.separacion_libre_minima(dmax, seccion.d_agregado),
                 as_req: req.as_req,
                 resistencia: r,
             });
@@ -400,10 +415,9 @@ pub fn elegir_barras(
 mod pruebas {
     use super::*;
 
-    const MAT: MaterialViga = MaterialViga {
-        fc: 25.0,
-        fy: 420.0,
-    };
+    use crate::diseno::norma::ES_ACI318_19 as ES;
+
+    const MAT: MaterialViga = MaterialViga::new(25.0, 420.0);
 
     #[test]
     fn armadura_simple_contra_bloque_rectangular() {

@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tipos de carga y generación de combinaciones según una norma intercambiable.
 
-Cada norma es un módulo en ``nervi/design/normas/`` con una función
-``combinaciones(grupos, opciones) -> list[Combinacion]``. Para sumar una norma
-regional (CIRSOC, NBR, la que se decida en el issue #20) alcanza con agregar un
-módulo y registrarlo en ``_NORMAS``.
+Cada norma de cargas es un módulo en ``nervi/design/normas/`` con una función
+``combinaciones(grupos, opciones) -> list[Combinacion]``, registrado en
+:mod:`nervi.normas` (familia ``cargas``). Para sumar otra norma alcanza con
+agregar su módulo y registrarlo ahí.
 """
 
 from __future__ import annotations
 
-import importlib
 import warnings
 from dataclasses import dataclass, field
+
+from .. import normas as _normas
 
 #: Tipos de carga reconocidos (nomenclatura de ASCE 7 y ACI 318).
 TIPOS_CARGA: dict[str, str] = {
@@ -23,8 +24,6 @@ TIPOS_CARGA: dict[str, str] = {
     "W": "viento",
     "E": "sismo",
 }
-
-_NORMAS = {"aci318-19": "nervi.design.normas.aci318_19"}
 
 
 class ModuloExperimentalWarning(UserWarning):
@@ -44,7 +43,13 @@ class Combinacion:
 
 
 def normas_disponibles() -> list[str]:
-    return sorted(_NORMAS)
+    """Nombres que acepta :func:`generar` en ``norma``: los identificadores de las
+    normas de cargas implementadas y sus alias."""
+    return sorted(
+        clave
+        for n in _normas.disponibles("cargas", solo_implementadas=True)
+        for clave in (n.id, *n.alias)
+    )
 
 
 def agrupar(tipos: dict[str, str]) -> dict[str, list[str]]:
@@ -94,7 +99,7 @@ def generar(
         ModuloExperimentalWarning,
         stacklevel=2,
     )
-    if norma not in _NORMAS:
+    if norma not in normas_disponibles():
         raise ValueError(f"norma {norma!r} desconocida; disponibles: {normas_disponibles()}")
     for e in estados:
         if e not in ("resistencia", "servicio"):
@@ -102,7 +107,7 @@ def generar(
     grupos = agrupar(tipos)
     if alternar_sobrecarga and len(grupos["L"]) > 10:
         raise ValueError("alternar_sobrecarga admite hasta 10 casos de tipo 'L'")
-    modulo = importlib.import_module(_NORMAS[norma])
+    modulo = _normas.obtener("cargas", norma).cargar()
     opciones = {
         "estados": estados,
         "alternar_sobrecarga": alternar_sobrecarga,

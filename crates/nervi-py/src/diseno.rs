@@ -10,6 +10,7 @@ use nervi_core::diseno::columna::{
     capacidades, elegir_armadura, seccion_en, verificar, Candidata, MaterialColumna,
     SeccionColumna, Solicitacion,
 };
+use nervi_core::diseno::norma::{Aci318_19, NormaHormigon};
 use nervi_core::diseno::viga::{
     armadura_simple, elegir_barras, resistencia, MaterialViga, ResistenciaFlexion, SeccionViga,
 };
@@ -23,6 +24,11 @@ use crate::verificar_forma;
 
 /// Versión del contrato de datos del diseño.
 pub const VERSION_CONTRATO_DISENO: u32 = 2;
+
+/// Normas de hormigón que el motor sabe calcular (`NormaHormigon::ID`). Hoy los
+/// materiales se arman con ACI 318-19; cuando haya otra, cada función suma su
+/// argumento `norma` y elige el tipo con un `match` sobre este nombre.
+pub const NORMAS_HORMIGON: [&str; 1] = [Aci318_19::ID];
 
 fn verificar_version(version: u32) -> PyResult<()> {
     if version != VERSION_CONTRATO_DISENO {
@@ -70,7 +76,7 @@ fn material(fc: f64, fy: f64, zunchada: bool) -> PyResult<MaterialColumna> {
     if !(fc > 0.0 && fy > 0.0) {
         return Err(PyValueError::new_err("f'c y fy tienen que ser positivos"));
     }
-    Ok(MaterialColumna { fc, fy, zunchada })
+    Ok(MaterialColumna::new(fc, fy, zunchada))
 }
 
 fn arreglo<'py>(py: Python<'py>, v: Vec<f64>) -> Bound<'py, PyArray1<f64>> {
@@ -344,5 +350,5 @@ fn material_viga(fc: f64, fy: f64) -> PyResult<MaterialViga> {
     if !(fc > 0.0 && fy > 0.0) {
         return Err(PyValueError::new_err("f'c y fy tienen que ser positivos"));
     }
-    Ok(MaterialViga { fc, fy })
+    Ok(MaterialViga::new(fc, fy))
 }

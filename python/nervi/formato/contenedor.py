@@ -57,7 +57,7 @@ MODULOS: dict[str, Modulo] = {
     "modelo": Modulo("modelo", 1, (_modelo.MIEMBRO,), requerido=True),
     # Datos de diseño (Fase 3): se escribe solo si el proyecto los tiene.
     # Versión 2: agrega los diámetros permitidos para columnas (migración en migraciones.py).
-    "diseno": Modulo("diseno", 2, (_diseno.MIEMBRO,), requerido=False),
+    "diseno": Modulo("diseno", 3, (_diseno.MIEMBRO,), requerido=False),
     # Datos del análisis modal y espectral (Fase 2b): solo si el proyecto los tiene.
     "dinamica": Modulo("dinamica", 1, (_dinamica.MIEMBRO,), requerido=False),
     # Cambios propuestos por un agente de IA, un importador o un complemento y
