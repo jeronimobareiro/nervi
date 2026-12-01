@@ -44,7 +44,7 @@ Un esquema de la arquitectura de Nervi y reorganizar la ventana por instancias d
 
 - *Dimensionamiento* del edificio todavía dice que llega en una próxima versión.
 - Las capturas de `docs/img` de aportes anteriores siguen con las etapas y los textos viejos; conviene renovarlas en el próximo aporte que toque esas pantallas.
-- Firma DCO: Jerónimo firma los commits (`git rebase --signoff origin/main`).
+- Firma DCO: los commits van con `Signed-off-by` de Jerónimo, que lo autorizó por escrito para este PR ("Firmalo por mí", 01/12/2026; AGENTS.md §3.5).
 
 ## Para quien siga
 
