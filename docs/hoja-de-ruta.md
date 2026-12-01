@@ -48,8 +48,8 @@ Cada tarea y cada hito lleva su estado:
 |---|---|---|---|---|---|
 | **Fase 1 · Cierre del pórtico plano** | Cargas trapezoidales, momentos y térmicas; biblioteca `verification/`; material didáctico | Todos los tipos de carga de la §3 con casos analíticos (error < 1e-9); casos de libros en `verification/` corriendo en el CI | — | Nov 2026 – ene 2027 | 🚧 Casi completa: faltan ejemplos transcriptos de libros (#6) y el material didáctico (#10) |
 | **Fase 2a · Pórtico espacial** | Barra 12×12, contrato v2, brazos rígidos, diafragma rígido | Ejemplos 3D publicados reproducidos; un pórtico 3D plano da lo mismo que el motor 2D | Fase 1 | Motor en nov 2026; verificación e interfaz 3D, 1.er semestre 2027 | 🧪 Hecha y preliminar, solo desde Python; falta la verificación con ejemplos publicados (#15) y la interfaz |
-| **Fase 2b · Dinámica y sismo** | Masa, modal, espectro de respuesta, P-Δ | Frecuencias y cargas críticas contra soluciones cerradas; ejemplo espectral publicado reproducido | Fase 2a; norma sísmica (#20) | Modal y espectro en nov 2026; P-Δ y espectros normativos, 1.er semestre 2027 | 🧪 Masa, modal y espectro hechos (preliminar), también en la interfaz del plano; faltan P-Δ (#19) y el espectro normativo |
-| **Fase 3 · Diseño de hormigón armado** | Combinaciones y envolventes, vigas (flexión y cortante) y columnas según ACI 318-19, primera norma regional | Ejemplos resueltos de libros o manuales reproducidos con < 0.5 %; revisión de un ingeniero estructural | Esfuerzos 2D (ya) o 3D; decisión de norma (#20) | Vigas y columnas en nov 2026; revisión de ingeniero y norma regional, 1.er semestre 2027 | 🧪 Combinaciones, vigas y columnas hechas (experimental); falta la revisión de un ingeniero y decidir la norma regional (#20) |
+| **Fase 2b · Dinámica y sismo** | Masa, modal, espectro de respuesta, P-Δ | Frecuencias y cargas críticas contra soluciones cerradas; ejemplo espectral publicado reproducido | Fase 2a; norma sísmica (#20, ASCE 7) | Modal y espectro en nov 2026; P-Δ y espectros normativos, 1.er semestre 2027 | 🧪 Masa, modal y espectro hechos (preliminar), también en la interfaz del plano; faltan P-Δ (#19) y el espectro normativo |
+| **Fase 3 · Diseño de hormigón armado** | Combinaciones y envolventes, vigas (flexión y cortante) y columnas según ACI 318 (hoy 318-19, pasar a la edición vigente) | Ejemplos resueltos de libros o manuales reproducidos con < 0.5 %; revisión de un ingeniero estructural | Esfuerzos 2D (ya) o 3D; decisión de norma (#20) | Vigas y columnas en nov 2026; revisión de ingeniero y norma regional, 1.er semestre 2027 | 🧪 Combinaciones, vigas y columnas hechas (experimental); falta la revisión de un ingeniero y decidir la norma regional (#20) |
 | **Fase 4 · IFC y documentos** | Importación IFC (analítica e idealizada), exportación de armaduras y de un IFC estructural, memoria PDF | Ida y vuelta IFC con un modelo real abierto en Revit o Tekla | Fase 2a para 3D, Fase 3 para armaduras, Fase 7 para el IFC estructural | Memoria PDF en nov 2026; IFC, 2028 | 🚧 En curso: la memoria PDF ya existe; IFC sin empezar. Los planos DXF pasaron a la Fase 12 |
 | **Fase 5 · Interfaz gráfica** | Visor 3D y edición de modelos | Un usuario modela y calcula un edificio de 3 pisos sin escribir código | Fase 2a | Ventana y visor 3D en marcha desde nov 2026; edición gráfica en 2027 | 🚧 En marcha como vía paralela: ventana de escritorio, visor 3D y panel del asistente de IA; falta la edición gráfica (#31) |
 | **Fase 6 · Láminas** | Elemento de lámina, mallado de losas y muros unido al pórtico, cargas de superficie | Placas de referencia (Timoshenko) dentro de la tolerancia | Fase 2a | 2.º semestre 2027 | ⬜ Sin empezar (objetivo firme desde el 24/11/2026) |
@@ -85,21 +85,145 @@ flowchart LR
     F7 --> F12
     F9 --> F12
     F10 --> F12
-    N["#20 norma<br/>regional"] --> F2b
+    N["#20 norma<br/>ACI, AISC, ASCE 7"] --> F2b
     N --> F3
     N --> F8
 ```
 
 ## Etapas propuestas
 
-Ordenadas por dependencias. Las fechas son una propuesta (24/11/2026) y se revisan al cerrar cada etapa.
+Ordenadas por dependencias. Las fechas son una propuesta (24/11/2026) y se revisan al cerrar cada etapa. El orden fino, tarea por tarea, está en el [cronograma de tareas encadenadas](#cronograma-de-tareas-encadenadas) (01/12/2026).
 
 | Etapa | Qué entra | Horizonte |
 |---|---|---|
-| **1 · Base sólida** | Cerrar la Fase 1 (#6, #10), verificación 3D (#15), P-Δ (#19), norma regional (#20), revisión de ingeniería de la Fase 3, edición gráfica (#31) | Hasta marzo 2027 |
+| **1 · Base sólida** | Cerrar la Fase 1 (#6, #10), verificación 3D (#15), P-Δ (#19), norma (#20, decidida: ACI 318, AISC 360 y ASCE 7), revisión de ingeniería de la Fase 3, edición gráfica (#31) | Hasta marzo 2027 |
 | **2 · Modelo físico y primeras entregas** | Modelo físico y modelo de cálculo (#73, #74), cargas por uso (#79), predimensionado (#82), perfiles y barras de acero (#83, #84), modelo de armado y planilla de vigas y columnas (#93, #29) | 1.er semestre 2027 |
 | **3 · Del plano a la lámina** | Reconocer el DXF y sus revisiones (#75, #76), láminas (#32, #77, #78), viento y sismo (#80, #81), uniones de acero (#85), láminas de entrega (#95), cómputos (#96) | 2.º semestre 2027 |
 | **4 · Edificio completo** | Losas, muros, fundaciones y especiales (#86 a #89), servicio (#90), mixtas (#91, #92), planos de taller (#94), control de entregas (#97), IFC (#25 a #27, #98) | 2028 |
+
+## Cronograma de tareas encadenadas
+
+_Aprobado el 2026-12-01, entrada [2026-12-01-02](bitacora/2026-12-01-02-cronograma.md). Baja las etapas de arriba a tareas en orden, en dos líneas: **Motor (C)** e **Interfaz (U)**. Los códigos C y U no tienen relación con las herramientas M1 a M37 de la Idea 5._
+
+**Por qué.** Entre el 24/11 y el 01/12/2026 entraron 31 aportes. Solo 2 tocaron el motor de cálculo (reparto de losas y modelo de cálculo generado) y ninguno tocó el dimensionamiento de hormigón o acero, que no avanza desde el 19/11/2026. La etapa *Dimensionamiento* del edificio todavía no calcula: el diseño de vigas y columnas existe solo para el pórtico plano. El cronograma vuelve a poner al frente las tareas originales de esta hoja de ruta.
+
+**Regla de ritmo.** La línea Motor manda el orden. Por cada aporte de interfaz entra al menos uno de la línea Motor, y ninguna tarea U que dependa de una C empieza antes que esa C. Las ideas de la bitácora de ideas van en paralelo o encajadas según su relevancia y cuánto código piden.
+
+**Camino crítico:** C3 → C4 → C5 → U7 (dimensionamiento real del edificio, meta marzo–abril de 2027), con C7 para que deje de ser experimental.
+
+### Línea Motor (C)
+
+Todo el cálculo va en Rust con la misma API de Python y se mide con el banco de tiempos (`AGENTS.md` §2).
+
+| Código | Tarea | Issues | Depende de | Horizonte |
+|---|---|---|---|---|
+| C1 | Cerrar la Fase 1: ejemplos de libros, pruebas de propiedades, `mypy`, material didáctico; cerrar #5 y #9 en GitHub | #6, #7, #8, #10 | — | dic 2026 – feb 2027, en paralelo (apto cátedras) |
+| C2 | ✅ Norma decidida el 01/12/2026: normas americanas en su edición vigente, ACI 318 para hormigón, AISC 360 para acero y ASCE 7 para cargas, sismo y viento | #20 | — | dic 2026 |
+| C3 | Verificación 3D contra ejemplos publicados, con un edificio con diafragma | #15 | — | dic 2026 – ene 2027 |
+| C4 | Modelo generado completo: apoyos y liberaciones, combinaciones propias del edificio (#21 en 3D), modal del edificio, módulo `.nrv` propio | #74, #21 | C3 | ene 2027 |
+| C5 | **Dimensionamiento del edificio**: vigas continuas por elemento físico (flexión y cortante) y columnas biaxiales por tramo sobre esfuerzos 3D, con envolventes 3D | #22, #23, #24 | C4 | ene – mar 2027 |
+| C6 | P-Δ con matriz geométrica y `δs` de columnas | #19 | C3 | feb – mar 2027 |
+| C7 | Revisión de ingeniería y ejemplos publicados de vigas y columnas (< 0,5 %) | #21 a #24 | C5, C2 | mar – abr 2027 |
+| C8 | Cargas por uso y predimensionado | #79, #82 | C2, C4 | mar – may 2027 |
+| C9 | Acero: catálogo de perfiles y barras según AISC 360-22 | #83, #84 | C4, C6 | mar – jun 2027 |
+| C10 | Modelo de armado, planilla de armaduras y doblado | #93, #29 | C5 (C7 para dejar de ser experimental) | abr – jul 2027 |
+| C11 | Sismo normativo (espectro, `R`, escalado) y viento | #81, #80 | C2, C4, C6 | 2.º sem 2027 |
+| C12 | Láminas: elemento, mallado y cargas de superficie completas | #32, #77, #78 | C3 | 2.º sem 2027 |
+| C13 | Reconocer el DXF de arquitectura y sus revisiones (lectura en Rust) | #75, #76, #115 | — | 2.º sem 2027 |
+| C14 | Uniones de acero y conformados en frío | #85, #100 | C9 | 2.º sem 2027 |
+| C15 | Losas, muros, fundaciones, especiales y servicio | #86 a #90, #101, #102 | C12, C7 | 2028 |
+| C16 | Estructuras mixtas | #91, #92 | C9, C15 | 2028 |
+| C17 | Entregables: láminas con rótulo, cómputos, IFC, planos de taller, control de entregas | #94 a #98, #25 a #27 | C10, C9 | 2.º sem 2027 – 2028 |
+
+### Línea Interfaz (U)
+
+La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dimensionamiento › Memoria*) se llena cuando existe el cálculo que muestra.
+
+| Código | Tarea | Etapa | Depende del motor | Horizonte |
+|---|---|---|---|---|
+| U1 | Error E1 (ventana recortada al achicarla en Windows) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
+| U2 | Idea 3: Guardar, Abrir, Deshacer y Rehacer junto al logo | Transversal | — | dic 2026 |
+| U3 | Idea 2: enganches que ya calcula el motor (perpendicular, sobre, polar, cruce de guías) en una lista desplegable con ícono propio | Modelo | — (ya en Rust) | dic 2026 – ene 2027 |
+| U4 | Idea 6, parte hormigón: columna de varios tramos con sección por planta, vínculo en la base, pandeo y recubrimiento, en el modelo físico y el `.nrv` | Modelo | Es la entrada de C5 | ene – feb 2027 |
+| U5 | Combinaciones del edificio editables | Cargas | C4 | feb 2027 |
+| U6 | *Frente* y *Lateral* de un pórtico del edificio, `My` y `Vz`, modal del edificio, visor con `Modelo3D` (#30) | Cálculo | C4 | feb – mar 2027 |
+| U7 | **Etapa Dimensionamiento del edificio**: vigas y columnas, cumple o no cumple, armaduras | Dimensionamiento | C5, U4 | mar – abr 2027 |
+| U8 | Idea 5: las herramientas M1 a M37 que se elijan, en tandas chicas | Modelo | — | en paralelo, desde ene 2027 |
+| U9 | Idea 1: cotas y medición rápida que quedan en el dibujo | Modelo | — | feb – mar 2027 |
+| U10 | Activar la etapa *Memoria* con los capítulos del edificio y cerrar la revisión de formato (#28) | Memoria | C7, U7 | abr – may 2027 |
+| U11 | Cargas por uso y predimensionado en la ventana | Modelo, Cargas | C8 | may 2027 |
+| U12 | Idea 6, parte acero: selector de sección por material con perfiles del catálogo | Modelo, Dimensionamiento | C9 | jun 2027 |
+| U13 | Armado y planillas en *Dimensionamiento* | Dimensionamiento | C10 | jul 2027 |
+| U14 | Primera versión `v0.1.0`: instaladores probados en equipos reales y firmados | Transversal | U7 | jul 2027 |
+| U15 | DXF de arquitectura de fondo con enganche (M30) y reconocimiento de ejes, columnas y muros | Modelo | C13 | 2.º sem 2027 |
+| U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
+| U17 | IA: complementos y chat dentro de Nervi (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
+| U18 | Idea 6, partes madera y mixta | Modelo | C16 (mixta); la madera no está en esta hoja de ruta | 2028 o a decidir |
+
+### Ideas de la bitácora de ideas
+
+La bitácora de ideas es la lista de mejoras que propone el responsable del proyecto; cada idea queda descrita en su tarea U.
+
+| Idea | Código que pide | Relevancia | Ubicación |
+|---|---|---|---|
+| E1 · Ventana recortada en Windows | Poco | Alta: es un error | En paralelo ya (U1) |
+| 3 · Botones rápidos en la barra de título | Poco: las acciones ya existen | Media | En paralelo ya (U2) |
+| 2 · Más enganches con ícono y desplegable | Poco a medio: cuatro ya están en Rust | Media | En paralelo, dic – ene (U3) |
+| 6 · Columnas completas, hormigón | Mucho: modelo físico, `.nrv`, ventana nueva | Alta: alimenta el dimensionamiento de columnas | Encajada antes de U7 (U4) |
+| 6 · Columnas de acero, madera y mixtas | Mucho | Depende del motor | Detrás de C9 y C16 (U12, U18) |
+| 1 · Cotas y medición | Medio | Media | Después de U4, feb – mar (U9) |
+| 5 · Modelo robusto, M1 a M37 | Mucho en total | Variable | Por tandas chicas en paralelo, según lo que se elija (U8) |
+| 4 · Pantalla de carga | Poco a medio | Baja hasta que el arranque sea lento | Con la `v0.1.0` o cuando se mida un arranque lento (junto a U14) |
+
+### Dependencias
+
+```mermaid
+flowchart LR
+    subgraph Motor
+        C2["C2 norma ✅ ACI, AISC, ASCE 7"]
+        C3["C3 verificación 3D"] --> C4["C4 modelo generado completo"]
+        C4 --> C5["C5 dimensionamiento del edificio"]
+        C3 --> C6["C6 P-Δ"]
+        C5 --> C7["C7 revisión de ingeniería"]
+        C2 --> C7
+        C2 --> C8["C8 uso y predimensionado"]
+        C4 --> C8
+        C4 --> C9["C9 acero"]
+        C6 --> C9
+        C5 --> C10["C10 armado y planillas"]
+        C2 --> C11["C11 sismo y viento"]
+        C6 --> C11
+        C3 --> C12["C12 láminas"]
+        C9 --> C14["C14 uniones y conformados"]
+        C12 --> C15["C15 losas, muros, fundaciones"]
+        C7 --> C15
+        C9 --> C16["C16 mixtas"]
+        C15 --> C16
+        C13["C13 reconocer DXF"]
+    end
+    subgraph Interfaz
+        U4["U4 columnas de hormigón"] --> U7["U7 etapa Dimensionamiento"]
+        U7 --> U10["U10 etapa Memoria"]
+        U7 --> U14["U14 v0.1.0"]
+    end
+    C4 --> U5["U5 combinaciones"]
+    C4 --> U6["U6 vistas de cálculo"]
+    C5 --> U7
+    C7 --> U10
+    C8 --> U11["U11 uso y predim."]
+    C9 --> U12["U12 secciones de acero"]
+    C10 --> U13["U13 armado"]
+    C13 --> U15["U15 DXF de fondo"]
+    C11 --> U16["U16 sismo y viento"]
+```
+
+Las tareas U1, U2, U3, U8, U9 y U17 no dependen del motor y van en paralelo, respetando la regla de ritmo. Se revisa al cerrar cada tarea del camino crítico.
+
+### Decisiones que lo destraban
+
+- ~~Norma (#20)~~: resuelta el 01/12/2026, normas americanas vigentes (ACI 318, AISC 360 y ASCE 7). Como la edición vigente de ACI 318 puede ser posterior a la 318-19 que hoy implementa `nervi.design`, C7 incluye revisar los cambios de edición.
+- Herramientas de la Idea 5 que entran (M1 a M37): arman las tandas de U8.
+- Si la madera entra en la hoja de ruta (la pide la Idea 6 y hoy no está).
 
 ## Tareas por hito
 
@@ -142,14 +266,14 @@ Etiquetas de tamaño: **BPA** = `buen-primer-aporte`, **PA** = `proyecto-academi
 
 | Estado | Issue | Tarea | Tamaño | Área |
 |:-:|---|---|---|---|
-| ⬜  [#20](https://github.com/jeronimobareiro/nervi/issues/20) | Decidir las normas de hormigón y sismo para Paraguay | decisión | normas |
+| ✅  [#20](https://github.com/jeronimobareiro/nervi/issues/20) | Decidir las normas de hormigón y sismo para Paraguay (normas americanas vigentes: ACI 318, AISC 360 y ASCE 7, decidido el 01/12/2026) | decisión | normas |
 | 🧪  [#21](https://github.com/jeronimobareiro/nervi/issues/21) | Combinaciones de carga y envolventes (hecho, experimental) | PA | normas |
 | 🧪  [#22](https://github.com/jeronimobareiro/nervi/issues/22) | Flexión de vigas según ACI 318-19 (hecho, experimental; cálculo en Rust) | PA | normas |
 | 🧪  [#23](https://github.com/jeronimobareiro/nervi/issues/23) | Cortante de vigas según ACI 318-19 (hecho, experimental) | PA | normas |
 | 🧪  [#24](https://github.com/jeronimobareiro/nervi/issues/24) | Columnas: interacción biaxial y esbeltez (hecho, experimental; cálculo en Rust) | T | normas |
 | 🧪  — | Flechas, fisuración y detalle de armaduras de vigas (hecho, experimental; falta llevarlo a la etapa Diseño) | PA | normas |
 
-Después de ACI 318-19 y la norma regional siguen CIRSOC 201, NBR 6118, NCh 430/433 y EN 1992-1-1 (especificación §5). El acero (AISC 360-22) tiene su propia Fase 9. Se abren como issues cuando haya un grupo interesado en cada una.
+La norma de referencia es la americana vigente (#20, 01/12/2026). Después siguen, como alternativas, CIRSOC 201, NBR 6118, NCh 430/433 y EN 1992-1-1 (especificación §5). El acero (AISC 360-22) tiene su propia Fase 9. Se abren como issues cuando haya un grupo interesado en cada una.
 
 ### Fase 4 · IFC y documentos
 
@@ -288,6 +412,7 @@ Las etiquetas de área (`motor`, `normas`, `ifc`, `interfaz`, `planos`, `verific
 
 ## Decisiones abiertas
 
-- **Norma regional prioritaria** para hormigón y sismo ([#20](https://github.com/jeronimobareiro/nervi/issues/20)). La toma el responsable del proyecto.
+- **Herramientas de la etapa Modelo** (Idea 5, M1 a M37) y si la **madera** entra en la hoja de ruta (Idea 6): ver el [cronograma](#cronograma-de-tareas-encadenadas).
+
 - **Biblioteca de autovalores** para el análisis modal: propia sobre `faer` o un binding con licencia compatible (se decide en [#17](https://github.com/jeronimobareiro/nervi/issues/17)).
 - **Formulación de láminas**: MITC4 o DKT (se decide en [#32](https://github.com/jeronimobareiro/nervi/issues/32)).
