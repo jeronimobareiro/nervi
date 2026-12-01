@@ -83,7 +83,7 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 1. Cerrar la Fase 1: material didáctico (#10) y ejemplos transcriptos de libros con página (#6, `datos = "libro"`). Ya están todos los tipos de carga (trapezoidales #2, térmicas #4 y momentos en el tramo #3), también en `.nrv` y la GUI, igual que la biblioteca de verificación (#5) y el diagnóstico de mecanismos (#9).
 2. Difundir los issues `buen-primer-aporte` y `proyecto-academico` entre cátedras (ver `hoja-de-ruta.md` §Colaboración con universidades).
 3. Fase 2a: con la barra 3D, los brazos rígidos (#13) y el diafragma rígido (#14) hechos sigue la verificación contra ejemplos 3D publicados (#15), mejor un edificio con diafragma; faltan la excentricidad accidental y la deriva en las esquinas (con la norma, #20), diafragmas y brazos en `.nrv` y en la interfaz, en 3D momentos en el tramo, cargas térmicas, combinaciones resueltas junto con el modelo y un módulo `.nrv` propio. Fase 2b: con masas, modal y espectro hechos siguen el espectro de la norma elegida (#20) con `R`, combinación de direcciones y escalado del cortante basal, combinar el sismo con las cargas gravitatorias para el diseño, un ejemplo espectral publicado reproducido, P-Δ (#19) y llevar la dinámica del pórtico espacial a la interfaz (la del plano ya está). En paralelo, Fase 3: revisión de ingeniería de `nervi.design` (combinaciones, vigas, servicio y detalle, columnas y la etapa Diseño), comparación con ejemplos publicados de vigas y columnas, conectar flechas, fisuración y anclajes con la etapa Diseño de la interfaz y sus verificaciones en la memoria de cálculo, estribos de columnas y `δs` de pórticos desplazables (con P-Δ).
-4. Decidir la norma regional (#20) para ordenar la Fase 3 y el espectro sísmico (el análisis espectral ya está y espera el espectro normativo).
+4. Norma (#20), decidida el 01/12/2026: normas americanas en su edición vigente, ACI 318 para hormigón, AISC 360 para acero y ASCE 7 para cargas, sismo y viento. Siguen el espectro de ASCE 7 para el análisis espectral (C11) y revisar si la edición vigente de ACI 318 cambia algo de lo implementado con la 318-19 (parte de C7).
 5. Registrar la marca Nervi en Paraguay (DINAPI, clases 9 y 42), con abogado.
 
 ## Decisiones abiertas (las toma el usuario)
@@ -92,5 +92,4 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 
 - Dominio propio para el sitio (por ejemplo `nervi.lat`).
 
-- Norma regional prioritaria ([#20](https://github.com/jeronimobareiro/nervi/issues/20)).
 
