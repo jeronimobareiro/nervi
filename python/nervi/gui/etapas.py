@@ -38,6 +38,9 @@ SECCIONES_PORTICO = {
     CALCULO: ("combinaciones", "cargas", "barras", "nudos"),
     DIMENSIONAMIENTO: ("barras", "secciones"),
 }
+#: Controles propios de la barra contextual en cada etapa (además de los del visor).
+#: ``"norma"``: ícono y desplegable de la norma de hormigón activa (capa de normas).
+CONTROLES_BARRA = {DIMENSIONAMIENTO: ("norma",)}
 #: Tablas del edificio en cada etapa que se edita.
 TABLAS_EDIFICIO = {
     MODELO: ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales", "secciones"),

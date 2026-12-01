@@ -1,4 +1,4 @@
-# 2026-12-01-04 · Ventana recortada al achicarla en Windows (error E1)
+# 2026-12-01-05 · Ventana recortada al achicarla en Windows (error E1)
 
 - **Agente:** Claude (Claude Code)
 - **Pedido por:** Jerónimo Bareiro
@@ -14,7 +14,7 @@ Corregir el error E1 de la bitácora de ideas: en Windows, al achicar la ventana
 - **Causa.** El tamaño mínimo de la ventana era de unos 904 × 719 px y subía a 959 px de ancho en *Dimensionamiento*. Lo fijaban la fila superior (el nombre del archivo y el nombre de la etapa activa, sin poder recortarse), la barra de estado (634 px de textos), el mínimo del contenido de cada panel (el formulario de Propiedades pedía 471 px de alto y Tablas y resultados 317) y las vistas de dibujo (320 × 240). Cuando Windows le da a la ventana menos que ese mínimo (una distribución de Snap, media pantalla, una pantalla con escala de 125 a 150 %), Qt acomoda el contenido a su mínimo y lo que sobra queda afuera: a la derecha *Cerrar*, abajo la barra de estado y los paneles. Al arrastrar un borde, Windows vuelve a aplicar el mínimo y la ventana se ve bien, que es lo que se veía en las capturas.
 - **Textos recortables** (`nervi.gui.paneles.EtiquetaRecortable`): el nombre del archivo, «Sin guardar», los textos de la barra de estado (incluido el aviso de versión preliminar) y los títulos de los paneles se recortan con «…» y ya no fijan el ancho.
 - **Fila superior compacta** (`Ventana._ajustar_etapas`, `_rotular_etapas`): cuando la ventana se acerca al mínimo que tendría con el nombre de la etapa activa, la etapa activa queda solo con su ícono (el nombre sigue en la ayuda emergente), se ocultan los puntos entre etapas y «Sin guardar» y el espacio entre controles baja de 10 a 6 px. Al agrandar la ventana vuelve el nombre.
-- **Barra contextual en dos filas**: en el modo compacto, los controles de *Cálculo* (diagrama, combinación y valores) bajan a una segunda fila. Con el visor 3D instalado, esa barra junto con los controles de la vista 3D y de la planta pedía 955 px (lo encontró el CI, que instala PyVista).
+- **Barra contextual en dos filas**: en el modo compacto, los controles de *Cálculo* (diagrama, combinación y valores) y la norma de *Dimensionamiento* (llegó con la entrada 2026-12-01-04) bajan a una segunda fila. Con el visor 3D instalado, esa barra junto con los controles de la vista 3D y de la planta pedía 955 px (lo encontró el CI, que instala PyVista).
 - **Paneles desplazables** (`nervi.gui.paneles.desplazable`): cada panel acoplado va dentro de un `QScrollArea` sin marco (`desplazable_panel`, fondo `panel` del tema) con un mínimo de 160 × 90 px; por debajo del tamaño de su contenido aparecen barras de desplazamiento en vez de agrandar la ventana.
 - **Vistas**: `navegacion.MINIMO_VISTA` (240 × 160) para la vista del pórtico y la planta del edificio.
 - **Buscar**: en `estilo.py`, `min-width` de 24 px (el ancho que ya tenía) en vez de 0, que lo aplastaba con la ventana angosta.

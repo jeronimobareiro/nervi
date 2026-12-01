@@ -18,6 +18,8 @@ módulo y registrarlo acá; ver ``docs/normas.md``.
 >>> n = normas.obtener("hormigon", "ACI 318-19")
 >>> n.implementada, n.modulo
 (True, 'nervi.design.aci318')
+>>> [x.id for x in normas.disponibles("hormigon")]
+['ACI 318-19', 'ACI 318-25']
 >>> [x.id for x in normas.disponibles("acero")]
 ['AISC 360-22']
 >>> normas.obtener("acero", "AISC 360-22").implementada
@@ -155,6 +157,15 @@ registrar(
         "(American Concrete Institute)",
         modulo="nervi.design.aci318",
         prefijo="ACI 318-19",
+    )
+)
+registrar(
+    Norma(
+        id="ACI 318-25",
+        familia="hormigon",
+        titulo="ACI 318-25 · Building Code Requirements for Structural Concrete "
+        "(American Concrete Institute)",
+        prefijo="ACI 318-25",
     )
 )
 registrar(

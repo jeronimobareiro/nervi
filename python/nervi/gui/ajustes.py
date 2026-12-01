@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import formato
-from . import estilo
+from .. import formato, normas
+from . import estilo, iconos
 
 #: Con un valor, las preferencias se leen y escriben en ese archivo INI en vez del
 #: lugar de siempre del sistema. Lo usan las pruebas para no tocar las del usuario.
@@ -212,7 +212,8 @@ class DialogoAjustes(QDialog):
 
     def agregar_apartado(self, nombre: str, grupos, restablecer) -> None:
         """Agrega una página. ``grupos`` es una lista de ``(título, [(etiqueta, control)])``;
-        una etiqueta ``None`` ocupa la fila entera."""
+        una etiqueta ``None`` ocupa la fila entera y una ``(ícono, texto)`` lleva el ícono
+        del catálogo antes del texto."""
         pagina = QWidget(objectName="pagina_ajustes")
         pagina.setAttribute(Qt.WA_StyledBackground)
         capa = QVBoxLayout(pagina)
@@ -231,6 +232,9 @@ class DialogoAjustes(QDialog):
             for etiqueta, control in filas:
                 if etiqueta is None:
                     form.addRow(control)
+                elif isinstance(etiqueta, tuple):
+                    form.addRow(_etiqueta_con_icono(*etiqueta), control)
+                    textos.append(etiqueta[1])
                 else:
                     form.addRow(QLabel(etiqueta), control)
                     textos.append(etiqueta)
@@ -288,6 +292,47 @@ def _elegir(combo: QComboBox, valor) -> None:
     combo.setCurrentIndex(max(combo.findData(valor), 0))
 
 
+def _etiqueta_con_icono(clave: str, texto: str) -> QWidget:
+    """Etiqueta de un formulario con el ícono ``clave`` del catálogo antes del texto."""
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(8)
+    ico = QLabel()
+    ico.setPixmap(iconos.pixmap(clave, estilo.actual.texto_2, 18, w.devicePixelRatioF()))
+    h.addWidget(ico)
+    h.addWidget(QLabel(texto))
+    h.addStretch()
+    return w
+
+
+#: Ícono del catálogo de cada familia de norma.
+ICONOS_FAMILIA = {"cargas": "cargas", "hormigon": "hormigon", "acero": "acero"}
+
+
+def combo_normas(familia: str, ancho: int = 240) -> QComboBox:
+    """Desplegable con las normas registradas de ``familia`` (``nervi.normas``). Las que
+    Nervi todavía no implementa aparecen deshabilitadas, "en preparación"; en acero,
+    donde ninguna tiene diseño todavía, se pueden elegir igual."""
+    c = QComboBox()
+    c.setMinimumWidth(ancho)
+    disponibles = normas.disponibles(familia)
+    alguna = any(n.implementada for n in disponibles)
+    for n in disponibles:
+        habilitada = n.implementada or not alguna
+        c.addItem(n.id if habilitada else f"{n.id} · en preparación", n.id)
+        if not habilitada:
+            c.model().item(c.count() - 1).setEnabled(False)
+    return c
+
+
+def marca_norma(norma: normas.Norma) -> str:
+    """Marca que acompaña a una norma elegida: experimental o sin diseño todavía."""
+    if not norma.implementada:
+        return "sin diseño todavía"
+    return "experimental" if norma.experimental else ""
+
+
 class Preferencias(DialogoAjustes):
     """Preferencias de la persona, armadas desde :data:`PREFERENCIAS`."""
 
@@ -338,7 +383,7 @@ def _spin(minimo: float, maximo: float, sufijo: str, decimales: int = 0) -> QDou
 
 
 class ConfiguracionProyecto(DialogoAjustes):
-    """Datos del proyecto, unidades, materiales y criterios de diseño del ``.nrv`` abierto.
+    """Datos del proyecto, unidades, normas, materiales y criterios de diseño del ``.nrv`` abierto.
 
     Edita los mismos datos que la etapa Diseño: los dos lugares muestran siempre
     lo mismo porque los dos pasan por la sesión."""
@@ -389,6 +434,38 @@ class ConfiguracionProyecto(DialogoAjustes):
                 )
             ],
             self._unidades_por_defecto,
+        )
+
+        # Normas (capa de normas, docs/normas.md): una por familia.
+        self.normas: dict[str, QComboBox] = {}
+        self.marcas_norma: dict[str, QLabel] = {}
+        filas_normas = []
+        for familia, nombre_familia in normas.FAMILIAS.items():
+            combo = combo_normas(familia)
+            marca = QLabel(objectName="etiqueta")
+            combo.currentIndexChanged.connect(lambda _i, f=familia: self._marcar_norma(f))
+            fila = QWidget()
+            h = QHBoxLayout(fila)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(8)
+            h.addWidget(combo)
+            h.addWidget(marca)
+            h.addStretch()
+            self.normas[familia] = combo
+            self.marcas_norma[familia] = marca
+            filas_normas.append(((ICONOS_FAMILIA[familia], nombre_familia), fila))
+        nota_normas = QLabel(
+            "Cada familia rige su parte del cálculo: las combinaciones, el diseño de "
+            "hormigón y, cuando llegue, el de acero. Cambiar una norma deja el "
+            "dimensionamiento desactualizado hasta calcular de nuevo. La memoria lista las "
+            "normas elegidas.",
+            objectName="tenue",
+        )
+        nota_normas.setWordWrap(True)
+        self.agregar_apartado(
+            "Normas",
+            [("Normas del proyecto", [*filas_normas, (None, nota_normas)])],
+            self._normas_por_defecto,
         )
 
         # Materiales
@@ -467,6 +544,9 @@ class ConfiguracionProyecto(DialogoAjustes):
         self._cargar_diseno(s.diseno)
 
     def _cargar_diseno(self, d: dict) -> None:
+        for familia, norma in normas.activas(d).items():
+            _elegir(self.normas[familia], norma.id)
+            self._marcar_norma(familia)
         c = d["criterios"]
         self.fc.setValue(d["hormigon"]["fc"])
         self.fy.setValue(d["acero"]["fy"])
@@ -478,6 +558,16 @@ class ConfiguracionProyecto(DialogoAjustes):
         elegidos = c.get("diametros_columna", formato.diseno.DIAMETROS_COLUMNA)
         for d_b, cb in self.diametros.items():
             cb.setChecked(d_b in elegidos)
+
+    def _marcar_norma(self, familia: str) -> None:
+        norma = normas.obtener(familia, self.normas[familia].currentData())
+        marca = marca_norma(norma)
+        self.marcas_norma[familia].setText(marca)
+        self.marcas_norma[familia].setVisible(bool(marca))
+
+    def _normas_por_defecto(self) -> None:
+        for familia, id_norma in normas.POR_DEFECTO.items():
+            _elegir(self.normas[familia], id_norma)
 
     def _unidades_por_defecto(self) -> None:
         if self.fuerza.isEnabled():
@@ -523,6 +613,7 @@ class ConfiguracionProyecto(DialogoAjustes):
             s.editar(modelo)
 
         d = copy.deepcopy(s.diseno)
+        d["normas"] = {f: c.currentData() for f, c in self.normas.items()}
         d["hormigon"]["fc"] = self.fc.value()
         d["acero"]["fy"] = self.fy.value()
         d["acero"]["fyt"] = self.fyt.value()

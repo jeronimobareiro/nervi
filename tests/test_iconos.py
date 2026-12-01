@@ -14,7 +14,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtGui import QIcon
 
-from nervi.gui import arbol, dibujo, dibujo_calculo, estilo, etapas, iconos, ventana
+from nervi.gui import ajustes, arbol, dibujo, dibujo_calculo, estilo, etapas, iconos, ventana
 from nervi.gui.navegacion import BotonesNavegacion
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -67,6 +67,9 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         "minimizar",
         "maximizar",
         "restaurar",
+        # Capa de normas: barra de Dimensionamiento y Configuración, apartado Normas.
+        "norma",
+        *ajustes.ICONOS_FAMILIA.values(),
     } == (en_uso)
 
 

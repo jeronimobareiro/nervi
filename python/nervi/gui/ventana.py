@@ -9,6 +9,7 @@ propiedades de la selección; abajo, tablas, revisión del modelo y consola.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from pathlib import Path
 
@@ -49,12 +50,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import MecanismoError, formato
+from .. import MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import ajustes, camara3d, estilo, iconos, marco, paneles, vista3d
 from . import etapas as et
-from .ajustes import ConfiguracionProyecto, Preferencias
+from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
 from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
@@ -871,9 +872,42 @@ class Ventana(QMainWindow):
         self.b_valores.toggled.connect(self._valores)
         capa.addWidget(self.b_valores)
         capa_calculo.addWidget(self.ctx_calculo)
+        capa_calculo.addWidget(self._control_norma())
         capa_calculo.addStretch()
         self._fila_contexto_2.addStretch()
         return barra
+
+    def _control_norma(self) -> QWidget:
+        """Norma de hormigón activa en la barra de Dimensionamiento: el ícono (abre
+        Configuración › Normas) y un desplegable que la muestra y la cambia. Es el mismo
+        dato que en Configuración del proyecto (``docs/normas.md``)."""
+        self.ctx_norma = QWidget()
+        h = QHBoxLayout(self.ctx_norma)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        self.b_norma = QToolButton(objectName="segmento")
+        _solo_icono(self.b_norma, "norma", "Norma de hormigón · Configuración › Normas")
+        self.b_norma.setAccessibleName("Norma de hormigón")
+        self.b_norma.clicked.connect(lambda: self.configurar_proyecto("Normas"))
+        h.addWidget(self.b_norma)
+        self.combo_norma = combo_normas("hormigon", 130)
+        self.combo_norma.setMaximumWidth(160)
+        self.combo_norma.setToolTip("Norma de hormigón")
+        self.combo_norma.setAccessibleName("Norma de hormigón")
+        self.combo_norma.activated.connect(self._elegir_norma)
+        h.addWidget(self.combo_norma)
+        self.ctx_norma.hide()
+        return self.ctx_norma
+
+    def _elegir_norma(self, i: int) -> None:
+        """Cambia la norma de hormigón del proyecto desde la barra de Dimensionamiento."""
+        id_norma = self.combo_norma.itemData(i)
+        d = self.sesion.diseno
+        if proyecto.norma_hormigon(d).id == id_norma:
+            return
+        d = copy.deepcopy(d)
+        d.setdefault("normas", dict(normas.POR_DEFECTO))["hormigon"] = id_norma
+        self.sesion.editar_diseno(d)
 
     def _barra_dibujo(self, dibujo=None, herramientas=HERRAMIENTAS, enganches=ENGANCHES):
         """Herramientas de dibujo y enganches de un lienzo (``nervi.gui.dibujo``). Sin
@@ -1191,18 +1225,20 @@ class Ventana(QMainWindow):
             w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
             self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
-        # Los controles de Cálculo (diagrama, combinación, valores) bajan a otra fila.
+        # Los controles de Cálculo (diagrama, combinación, valores) y la norma de
+        # Dimensionamiento bajan a otra fila, en el mismo orden.
         fila = self._fila_contexto_2 if self._etapas_compactas else self._fila_contexto
-        if fila.indexOf(self.ctx_calculo) < 0:
-            otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
-            otra.removeWidget(self.ctx_calculo)
-            fila.insertWidget(fila.count() - 1, self.ctx_calculo)
+        otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
+        for w in (self.ctx_calculo, self.ctx_norma):
+            if fila.indexOf(w) < 0:
+                otra.removeWidget(w)
+                fila.insertWidget(fila.count() - 1, w)
         self._ajustar_etapas()
 
     def _ajustar_etapas(self) -> None:
         """Si la fila superior no tiene lugar, la etapa activa pierde su nombre (queda en
         la ayuda emergente), se van los puntos entre etapas y el «Sin guardar» y los
-        controles de Cálculo de la barra contextual bajan a una segunda fila. Así el
+        controles de Cálculo y la norma de la barra contextual bajan a una segunda fila. Así el
         nombre no fija el ancho mínimo de la ventana: en Windows, una distribución de
         Snap más angosta que ese mínimo dejaba la ventana recortada, sin el botón de
         cerrar ni la parte de abajo (error E1)."""
@@ -1296,6 +1332,8 @@ class Ventana(QMainWindow):
 
     def _actualizar_diseno(self) -> None:
         s = self.sesion
+        norma = proyecto.norma_hormigon(s.diseno).id
+        self.combo_norma.setCurrentIndex(max(self.combo_norma.findData(norma), 0))
         en_diseno = self.etapas.checkedId() == DIMENSIONAMIENTO
         self.vista.colores_barra = (
             {r.elemento.barra: color_estado(r.estado) for r in s.resultados_diseno or []}
@@ -1486,6 +1524,8 @@ class Ventana(QMainWindow):
         self.ctx_calculo.setVisible(en_calculo and (not edificio or nombre == "3d"))
         en_cargas = self.etapas.checkedId() == CARGAS and nombre == "planta"
         self.combo_caso.setVisible(en_cargas)
+        controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
+        self.ctx_norma.setVisible("norma" in controles)
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
         elif edificio:

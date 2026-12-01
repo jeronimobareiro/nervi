@@ -879,13 +879,26 @@ _LISTA = (
     ),
     # --- Diseño de hormigón (Fase 3 y 10) ---
     _I(
+        "norma",
+        "Norma",
+        "Diseño de hormigón",
+        '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/>'
+        '<path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19"/>'
+        '<path d="M13.6 7.2c-.4-.6-1.1-.9-1.8-.9-1 0-1.8.6-1.8 1.4 0 1.9 3.8 1.2 3.8 3.3 '
+        '0 .9-.8 1.5-1.8 1.5"/>'
+        '<path d="M10.4 13.8c.4.6 1.1.9 1.8.9 1 0 1.8-.6 1.8-1.4 0-1.9-3.8-1.2-3.8-3.3"/>',
+        "Barra de Dimensionamiento: norma de hormigón (capa de normas, docs/normas.md)",
+        True,
+    ),
+    _I(
         "hormigon",
         "Hormigón armado",
         "Diseño de hormigón",
         '<rect x="5" y="3" width="14" height="18" rx="0.8"/><circle cx="8.6" cy="6.6" r="1.1"/>'
         '<circle cx="15.4" cy="6.6" r="1.1"/><circle cx="8.6" cy="17.4" r="1.1"/>'
         '<circle cx="15.4" cy="17.4" r="1.1"/>',
-        "Etapa Diseño: hormigón (#22, #24)",
+        "Etapa Diseño: hormigón (#22, #24); Configuración › Normas",
+        True,
     ),
     _I(
         "armadura",
@@ -981,7 +994,8 @@ _LISTA = (
         "Perfil de acero",
         "Diseño de acero y mixtas",
         '<path d="M5 3.5h14v3.5h-5v10h5v3.5H5V17h5V7H5z"/>',
-        "Catálogo de perfiles y barras de acero (#83, #84)",
+        "Catálogo de perfiles y barras de acero (#83, #84); Configuración › Normas",
+        True,
     ),
     _I(
         "perfil_frio",
