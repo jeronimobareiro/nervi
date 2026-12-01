@@ -1,6 +1,6 @@
 # Estado actual del proyecto
 
-_Última actualización: 2026-11-28 · entrada [2026-11-28-12](bitacora/2026-11-28-12-arranque-windows.md)_
+_Última actualización: 2026-12-01 · entrada [2026-12-01-02](bitacora/2026-12-01-02-cronograma.md)_
 
 Este archivo es la foto de hoy. Se **reescribe** en cada aporte; la historia está en [`bitacora/`](bitacora/).
 
@@ -74,6 +74,7 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 
 ## Próximos pasos sugeridos
 
+0. **Cronograma (aprobado el 01/12/2026):** seguir el [cronograma de tareas encadenadas](hoja-de-ruta.md#cronograma-de-tareas-encadenadas), con la línea Motor (C1 a C17) mandando el orden y la línea Interfaz (U1 a U18) detrás. Camino crítico: verificación 3D (C3, #15) → modelo generado completo (C4) → dimensionamiento del edificio en Rust (C5) → etapa *Dimensionamiento* del edificio (U7). Regla de ritmo: por cada aporte de interfaz, al menos uno de motor. En paralelo y con poco código: error E1 de Windows (U1), botones rápidos (U2) y enganches en desplegable (U3).
 0. Visión ampliada: seguir las cuatro etapas de [`hoja-de-ruta.md`](hoja-de-ruta.md) §Etapas propuestas. Con el modelo físico (#73), el dibujo con el mouse, los paneles acoplables y el modelo de cálculo generado en la interfaz (#74: un solo modelo y resultados por elemento) hechos, siguen los ajustes de apoyos y liberaciones del modelo generado, las combinaciones propias del edificio y su análisis modal, *Frente* y *Lateral* de un pórtico del edificio, y en paralelo el predimensionado (#82), el acero (#83, #84) y el modelo de armado (#93).
 
 0. Rendimiento: plan cerrado el 19/11/2026 con las fases 0 a 2. La búsqueda de la armadura óptima de columnas, que es casi todo el tiempo que queda, se deja como está, y las fases 3 y 4 no se hacen por ahora. Rige la regla de exactitud (`AGENTS.md` §2): ninguna optimización baja tolerancias ni exactitud. Queda sumar el banco de tiempos al CI.
@@ -86,6 +87,8 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 5. Registrar la marca Nervi en Paraguay (DINAPI, clases 9 y 42), con abogado.
 
 ## Decisiones abiertas (las toma el usuario)
+
+- Herramientas de la etapa Modelo que entran (Idea 5, M1 a M37) y si la madera entra en la hoja de ruta (Idea 6); ver el cronograma en `hoja-de-ruta.md`.
 
 - Dominio propio para el sitio (por ejemplo `nervi.lat`).
 

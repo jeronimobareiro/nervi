@@ -8,7 +8,7 @@ Este archivo es para cualquier IA que trabaje en Nervi (Claude, Gemini, ChatGPT/
 2. Leé las **últimas 3 entradas** de [`docs/bitacora/`](docs/bitacora/) (orden cronológico por nombre de archivo).
 3. Si tu tarea toca el motor o la API, leé [`docs/convenciones.md`](docs/convenciones.md) y [`docs/contrato-datos.md`](docs/contrato-datos.md).
    Si toca la interfaz de escritorio, seguí la línea de diseño de [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md).
-4. Las fases están en [`docs/especificacion-tecnica.md`](docs/especificacion-tecnica.md) §7 y el plan con hitos e issues en [`docs/hoja-de-ruta.md`](docs/hoja-de-ruta.md). Si tu tarea corresponde a un issue, citalo en el PR y en la bitácora.
+4. Las fases están en [`docs/especificacion-tecnica.md`](docs/especificacion-tecnica.md) §7 y el plan con hitos e issues en [`docs/hoja-de-ruta.md`](docs/hoja-de-ruta.md). Si tu tarea corresponde a un issue, citalo en el PR y en la bitácora. El orden de trabajo está en el [cronograma de tareas encadenadas](docs/hoja-de-ruta.md#cronograma-de-tareas-encadenadas): la línea Motor (C) manda, una tarea de interfaz (U) no empieza antes que la tarea del motor de la que depende y por cada aporte de interfaz entra al menos uno de motor.
 
 ## 2. Mientras trabajás
 
