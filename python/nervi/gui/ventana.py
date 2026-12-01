@@ -9,6 +9,7 @@ propiedades de la selección; abajo, tablas, revisión del modelo y consola.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from pathlib import Path
 
@@ -49,12 +50,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import MecanismoError, formato
+from .. import MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import ajustes, camara3d, estilo, iconos, marco, paneles, vista3d
 from . import etapas as et
-from .ajustes import ConfiguracionProyecto, Preferencias
+from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
 from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
@@ -853,8 +854,41 @@ class Ventana(QMainWindow):
         self.b_valores.toggled.connect(self._valores)
         capa.addWidget(self.b_valores)
         capa_calculo.addWidget(self.ctx_calculo)
+        capa_calculo.addWidget(self._control_norma())
         capa_calculo.addStretch()
         return barra
+
+    def _control_norma(self) -> QWidget:
+        """Norma de hormigón activa en la barra de Dimensionamiento: el ícono (abre
+        Configuración › Normas) y un desplegable que la muestra y la cambia. Es el mismo
+        dato que en Configuración del proyecto (``docs/normas.md``)."""
+        self.ctx_norma = QWidget()
+        h = QHBoxLayout(self.ctx_norma)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        self.b_norma = QToolButton(objectName="segmento")
+        _solo_icono(self.b_norma, "norma", "Norma de hormigón · Configuración › Normas")
+        self.b_norma.setAccessibleName("Norma de hormigón")
+        self.b_norma.clicked.connect(lambda: self.configurar_proyecto("Normas"))
+        h.addWidget(self.b_norma)
+        self.combo_norma = combo_normas("hormigon", 130)
+        self.combo_norma.setMaximumWidth(160)
+        self.combo_norma.setToolTip("Norma de hormigón")
+        self.combo_norma.setAccessibleName("Norma de hormigón")
+        self.combo_norma.activated.connect(self._elegir_norma)
+        h.addWidget(self.combo_norma)
+        self.ctx_norma.hide()
+        return self.ctx_norma
+
+    def _elegir_norma(self, i: int) -> None:
+        """Cambia la norma de hormigón del proyecto desde la barra de Dimensionamiento."""
+        id_norma = self.combo_norma.itemData(i)
+        d = self.sesion.diseno
+        if proyecto.norma_hormigon(d).id == id_norma:
+            return
+        d = copy.deepcopy(d)
+        d.setdefault("normas", dict(normas.POR_DEFECTO))["hormigon"] = id_norma
+        self.sesion.editar_diseno(d)
 
     def _barra_dibujo(self, dibujo=None, herramientas=HERRAMIENTAS, enganches=ENGANCHES):
         """Herramientas de dibujo y enganches de un lienzo (``nervi.gui.dibujo``). Sin
@@ -1230,6 +1264,8 @@ class Ventana(QMainWindow):
 
     def _actualizar_diseno(self) -> None:
         s = self.sesion
+        norma = proyecto.norma_hormigon(s.diseno).id
+        self.combo_norma.setCurrentIndex(max(self.combo_norma.findData(norma), 0))
         en_diseno = self.etapas.checkedId() == DIMENSIONAMIENTO
         self.vista.colores_barra = (
             {r.elemento.barra: color_estado(r.estado) for r in s.resultados_diseno or []}
@@ -1420,6 +1456,8 @@ class Ventana(QMainWindow):
         self.ctx_calculo.setVisible(en_calculo and (not edificio or nombre == "3d"))
         en_cargas = self.etapas.checkedId() == CARGAS and nombre == "planta"
         self.combo_caso.setVisible(en_cargas)
+        controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
+        self.ctx_norma.setVisible("norma" in controles)
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
         elif edificio:

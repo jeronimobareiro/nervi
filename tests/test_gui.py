@@ -875,3 +875,44 @@ def test_importar_un_archivo_que_no_es_dxf(ventana, tmp_path, monkeypatch):
     ruta.write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
     assert ventana.importar_dxf(ruta) is None
     assert "binario" in avisos[0]
+
+
+# --- Normas (capa de normas, docs/normas.md) --------------------------------------------
+
+
+def test_normas_en_la_configuracion_del_proyecto(ventana):
+    dialogo = ventana.configurar_proyecto("Normas")
+    assert dialogo.lista.currentItem().text() == "Normas"
+    elegidas = {f: c.currentData() for f, c in dialogo.normas.items()}
+    assert elegidas == {"cargas": "ASCE 7-16", "hormigon": "ACI 318-19", "acero": "AISC 360-22"}
+    h = dialogo.normas["hormigon"]
+    # ACI 318-25 está registrada pero todavía no implementada: no se puede elegir.
+    k = h.findData("ACI 318-25")
+    assert k >= 0 and not h.model().item(k).isEnabled()
+    assert "en preparación" in h.itemText(k)
+    assert dialogo.marcas_norma["hormigon"].text() == "experimental"
+    assert dialogo.marcas_norma["acero"].text() == "sin diseño todavía"
+    # Sin cambios no se agrega el módulo de diseño.
+    assert dialogo.aplicar() and ventana.sesion.doc.diseno is None
+    dialogo.close()
+
+
+def test_norma_en_la_barra_de_dimensionamiento(ventana):
+    import copy
+
+    assert ventana.ctx_norma.isHidden()
+    ventana.ir_a_etapa(etapas.DIMENSIONAMIENTO)
+    assert not ventana.ctx_norma.isHidden()
+    assert ventana.combo_norma.currentData() == "ACI 318-19"
+    assert ventana.b_norma.text() == "" and ventana.b_norma.toolTip()
+    # Es el mismo dato que Configuración: un cambio en el proyecto se ve en la barra.
+    s = ventana.sesion
+    d = copy.deepcopy(s.diseno)
+    d["normas"]["hormigon"] = "ACI 318-25"
+    s.editar_diseno(d)
+    assert ventana.combo_norma.currentData() == "ACI 318-25"
+    # Y elegir en la barra cambia el proyecto.
+    ventana._elegir_norma(ventana.combo_norma.findData("ACI 318-19"))
+    assert s.diseno["normas"]["hormigon"] == "ACI 318-19"
+    ventana.ir_a_etapa(etapas.MODELO)
+    assert ventana.ctx_norma.isHidden()

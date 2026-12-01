@@ -49,8 +49,16 @@ Decidido el 23/11/2026 con muestras en los dos temas.
 - **Solo acciones que existen.** Un menú no muestra opciones grises de cosas que todavía no hace (complementos, por ejemplo); se agregan cuando llegan. *Editar* tiene Deshacer y Rehacer, que muestran qué deshacen o rehacen y quedan inactivos cuando no hay nada.
 - **Dos ventanas de ajustes**, con la misma forma: apartados a la izquierda (`apartados`), contenido en cajas (`caja_ajustes`) con título de `seccion`, buscador arriba y *Restablecer este apartado*, *Cancelar*, *Aplicar* y *Aceptar* abajo.
   - **Preferencias** (`ajustes.Preferencias`): de la persona, en esta computadora. Apartados General (qué abrir al iniciar) y Apariencia (tema y tamaño de letra).
-  - **Configuración del proyecto** (`ajustes.ConfiguracionProyecto`): dentro del `.nrv`. Apartados Datos del proyecto (carátula de la memoria), Unidades (solo con el modelo vacío, porque cambiarlas exige convertir los valores), Materiales y Diseño (criterios y diámetros permitidos para columnas).
+  - **Configuración del proyecto** (`ajustes.ConfiguracionProyecto`): dentro del `.nrv`. Apartados Datos del proyecto (carátula de la memoria), Unidades (solo con el modelo vacío, porque cambiarlas exige convertir los valores), Normas (una por familia, ver [Normas](#normas)), Materiales y Diseño (criterios y diámetros permitidos para columnas).
 - **Regla para un ajuste nuevo:** si cambiarlo puede cambiar un número del cálculo o de la memoria, va en Configuración del proyecto y en el `.nrv` (con su versión de módulo y migración); si solo cambia cómo se ve o se usa la aplicación, va en Preferencias. Una preferencia se declara una sola vez en `ajustes.PREFERENCIAS` y la ventana se arma sola. Un apartado nuevo aparece recién cuando tiene algo que ajustar.
+
+### Normas
+
+Decidido el 01/12/2026 con una maqueta en los dos temas (capa de normas, [`normas.md`](normas.md)):
+
+- **Configuración del proyecto › Normas:** un desplegable por familia (*Cargas y combinaciones*, *Hormigón armado*, *Acero*) con el ícono de la familia (`cargas`, `hormigon`, `acero`) y una marca a la derecha (*experimental*, *sin diseño todavía*). Las opciones salen del registro `nervi.normas` (`ajustes.combo_normas`); una norma registrada que Nervi todavía no implementa aparece deshabilitada, *en preparación*.
+- **Barra contextual de *Dimensionamiento*:** el ícono `norma` (libro con §, abre Configuración › Normas) y el desplegable de la norma de hormigón activa (`Ventana.combo_norma`). Es el mismo dato que Configuración: cambiarlo en un lado se ve en el otro. Se declara en `etapas.CONTROLES_BARRA`.
+- Ningún control escribe una norma a mano: el nombre que se ve (Propiedades, encabezado de la tabla de verificaciones) sale de la norma activa.
 
 ## Asistente de IA
 
@@ -149,7 +157,7 @@ Decidido el 01/12/2026 con el esquema de la arquitectura y una maqueta en los do
 | | Modelo | Cargas | Cálculo | Dimensionamiento |
 |---|---|---|---|---|
 | Barra de dibujo | Edificio: Eje, Columna, Viga, Losa, Muro. Pórtico: Nudo, Barra, Apoyo | Pórtico: Puntual y Repartida | — | — |
-| Barra contextual | Vista, pisos | Vista, pisos, *Caso* (en planta) | Vista; en 3D, Mostrar, Diagrama, Combinación y Valores | Vista |
+| Barra contextual | Vista, pisos | Vista, pisos, *Caso* (en planta) | Vista; en 3D, Mostrar, Diagrama, Combinación y Valores | Vista, *Norma* (ícono `norma` y desplegable con la norma de hormigón) |
 | Árbol (título del panel) | *Edificio* o *Estructura*: la geometría | *Cargas*: casos, cargas por piso, losas del piso, combinaciones y variables del proyecto (edificio); cargas y combinaciones (pórtico) | *Cálculo*: estado, combinaciones (eligen el diagrama), casos y modelo de cálculo (edificio); combinaciones, cargas, barras y nudos (pórtico) | *Dimensionamiento*: barras y secciones |
 | Propiedades | Geometría, sin cargas | Solo las cargas (de la planta, la losa o lo que recibe la viga o el muro) | Solo lectura: datos y *Esfuerzos* de la combinación que se ve | Diseño de la barra elegida (pórtico) |
 | Panel inferior | Tablas sin columnas de carga | *Pisos* y *Losas* con sus cargas (edificio); casos, cargas y combinaciones (pórtico) | Resultados, *Modelo de cálculo*, *Revisión* y *Dinámica* (pórtico) | Diseño |

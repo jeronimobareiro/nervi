@@ -9,7 +9,7 @@ Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `
 | Familia | Qué decide | Por defecto | Estado |
 |---|---|---|---|
 | `cargas` | Tipos de carga y combinaciones (más adelante viento y espectro) | ASCE 7-16 | Implementada: las combinaciones de ACI 318-19 §5.3.1, que coinciden con ASCE/SEI 7-16 §2.3.1 |
-| `hormigon` | Materiales, `φ`, bloque de tensiones, armaduras mínimas, separaciones, verificaciones | ACI 318-19 | Implementada (experimental) |
+| `hormigon` | Materiales, `φ`, bloque de tensiones, armaduras mínimas, separaciones, verificaciones | ACI 318-19 | ACI 318-19 implementada (experimental); ACI 318-25 registrada, en preparación |
 | `acero` | Perfiles, pandeo, uniones (Fase 9) | AISC 360-22 | Registrada, sin implementar |
 
 ## Dónde vive cada parte
@@ -19,7 +19,7 @@ Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `
 - **Diseño de elementos** (`nervi.design.proyecto`): `DISENADORES_POR_NORMA[id]` tiene los diseñadores de cada tipo de elemento de cada norma de hormigón; `disenar` usa los de la norma activa (`norma_hormigon(diseno)`). Una norma sin diseñadores da un error claro.
 - **Motor** (`crates/nervi-core/src/diseno/norma.rs`): el trait `NormaHormigon` reúne lo que cambia de una norma a otra (`Es`, `εcu`, `α1`, `β1`, `φ` a flexión y a flexocompresión, armadura mínima de vigas y separaciones). `MaterialViga<N>` y `MaterialColumna<N>` llevan la norma y las funciones de `viga.rs` y `columna.rs` son genéricas sobre ella (despacho estático: se compilan una vez por norma, sin costo de tiempo y con la misma aritmética). `Aci318_19` es la única implementación y es el valor por defecto del tipo. `nervi._core.NORMAS_HORMIGON` lista las que sabe calcular el motor.
 - **Memoria**: la hoja de normativa toma la cita de la norma activa (`Norma.titulo`) y el capítulo de diseño su identificador.
-- **Interfaz**: el rótulo de la norma del panel Diseño, el encabezado de artículos de la tabla de verificaciones y el título *Diseño* de Propiedades leen la norma activa. El selector de normas llega en el próximo aporte (con muestra visual antes).
+- **Interfaz** ([`diseno-interfaz.md`](diseno-interfaz.md) §Normas): Configuración del proyecto › Normas tiene un desplegable por familia y la barra de *Dimensionamiento*, el ícono `norma` y el desplegable de la norma de hormigón. Las normas registradas sin implementar aparecen deshabilitadas (*en preparación*). El encabezado de artículos de la tabla de verificaciones y el título *Diseño* de Propiedades leen la norma activa.
 
 ## Cómo sumar una norma
 
@@ -33,7 +33,6 @@ No se transcriben textos, tablas ni figuras de las normas: se implementa el mét
 
 ## Pendientes
 
-- Selector de normas en Configuración del proyecto y en la etapa Dimensionamiento.
 - Que el modelo físico genere sus combinaciones con la norma de cargas, citando ASCE 7 en vez de ACI 318-19 §5.3.1 (hoy usa un juego fijo de dos, `idealizacion.COMBINACIONES`).
-- ACI 318-25 como segunda norma registrada (C7 de la hoja de ruta).
+- Implementar ACI 318-25 (ya registrada, sin diseño; C7 de la hoja de ruta).
 - Materiales del modelo por norma: hoy `Ec = 4700 √f'c` (ACI 318-19 §19.2.2.1) está fijo en `nervi.idealizacion`.
