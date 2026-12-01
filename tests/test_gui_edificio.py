@@ -122,8 +122,13 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
     assert s.edificio_al_dia and v.etapas.checkedId() == etapas.CALCULO
     assert v.panel_inferior.currentWidget() is v.res_edificio
     assert "al día" in v.lbl_estado.text()
-    assert [v.combo.itemText(k) for k in range(v.combo.count())] == ["1.4D", "1.2D+1.6L", "D", "L"]
-    v.combo.setCurrentText("1.2D+1.6L")
+    assert [v.combo.itemText(k) for k in range(v.combo.count())] == [
+        "2.3.1(1): 1.4·D",
+        "2.3.1(2): 1.2·D + 1.6·L",
+        "D",
+        "L",
+    ]
+    v.combo.setCurrentText("2.3.1(2): 1.2·D + 1.6·L")
     t = v.res_edificio.por_elemento
     mf = v.edificio.modelo()
     assert t.rowCount() == len(mf.lista("vigas"))

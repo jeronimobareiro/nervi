@@ -18,8 +18,7 @@ def test_familias_y_normas_por_defecto():
         act["acero"].cargar()
 
 
-def test_alias_y_errores():
-    assert normas.obtener("cargas", "aci318-19").id == "ASCE 7-16"
+def test_errores():
     with pytest.raises(ValueError, match="desconocida"):
         normas.obtener("hormigon", "CIRSOC 201")
     with pytest.raises(ValueError, match="familia"):
@@ -39,13 +38,28 @@ def test_motor_y_registro_conocen_las_mismas_normas_de_hormigon():
     assert set(proyecto.DISENADORES_POR_NORMA) == set(implementadas)
 
 
-def test_combinaciones_por_id_y_por_alias_son_las_mismas():
+def test_asce7_16_da_los_mismos_factores_que_aci318_19_citando_asce():
+    # ACI 318-19 §5.3.1 reproduce las combinaciones de ASCE 7-16 §2.3: mismos
+    # factores, en el mismo orden; solo cambian el nombre y la cita.
+    grupos = {"D": "D", "L": "L", "Lr": "Lr", "W": "W", "E": "E"}
     with pytest.warns(design.ModuloExperimentalWarning):
-        a = design.generar({"D": "D", "L": "L", "W": "W"}, norma="aci318-19")
+        aci = design.generar(grupos, norma="aci318-19")
     with pytest.warns(design.ModuloExperimentalWarning):
-        b = design.generar({"D": "D", "L": "L", "W": "W"}, norma="ASCE 7-16")
-    assert a == b
+        asce = design.generar(grupos, norma="ASCE 7-16")
+    assert [(c.factores, c.estado) for c in aci] == [(c.factores, c.estado) for c in asce]
+    resistencia = [c for c in asce if c.estado == "resistencia"]
+    assert all(c.referencia.startswith("ASCE 7-16 2.3.") for c in resistencia)
+    assert resistencia[0].nombre == "2.3.1(1): 1.4·D"
     assert design.normas_disponibles() == ["ASCE 7-16", "aci318-19"]
+
+
+def test_el_edificio_usa_la_norma_de_cargas_del_proyecto():
+    from nervi import idealizacion
+    from nervi.proyecto import Proyecto
+
+    p = Proyecto()
+    assert p.combinaciones_edificio() == idealizacion.combinaciones("ASCE 7-16")
+    assert list(p.combinaciones_edificio()) == ["2.3.1(1): 1.4·D", "2.3.1(2): 1.2·D + 1.6·L"]
 
 
 def test_norma_de_hormigon_sin_disenadores():

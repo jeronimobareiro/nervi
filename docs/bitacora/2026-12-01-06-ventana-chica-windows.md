@@ -1,4 +1,4 @@
-# 2026-12-01-05 · Ventana recortada al achicarla en Windows (error E1)
+# 2026-12-01-06 · Ventana recortada al achicarla en Windows (error E1)
 
 - **Agente:** Claude (Claude Code)
 - **Pedido por:** Jerónimo Bareiro
