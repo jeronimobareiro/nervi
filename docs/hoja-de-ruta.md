@@ -141,7 +141,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 
 | Código | Tarea | Etapa | Depende del motor | Horizonte |
 |---|---|---|---|---|
-| U1 | Error E1 (ventana recortada al achicarla en Windows) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
+| U1 | Error E1 (ventana recortada al achicarla en Windows; corregido en el código en la entrada 2026-12-01-03, falta confirmarlo en Windows real) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
 | U2 | Idea 3: Guardar, Abrir, Deshacer y Rehacer junto al logo | Transversal | — | dic 2026 |
 | U3 | Idea 2: enganches que ya calcula el motor (perpendicular, sobre, polar, cruce de guías) en una lista desplegable con ícono propio | Modelo | — (ya en Rust) | dic 2026 – ene 2027 |
 | U4 | Idea 6, parte hormigón: columna de varios tramos con sección por planta, vínculo en la base, pandeo y recubrimiento, en el modelo físico y el `.nrv` | Modelo | Es la entrada de C5 | ene – feb 2027 |

@@ -317,7 +317,8 @@ QPushButton#etapa:checked {{
     background: {t.hover}; color: {t.texto}; font-weight: 600; border-bottom: 2px solid {t.acento};
     border-bottom-left-radius: 0; border-bottom-right-radius: 0;
 }}
-QPushButton#buscar {{ color: {t.texto_3}; background: {t.fondo}; min-width: 0px; padding: 0px; }}
+/* min-width: el ancho que ya tiene; con 0 se aplastaba con la ventana angosta (E1). */
+QPushButton#buscar {{ color: {t.texto_3}; background: {t.fondo}; min-width: 24px; padding: 0px; }}
 
 /* Campos de texto, numéricos y desplegables */
 QLineEdit, QComboBox, QAbstractSpinBox {{
@@ -384,6 +385,7 @@ QSlider::handle:horizontal:disabled {{ background: {t.deshabilitado}; border-col
 
 /* Pestañas */
 QTabWidget::pane {{ border: 0; border-top: 1px solid {t.borde}; background: {t.panel}; }}
+QScrollArea#desplazable_panel {{ background: {t.panel}; border: 0; }}
 QTabBar {{ qproperty-drawBase: 0; }}
 QTabBar::tab {{
     background: transparent; color: {t.texto_2}; padding: 7px 4px; margin-right: 16px;

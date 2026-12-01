@@ -35,6 +35,9 @@ ZOOM_MIN, ZOOM_MAX = 1 / 200, 2000.0
 SEPARACION_GRILLA = 14
 #: Metros por unidad de longitud del modelo.
 METROS = {"mm": 0.001, "cm": 0.01, "m": 1.0}
+#: Tamaño mínimo de las vistas de dibujo (pórtico y planta). Con 320 x 240, sumado a
+#: los paneles, la ventana no entraba en media pantalla en Windows (error E1).
+MINIMO_VISTA = QSize(240, 160)
 
 
 @dataclass

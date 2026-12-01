@@ -57,6 +57,7 @@ from . import arbol, estilo
 from .dibujo import DibujoEdificio
 from .navegacion import (
     METROS,
+    MINIMO_VISTA,
     Navegable,
     Transformacion,
     Vista,
@@ -349,7 +350,7 @@ class PlantaEdificio(Navegable, QWidget):
     def __init__(self, estado: EstadoEdificio) -> None:
         super().__init__()
         self.estado = estado
-        self.setMinimumSize(320, 240)
+        self.setMinimumSize(MINIMO_VISTA)
         self.iniciar_navegacion()
         #: En Cálculo y Dimensionamiento la planta no se edita: Supr no borra.
         self.solo_lectura = False

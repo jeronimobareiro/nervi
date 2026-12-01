@@ -76,7 +76,7 @@ from .edificio import (
 )
 from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MODELO
 from .paleta import Entrada, Paleta
-from .paneles import crear_panel
+from .paneles import EtiquetaRecortable, crear_panel
 from .resultados_edificio import PanelModeloCalculo, PanelResultadosEdificio
 from .sesion import Seleccion, Sesion, documento_ejemplo
 from .tablas import LISTAS, EditorLista, TablaResultados, vista_tabla
@@ -133,6 +133,8 @@ def icono_trazo(cuerpo: str, color: str, lado: int, escala: float) -> QPixmap:
 #: Tablas del pórtico plano que van en la etapa Cargas (las demás, en Modelo).
 LISTAS_CARGAS = ("casos", "cargas_nodales", "cargas_barra", "combinaciones")
 AVISO_PRELIMINAR = "Versión preliminar · no apta para proyecto"
+#: Margen, en píxeles, con el que la etapa activa vuelve a mostrar su nombre.
+HOLGURA_ETAPAS = 24
 
 
 CLAVE_TEMA = "interfaz/tema"
@@ -513,20 +515,27 @@ class Ventana(QMainWindow):
         boton_menu.setPopupMode(QToolButton.InstantPopup)
         boton_menu.setToolTip("Archivo")
         capa.addWidget(boton_menu)
-        self.lbl_titulo = QLabel(objectName="titulo")
-        self.lbl_guardado = QLabel(objectName="tenue")
+        self.lbl_titulo = EtiquetaRecortable(objectName="titulo")
+        self.lbl_guardado = EtiquetaRecortable(objectName="tenue")
         capa.addWidget(self.lbl_titulo)
         capa.addWidget(self.lbl_guardado)
         capa.addStretch()
 
         self.etapas = QButtonGroup(self)
         self.botones_etapa: list[QPushButton] = []
+        #: Con la ventana angosta, la etapa activa muestra solo su ícono (E1).
+        self._etapas_compactas = False
+        #: Ancho mínimo de la fila con el nombre de la etapa activa (``_ajustar_etapas``).
+        self._ancho_con_nombre = 0
+        self._barra_titulo = barra
+        self._separadores_etapa: list[QLabel] = []
         #: Etapas con su ✓ (``_rotular_etapas``).
         self._etapas_listas: tuple[bool, ...] = ()
         for n, nombre in enumerate(ETAPAS):
             if n:
                 sep = QLabel("·", objectName="tenue")
                 capa.addWidget(sep)
+                self._separadores_etapa.append(sep)
             # Solo el ícono; la etapa activa suma su nombre (pedido del 01/12/2026).
             b = QPushButton(nombre, objectName="etapa", checkable=True)
             b.setProperty("icono", et.ICONOS[n])
@@ -1098,13 +1107,14 @@ class Ventana(QMainWindow):
     def _barra_estado(self) -> None:
         barra = self.statusBar()
         barra.setSizeGripEnabled(False)
-        self.lbl_estado = QLabel()
-        self.lbl_unidades = QLabel()
-        self.lbl_tamano = QLabel()
+        # Recortables: el largo de los textos no fija el ancho mínimo de la ventana (E1).
+        self.lbl_estado = EtiquetaRecortable()
+        self.lbl_unidades = EtiquetaRecortable()
+        self.lbl_tamano = EtiquetaRecortable()
         barra.addWidget(self.lbl_estado)
         barra.addWidget(self.lbl_unidades)
         barra.addWidget(self.lbl_tamano)
-        aviso = QLabel(AVISO_PRELIMINAR, objectName="etiqueta")
+        aviso = EtiquetaRecortable(AVISO_PRELIMINAR, objectName="etiqueta")
         aviso.setToolTip(
             "Análisis lineal elástico verificado contra soluciones analíticas. "
             "El diseño de vigas y columnas según ACI 318-19 es experimental y no fue revisado "
@@ -1161,10 +1171,40 @@ class Ventana(QMainWindow):
         activa = self.etapas.checkedId()
         for n, (b, nombre) in enumerate(zip(self.botones_etapa, ETAPAS, strict=True)):
             listo = n < len(self._etapas_listas) and self._etapas_listas[n]
-            if n == activa:
+            if n == activa and not self._etapas_compactas:
                 b.setText(f"✓ {nombre}" if listo else nombre)
             else:
                 b.setText("✓" if listo else "")
+        # Compacta, la fila también deja los puntos entre etapas y el «Sin guardar» y
+        # junta un poco los controles.
+        for w in (*self._separadores_etapa, self.lbl_guardado):
+            w.setVisible(not self._etapas_compactas)
+        if getattr(self, "_barra_titulo", None) is not None:
+            self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
+        self._ajustar_etapas()
+
+    def _ajustar_etapas(self) -> None:
+        """Si la fila superior no tiene lugar, la etapa activa pierde su nombre (queda en
+        la ayuda emergente) y se van los puntos entre etapas y el «Sin guardar». Así el
+        nombre no fija el ancho mínimo de la ventana: en Windows, una distribución de
+        Snap más angosta que ese mínimo dejaba la ventana recortada, sin el botón de
+        cerrar ni la parte de abajo (error E1)."""
+        capa = self.layout()
+        if getattr(self, "_barra_titulo", None) is None or capa is None:
+            return
+        if self.etapas.checkedId() < 0:
+            return
+        if not self._etapas_compactas:
+            # Ancho mínimo de toda la ventana con el nombre a la vista.
+            self._ancho_con_nombre = capa.totalMinimumSize().width()
+        compactas = self.width() < self._ancho_con_nombre + HOLGURA_ETAPAS
+        if compactas != self._etapas_compactas:
+            self._etapas_compactas = compactas
+            self._rotular_etapas()
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self._ajustar_etapas()
 
     def _actualizar_explorador(self) -> None:
         m = self.sesion.modelo

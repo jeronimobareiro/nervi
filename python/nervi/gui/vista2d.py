@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QWidget
 from . import estilo
 from .brujula import Brujula
 from .dibujo_calculo import DibujoCalculo
-from .navegacion import METROS, Navegable, Vista, dibujar_coordenadas, dibujar_grilla
+from .navegacion import METROS, MINIMO_VISTA, Navegable, Vista, dibujar_coordenadas, dibujar_grilla
 from .sesion import Seleccion, Sesion
 
 DIAGRAMAS = {"M": "Momento", "V": "Cortante", "N": "Axil", "D": "Deformada"}
@@ -59,7 +59,7 @@ class Vista2D(Navegable, QWidget):
         #: Color de cada barra (id -> color), por ejemplo el estado de su diseño.
         self.colores_barra: dict[int, str] = {}
         self._cursor: QPointF | None = None
-        self.setMinimumSize(320, 240)
+        self.setMinimumSize(MINIMO_VISTA)
         self.iniciar_navegacion()
         self.setAutoFillBackground(False)
         self.dibujo = DibujoCalculo(self, sesion)

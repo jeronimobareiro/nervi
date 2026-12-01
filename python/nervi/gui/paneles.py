@@ -13,11 +13,15 @@ Todo con Qt (PySide6), sin bibliotecas de acople en C++.
 from __future__ import annotations
 
 from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QDockWidget,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QScrollArea,
+    QSizePolicy,
     QToolButton,
     QWidget,
 )
@@ -29,6 +33,35 @@ VERSION = 1
 CLAVE_GEOMETRIA = "ventana/geometria"
 CLAVE_ESTADO = "ventana/estado"
 GRUPO_DISTRIBUCIONES = "distribuciones"
+#: Lo menos que se puede achicar el contenido de un panel antes de desplazarse (E1).
+ANCHO_MINIMO = 160
+ALTO_MINIMO = 90
+
+
+class EtiquetaRecortable(QLabel):
+    """Etiqueta de una línea que, si no entra, se recorta con «…» en vez de fijar el
+    ancho mínimo de la ventana (error E1: en Windows, con la ventana angosta o en una
+    distribución de Snap, el nombre del archivo, los textos de la barra de estado y los
+    títulos de los paneles empujaban afuera los botones de la ventana y la parte de
+    abajo)."""
+
+    def __init__(self, texto: str = "", **kwargs) -> None:
+        super().__init__(texto, **kwargs)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, evento) -> None:
+        fm = self.fontMetrics()
+        if fm.horizontalAdvance(self.text()) <= self.contentsRect().width():
+            super().paintEvent(evento)
+            return
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        r = self.contentsRect()
+        p.drawText(r, int(self.alignment()), fm.elidedText(self.text(), Qt.ElideRight, r.width()))
+        p.end()
 
 
 class TituloPanel(QWidget):
@@ -42,7 +75,7 @@ class TituloPanel(QWidget):
         capa = QHBoxLayout(self)
         capa.setContentsMargins(12, 6, 6, 4)
         capa.setSpacing(2)
-        self.etiqueta = QLabel(dock.windowTitle(), objectName="titulo_arbol")
+        self.etiqueta = EtiquetaRecortable(dock.windowTitle(), objectName="titulo_arbol")
         capa.addWidget(self.etiqueta, 1)
         self.b_flotar = QToolButton(objectName="boton_panel")
         self.b_cerrar = QToolButton(objectName="boton_panel")
@@ -76,11 +109,33 @@ class TituloPanel(QWidget):
         super().mouseDoubleClickEvent(evento)
 
 
+def desplazable(widget: QWidget) -> QScrollArea:
+    """``widget`` dentro de un área que se desplaza cuando el panel queda más chico que
+    lo que ``widget`` necesita.
+
+    Sin esto, el mínimo del contenido de cada panel (el formulario de Propiedades, las
+    tablas) se sumaba al de la ventana, que no bajaba de unos 900 x 720 px. En Windows,
+    una distribución de Snap o una pantalla con escala de 125 a 150 % le dan menos lugar,
+    y la ventana quedaba recortada: sin el botón de cerrar ni la parte de abajo (error
+    E1). Con el panel de tamaño normal no cambia nada: el área toma todo el contenido y
+    no muestra barras de desplazamiento."""
+    area = QScrollArea(objectName="desplazable_panel")
+    area.setWidget(widget)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.NoFrame)
+    # setWidget le pone fondo propio al contenido, con la paleta y no con el tema: se le
+    # quita para que se vea el del panel.
+    widget.setAutoFillBackground(False)
+    area.viewport().setAutoFillBackground(False)
+    area.setMinimumSize(ANCHO_MINIMO, ALTO_MINIMO)
+    return area
+
+
 def crear_panel(ventana: QMainWindow, clave: str, titulo: str, widget: QWidget) -> QDockWidget:
     """Un panel acoplable con ``widget`` adentro. ``clave`` es su nombre en la
     distribución guardada (no se cambia)."""
     dock = QDockWidget(titulo, ventana, objectName=f"panel_{clave}")
-    dock.setWidget(widget)
+    dock.setWidget(desplazable(widget))
     dock.setFeatures(
         QDockWidget.DockWidgetClosable
         | QDockWidget.DockWidgetMovable
