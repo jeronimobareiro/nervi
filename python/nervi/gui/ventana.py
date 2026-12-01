@@ -776,9 +776,18 @@ class Ventana(QMainWindow):
 
     def _barra_contextual(self) -> QWidget:
         barra = QWidget(objectName="contexto")
-        capa = QHBoxLayout(barra)
-        capa.setContentsMargins(12, 5, 12, 5)
+        # Dos filas: con la ventana angosta, los controles de Cálculo bajan a la segunda
+        # (``_rotular_etapas``) para no fijar el ancho mínimo de la ventana (error E1).
+        filas = QVBoxLayout(barra)
+        filas.setContentsMargins(12, 5, 12, 5)
+        filas.setSpacing(6)
+        capa = QHBoxLayout()
         capa.setSpacing(10)
+        filas.addLayout(capa)
+        self._fila_contexto = capa
+        self._fila_contexto_2 = QHBoxLayout()
+        self._fila_contexto_2.setSpacing(10)
+        filas.addLayout(self._fila_contexto_2)
         # Sin selector Edificio | Cálculo: el proyecto dice qué es (edificio o pórtico
         # plano) y el modelo de cálculo del edificio se genera solo (#74).
         capa.addWidget(self._selector_vista())
@@ -863,6 +872,7 @@ class Ventana(QMainWindow):
         capa.addWidget(self.b_valores)
         capa_calculo.addWidget(self.ctx_calculo)
         capa_calculo.addStretch()
+        self._fila_contexto_2.addStretch()
         return barra
 
     def _barra_dibujo(self, dibujo=None, herramientas=HERRAMIENTAS, enganches=ENGANCHES):
@@ -1181,11 +1191,18 @@ class Ventana(QMainWindow):
             w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
             self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
+        # Los controles de Cálculo (diagrama, combinación, valores) bajan a otra fila.
+        fila = self._fila_contexto_2 if self._etapas_compactas else self._fila_contexto
+        if fila.indexOf(self.ctx_calculo) < 0:
+            otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
+            otra.removeWidget(self.ctx_calculo)
+            fila.insertWidget(fila.count() - 1, self.ctx_calculo)
         self._ajustar_etapas()
 
     def _ajustar_etapas(self) -> None:
         """Si la fila superior no tiene lugar, la etapa activa pierde su nombre (queda en
-        la ayuda emergente) y se van los puntos entre etapas y el «Sin guardar». Así el
+        la ayuda emergente), se van los puntos entre etapas y el «Sin guardar» y los
+        controles de Cálculo de la barra contextual bajan a una segunda fila. Así el
         nombre no fija el ancho mínimo de la ventana: en Windows, una distribución de
         Snap más angosta que ese mínimo dejaba la ventana recortada, sin el botón de
         cerrar ni la parte de abajo (error E1)."""
@@ -1201,6 +1218,15 @@ class Ventana(QMainWindow):
         if compactas != self._etapas_compactas:
             self._etapas_compactas = compactas
             self._rotular_etapas()
+            # El mínimo nuevo vale ya, sin esperar a que Qt lo propague de a una capa
+            # por vuelta del bucle de eventos.
+            barra = self._barra_titulo
+            barra.layout().activate()
+            barra.updateGeometry()
+            if barra.parentWidget() is not None:
+                barra.parentWidget().updateGeometry()
+            capa.invalidate()
+            capa.activate()
 
     def resizeEvent(self, evento) -> None:
         super().resizeEvent(evento)
