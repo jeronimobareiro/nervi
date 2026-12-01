@@ -93,7 +93,7 @@ def test_bordes(qtbot):
 def test_que_parte_arrastra(qtbot):
     v = _ventana(qtbot)
     titulo = v.findChild(QLabel, "titulo")
-    calcular = next(b for b in v.findChildren(QPushButton) if b.text().startswith("Calcular"))
+    calcular = next(b for b in v.findChildren(QPushButton) if b.toolTip().startswith("Calcular"))
     barra = titulo.parentWidget()
     # El nombre del archivo y el espacio vacío arrastran; Calcular y las etapas no.
     assert v.marco.es_barra(titulo.mapToGlobal(titulo.rect().center()))

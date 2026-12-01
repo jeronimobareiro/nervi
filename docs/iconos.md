@@ -53,10 +53,10 @@ Son las de la barra lateral, aprobadas el 19/11/2026 junto con la [línea de dis
 
 ## Familia de cargas
 
-Para no confundir las cargas de la planta con las de las barras, la familia sigue una regla de dibujo (aprobada el 27/11/2026 junto con el botón *Cargas* del modo Edificio):
+Para no confundir las cargas de la planta con las de las barras, la familia sigue una regla de dibujo (aprobada el 27/11/2026 junto con el botón *Cargas* del modo Edificio, hoy la etapa *Cargas*):
 
 - **Cargas en barras y nudos** (modo Cálculo): flechas sobre una **línea sola**, la barra: `carga_puntual`, `carga_repartida`, `carga_trapezoidal`, `momento` y `temperatura`.
-- **Cargas en losas** (modo Edificio): sobre una **losa en planta**, un rectángulo, nunca sobre una línea sola: `cargas_planta` (losa con sus líneas de quiebre: cargas de superficie y su reparto, el botón *Cargas*) y `carga_lineal_losa` (tabique sobre la losa).
+- **Cargas en losas** (modo Edificio): sobre una **losa en planta**, un rectángulo, nunca sobre una línea sola: `cargas_planta` (losa con sus líneas de quiebre: cargas de superficie y su reparto, ícono de la etapa *Cargas*) y `carga_lineal_losa` (tabique sobre la losa).
 - **Genéricas:** `cargas` es la sección del árbol del modelo; `combinaciones` y `envolvente`, las combinaciones.
 
 ## Lista completa
@@ -67,7 +67,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 |---|---|---|---|
 | `archivo` | Archivo | en uso | Barra lateral |
 | `editar` | Editar | en uso | Barra lateral (flecha de deshacer) |
-| `modelo` | Modelo | en uso | Barra lateral |
+| `modelo` | Modelo | en uso | Barra lateral; etapa Modelo |
 | `calcular` | Calcular | en uso | Barra lateral |
 | `ver` | Ver | en uso | Barra lateral |
 | `herramientas` | Herramientas | en uso | Barra lateral |
@@ -96,7 +96,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `maximizar` | Maximizar | en uso | Barra de título propia de la ventana |
 | `restaurar` | Restaurar | en uso | Barra de título propia de la ventana (maximizada) |
 | `desacoplar` | Desacoplar | en uso | Título de los paneles acoplables: desacoplar o volver a acoplar |
-| `buscar` | Buscar | reservado | Paleta de comandos, tablas |
+| `buscar` | Buscar | en uso | Paleta de comandos (fila superior) |
 | `subir` | Subir | en uso | Modo Edificio: subir una planta |
 | `bajar` | Bajar | en uso | Modo Edificio: bajar una planta |
 
@@ -104,20 +104,28 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `seleccionar` | Seleccionar | en uso | Barras Dibujar de la planta y de la vista de frente |
+| `seleccionar` | Seleccionar | en uso | Barras Dibujar de la planta y de la vista 2D |
 | `desplazar` | Desplazar | reservado | Visor 3D y planta (#30) |
 | `orbitar` | Orbitar | reservado | Visor 3D (#30) |
 | `acercar` | Acercar | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `alejar` | Alejar | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `encuadrar` | Encuadrar todo | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `vista_3d` | Vista 3D | en uso | Selector Vista del visor: vista 3D (#30) |
-| `vista_planta` | Vista en planta | reservado | Modo Edificio y visor (#30, #73) |
+| `vista_planta` | Vista en planta | en uso | Selector Vista: planta del edificio (#30, #73) |
 | `vista_alzado` | Vista en alzado | en uso | Selector Vista del visor: vista de frente (#30); alzados del edificio (#73) |
 | `rejilla` | Rejilla | reservado | Edición gráfica (#31) |
 | `capas` | Capas | reservado | Capas del plano DXF (#75) |
 | `medir` | Medir | reservado | Edición gráfica (#31) |
 | `cotas` | Cotas | reservado | Planta y láminas (#95) |
 | `ocultar` | Ocultar | reservado | Árbol del modelo y capas |
+| `enganche_grilla` | Enganche a la grilla | en uso | Barras Enganche: grilla |
+| `enganche_ejes` | Enganche a los ejes | en uso | Barra Enganche de la planta: ejes |
+| `enganche_extremos` | Enganche a los extremos | en uso | Barras Enganche: extremos y nudos |
+| `enganche_medio` | Enganche al medio | en uso | Barras Enganche: punto medio |
+| `enganche_cruces` | Enganche a los cruces | en uso | Barras Enganche: cruces |
+| `orto` | Ortogonal (F8) | en uso | Barras Enganche: Orto (F8) |
+| `proyeccion_paralela` | Proyección paralela | en uso | Visor 3D: proyección paralela |
+| `proyeccion_perspectiva` | Perspectiva | en uso | Visor 3D: perspectiva |
 
 ### Modelo de cálculo
 
@@ -164,7 +172,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `carga_puntual` | Carga puntual | en uso | Barra Dibujar de la vista 2D: carga puntual en nudos y barras |
 | `carga_repartida` | Carga repartida | en uso | Barra Dibujar de la vista 2D: carga repartida en barras |
 | `carga_trapezoidal` | Carga trapezoidal | reservado | Cargas trapezoidales en barras (#2, #31) |
-| `cargas_planta` | Cargas de la planta | en uso | Modo Edificio: botón Cargas |
+| `cargas_planta` | Cargas de la planta | en uso | Etapa Cargas |
 | `carga_lineal_losa` | Carga lineal en losa | reservado | Tabiques y cargas lineales sobre losas (#78, #79) |
 | `momento` | Momento concentrado | reservado | Momentos puntuales (#3, #31) |
 | `temperatura` | Temperatura | reservado | Cargas térmicas (#4) |
@@ -179,23 +187,24 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `deformada` | Deformada | reservado | Vista de resultados |
-| `momento_flector` | Momento flector | reservado | Diagramas de esfuerzos |
-| `cortante` | Cortante | reservado | Diagramas de esfuerzos |
-| `axil` | Esfuerzo axil | reservado | Diagramas de esfuerzos |
+| `deformada` | Deformada | en uso | Diagrama Deformada |
+| `momento_flector` | Momento flector | en uso | Diagramas de esfuerzos; etapa Cálculo |
+| `cortante` | Cortante | en uso | Diagramas de esfuerzos |
+| `axil` | Esfuerzo axil | en uso | Diagramas de esfuerzos |
 | `reacciones` | Reacciones | reservado | Resultados de apoyos |
 | `modal` | Modos de vibración | reservado | Análisis modal (#17) |
 | `espectro` | Espectro de respuesta | reservado | Espectro de respuesta (#18, #81) |
 | `p_delta` | P-Δ | reservado | Segundo orden P-Δ (#19) |
 | `tabla` | Tabla | reservado | Tablas del modelo y resultados |
 | `grafico` | Gráfico | reservado | Curvas y gráficos de resultados |
+| `valores` | Valores en el diagrama | en uso | Etapa Cálculo: números sobre los diagramas |
 
 ### Diseño de hormigón
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
 | `hormigon` | Hormigón armado | reservado | Etapa Diseño: hormigón (#22, #24) |
-| `armadura` | Armadura | reservado | Modelo de armado (#93) |
+| `armadura` | Armadura | en uso | Etapa Dimensionamiento; modelo de armado (#93) |
 | `estribos` | Estribos | reservado | Cortante y detalle de vigas (#23, #93) |
 | `interaccion` | Diagrama de interacción | reservado | Columnas: interacción biaxial (#24) |
 | `flecha` | Flecha | reservado | Servicio: flechas (#90) |
@@ -205,6 +214,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `predimensionar` | Predimensionar | reservado | Predimensionado (#82) |
 | `deriva` | Deriva de piso | reservado | Servicio: derivas (#90) |
 | `vibracion` | Vibración de entrepiso | reservado | Servicio: vibraciones (#90) |
+| `dimensionar` | Dimensionar todo | reservado | Etapa Dimensionamiento del edificio (Fase 3 y 10) |
 
 ### Diseño de acero y mixtas
 
@@ -222,7 +232,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `memoria` | Memoria de cálculo | reservado | Memoria PDF (#28) |
+| `memoria` | Memoria de cálculo | en uso | Etapa Memoria (apagada hasta la Fase 4); memoria PDF (#28) |
 | `plano_dxf` | Plano de arquitectura | reservado | Importar DXF y reconocer el plano (#75) |
 | `reconocer` | Reconocer plano | reservado | Reconocer ejes, columnas, muros y losas (#75) |
 | `comparar` | Comparar revisiones | reservado | Revisiones del plano (#76) |

@@ -50,6 +50,10 @@ class Vista2D(Navegable, QWidget):
         self.sesion = sesion
         self.diagrama = "M"
         self.mostrar_valores = True
+        #: Los diagramas de resultados se ven solo en la etapa Cálculo.
+        self.ver_resultados = True
+        #: En Cálculo y Dimensionamiento el pórtico no se edita: Supr no borra.
+        self.solo_lectura = False
         #: Factor de la deformada dibujada (la animación de un modo lo hace oscilar).
         self.fase = 1.0
         #: Color de cada barra (id -> color), por ejemplo el estado de su diseño.
@@ -148,7 +152,7 @@ class Vista2D(Navegable, QWidget):
                 "Dibujá nudos, barras, apoyos y cargas con las herramientas de Dibujar,\n"
                 "o cargalos en la tabla de Geometría",
             )
-        res = self.sesion.resultado()
+        res = self.sesion.resultado() if self.ver_resultados else None
         if res is not None:
             self._diagrama(p, res, t)
         self._estructura(p, t)
@@ -342,7 +346,8 @@ class Vista2D(Navegable, QWidget):
     def _leyenda(self, p: QPainter, res) -> None:
         u = self._unidades()
         if res is None:
-            texto = "Sin resultados: calculá con F5" if self.sesion.modelo["barras"] else ""
+            hay = self.sesion.modelo["barras"] and self.ver_resultados
+            texto = "Sin resultados: calculá con F5" if hay else ""
         elif self.diagrama == "D":
             texto = f"Deformada (amplificada) · {res.nombre}"
         else:
@@ -459,7 +464,11 @@ class Vista2D(Navegable, QWidget):
         if self.dibujo.tecla(evento):
             evento.accept()
             return
-        if evento.key() == Qt.Key_Delete and self.dibujo.borrar(self.sesion.seleccion):
+        if (
+            evento.key() == Qt.Key_Delete
+            and not self.solo_lectura
+            and self.dibujo.borrar(self.sesion.seleccion)
+        ):
             evento.accept()
             return
         super().keyPressEvent(evento)

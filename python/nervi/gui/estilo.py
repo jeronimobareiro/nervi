@@ -317,7 +317,7 @@ QPushButton#etapa:checked {{
     background: {t.hover}; color: {t.texto}; font-weight: 600; border-bottom: 2px solid {t.acento};
     border-bottom-left-radius: 0; border-bottom-right-radius: 0;
 }}
-QPushButton#buscar {{ text-align: left; color: {t.texto_3}; background: {t.fondo}; min-width: 180px; }}
+QPushButton#buscar {{ color: {t.texto_3}; background: {t.fondo}; min-width: 0px; padding: 0px; }}
 
 /* Campos de texto, numéricos y desplegables */
 QLineEdit, QComboBox, QAbstractSpinBox {{

@@ -351,6 +351,8 @@ class PlantaEdificio(Navegable, QWidget):
         self.estado = estado
         self.setMinimumSize(320, 240)
         self.iniciar_navegacion()
+        #: En Cálculo y Dimensionamiento la planta no se edita: Supr no borra.
+        self.solo_lectura = False
         self.dibujo = DibujoEdificio(self, estado)
         estado.cambiado.connect(self.update)
 
@@ -662,7 +664,11 @@ class PlantaEdificio(Navegable, QWidget):
         if self.dibujo.tecla(evento):
             evento.accept()
             return
-        if evento.key() == Qt.Key_Delete and self.estado.eleccion is not None:
+        if (
+            evento.key() == Qt.Key_Delete
+            and self.estado.eleccion is not None
+            and not self.solo_lectura
+        ):
             self.borrar_eleccion()
             evento.accept()
             return
@@ -1114,6 +1120,24 @@ class TablasEdificio(QTabWidget):
     def mostrar(self, lista: str) -> None:
         self.setCurrentWidget(self.editores[lista])
 
+    def poner_etapa(self, cargas: bool) -> None:
+        """Modelo (``cargas`` falso): todas las tablas, sin las columnas de cargas.
+        Cargas: solo Pisos y Losas, con sus cargas y lo justo para reconocer la fila."""
+        from .etapas import CARGAS, COLUMNAS_CARGA, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
+
+        visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
+        for k, lista in enumerate(self.ORDEN):
+            self.setTabVisible(k, lista in visibles)
+            vista = self.editores[lista].tabla
+            for c, col in enumerate(COLUMNAS[lista]):
+                if cargas:
+                    oculta = col.clave not in COLUMNAS_EN_CARGAS
+                else:
+                    oculta = col.clave in COLUMNAS_CARGA
+                vista.setColumnHidden(c, oculta)
+        if self.currentWidget().lista not in visibles:
+            self.mostrar(visibles[-1] if cargas else visibles[0])
+
 
 # --- Propiedades -------------------------------------------------------------------------
 
@@ -1124,6 +1148,12 @@ class PropiedadesEdificio(QWidget):
     def __init__(self, estado: EstadoEdificio) -> None:
         super().__init__(objectName="panel")
         self.estado = estado
+        #: ``"modelo"`` (geometría editable), ``"cargas"`` (solo cargas editables) o
+        #: ``"lectura"`` (Cálculo y Dimensionamiento: nada se edita).
+        self.etapa = "modelo"
+        #: En ``"lectura"``: función ``(lista, id) -> (título, [(nombre, valor)])`` con
+        #: los esfuerzos del elemento, o ``None`` si no hay resultados.
+        self.esfuerzos: Callable[[str, int], tuple | None] | None = None
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
@@ -1164,6 +1194,11 @@ class PropiedadesEdificio(QWidget):
                     item.widget().deleteLater()
         self.lbl_nota.setText("")
 
+    def poner_etapa(self, etapa: str) -> None:
+        if etapa != self.etapa:
+            self.etapa = etapa
+            self.actualizar()
+
     def actualizar(self) -> None:
         self._limpiar()
         self.lbl_error.hide()
@@ -1176,20 +1211,48 @@ class PropiedadesEdificio(QWidget):
         datos = mf.elemento(lista, id)
         self.lbl_tipo.setText(SINGULAR[lista].upper())
         self.lbl_nombre.setText(nombre_elemento(lista, datos))
+        etapa = self.etapa
         for col in COLUMNAS[lista]:
             if col.tipo == "id":
                 continue
-            self.form.addRow(col.titulo, self._control(mf, lista, datos, col))
+            carga = col.clave in ("permanente", "sobrecarga")
+            if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
+                continue
+            if etapa == "lectura":
+                if carga:
+                    continue
+                texto = _TablaSuelta(self.estado, lista, mf)._texto(datos, col)
+                self.form.addRow(col.titulo, QLabel(texto or "—"))
+            else:
+                self.form.addRow(col.titulo, self._control(mf, lista, datos, col))
         if lista == "vigas":
             self.form.addRow("Largo", QLabel(f"{mf.largo_viga(id):.3f} {mf.longitud}"))
         elif lista == "losas":
             self.form.addRow("Área", QLabel(f"{mf.area_losa(id):.2f} {mf.longitud}²"))
-            self._cargas_losa(mf, datos)
+            if etapa == "cargas":
+                self._cargas_losa(mf, datos)
         elif lista == "columnas":
             self.form.addRow("Altura", QLabel(f"{mf.altura_columna(id):.3f} {mf.longitud}"))
-        if lista in ("vigas", "muros"):
+        if etapa == "cargas" and lista in ("vigas", "muros"):
             self._cargas_apoyo(mf, (lista, id))
-        self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
+        if etapa == "lectura":
+            r = self.esfuerzos(lista, id) if self.esfuerzos is not None else None
+            if r is not None:
+                titulo, filas = r
+                self._titulo_seccion(titulo)
+                for nombre, valor in filas:
+                    self.form.addRow(nombre, QLabel(valor))
+            self.lbl_nota.setText(
+                "Solo lectura. Para cambiar el elemento, volvé a Modelo; los resultados "
+                "quedan desactualizados hasta que calcules de nuevo."
+            )
+        elif etapa == "cargas" and lista not in ("vigas", "muros", "losas"):
+            self.lbl_nota.setText(
+                "Sin cargas propias: las columnas reciben las cargas de las losas a través "
+                "de las vigas y los muros."
+            )
+        else:
+            self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
 
     def _titulo_seccion(self, texto: str) -> None:
         etiqueta = QLabel(texto.upper(), objectName="seccion")
@@ -1267,6 +1330,13 @@ class PropiedadesEdificio(QWidget):
             self.form.addRow("Entrepiso", QLabel(f"{h:.2f} {mf.longitud}"))
         for lista, v in mf.en_piso(piso).items():
             self.form.addRow(TITULOS[lista], QLabel(str(len(v))))
+        if self.etapa != "cargas":
+            self.lbl_nota.setText(
+                "Hacé clic en un elemento de la planta para ver sus datos."
+                if self.etapa == "lectura"
+                else "Hacé clic en un elemento de la planta para ver y cambiar sus datos."
+            )
+            return
         self._titulo_seccion("Cargas de las losas")
         for col in COLUMNAS["pisos"]:
             if col.clave in ("permanente", "sobrecarga"):
@@ -1276,7 +1346,7 @@ class PropiedadesEdificio(QWidget):
         nota = QLabel("En kN/m², además del peso propio de cada losa.", objectName="tenue")
         nota.setWordWrap(True)
         self.form.addRow(nota)
-        self.lbl_nota.setText("Hacé clic en un elemento de la planta para ver y cambiar sus datos.")
+        self.lbl_nota.setText("Hacé clic en una losa, una viga o un muro para ver sus cargas.")
 
     def _control(self, mf: ModeloFisico, lista: str, datos: dict, col: Col) -> QWidget:
         modelo = _TablaSuelta(self.estado, lista, mf)

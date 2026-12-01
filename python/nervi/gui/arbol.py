@@ -87,7 +87,7 @@ TABLAS = {
 TABLAS_EDIFICIO = ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales")
 
 #: Secciones abiertas al empezar (como en la muestra aprobada).
-ABIERTAS = frozenset({"barras", "cargas", "combinaciones"})
+ABIERTAS = frozenset({"barras", "cargas", "combinaciones", "ok"})
 
 _ALTO_GRUPO = 34
 _ALTO_FILA = 26

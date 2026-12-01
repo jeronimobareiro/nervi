@@ -261,6 +261,40 @@ class PanelResultadosEdificio(QTabWidget):
 
         return s.modelo_calculo(), ModeloFisico.desde_json(s.fisico), res
 
+    def esfuerzos(self, lista: str, id: int) -> tuple[str, list[tuple[str, str]]] | None:
+        """``(título, [(esfuerzo, valor)])`` del elemento ``id`` de ``lista`` en la
+        combinación que se ve, con las columnas de *Por elemento*; ``None`` si no hay
+        resultados o el elemento no tiene barras."""
+        if lista not in LISTAS_RESULTADO:
+            return None
+        datos = self._datos()
+        if datos is None:
+            return None
+        mc, _mf, res = datos
+        r = mc.resumen(res, lista)
+        k = next((k for k, i in enumerate(r["id"]) if int(i) == id), None)
+        if k is None:
+            return None
+        if lista == "vigas":
+            filas = [
+                ("M izq", r["Mz_i"][k], "kN·m"),
+                ("M+ máx", max(r["Mz_max"][k], 0.0), "kN·m"),
+                ("M− máx", min(r["Mz_min"][k], 0.0), "kN·m"),
+                ("M der", r["Mz_j"][k], "kN·m"),
+                ("|V| máx", r["V_max"][k], "kN"),
+            ]
+        else:
+            filas = [
+                ("N base", r["N_i"][k], "kN"),
+                ("N mín", r["N_min"][k], "kN"),
+                ("|Mz| máx", max(abs(r["Mz_max"][k]), abs(r["Mz_min"][k])), "kN·m"),
+                ("|My| máx", max(abs(r["My_max"][k]), abs(r["My_min"][k])), "kN·m"),
+                ("|V| máx", r["V_max"][k], "kN"),
+                ("T máx", max(abs(r["T_max"][k]), abs(r["T_min"][k])), "kN·m"),
+            ]
+        texto = [(n, f"{v:.2f} {u}".replace("-", "−")) for n, v, u in filas]
+        return f"Esfuerzos · {self.sesion.combinacion}", texto
+
     def _recargar_elementos(self) -> None:
         datos = self._datos()
         viga = self.lista == "vigas"

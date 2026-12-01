@@ -13,6 +13,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtCore import Qt
 
 from nervi import formato
+from nervi.gui import etapas
 from nervi.gui.paleta import filtrar
 from nervi.gui.sesion import Seleccion, Sesion, documento_ejemplo
 from nervi.gui.ventana import Ventana
@@ -104,9 +105,9 @@ def test_mecanismo_avisa_sin_romper(ventana):
     modelo["apoyos"] = []
     ventana.sesion.editar(modelo)
     assert not ventana.calcular()
-    # Análisis > Revisión: la etapa manda sobre el panel inferior.
-    assert ventana.panel_inferior.currentWidget() is ventana.tabs_analisis
-    assert ventana.tabs_analisis.currentWidget() is ventana.revision
+    # Cálculo > Revisión: la etapa manda sobre el panel inferior.
+    assert ventana.panel_inferior.currentWidget() is ventana.tabs_res
+    assert ventana.tabs_res.currentWidget() is ventana.revision
     # Sin apoyos todos los nudos se mueven; el motor señala uno y la vista lo marca.
     ines = ventana.sesion.inestabilidad
     assert ines is not None and ines.nudo in {n["id"] for n in modelo["nudos"]}
@@ -178,12 +179,13 @@ def test_paleta_de_comandos(ventana):
     assert [e.texto for e in filtrar(entradas, "calcul")] == [
         "Calcular",
         "Exportar memoria de cálculo (PDF)",
+        "Ir a Cálculo",
     ]
     assert [e.texto for e in filtrar(entradas, "memoria pdf")] == [
         "Exportar memoria de cálculo (PDF)"
     ]
     assert any(e.texto.startswith("B2") for e in filtrar(entradas, "b2"))
-    assert filtrar(entradas, "geometria")  # sin tilde también encuentra
+    assert [e.texto for e in filtrar(entradas, "ir a calculo")] == ["Ir a Cálculo"]  # sin tilde
     paleta = ventana.abrir_paleta()
     paleta.campo.setText("calcular")
     paleta._ejecutar_actual()
@@ -286,12 +288,12 @@ def test_exportar_memoria_de_calculo(ventana, tmp_path):
 
 
 def test_etapa_diseno_habilitada_y_disena(ventana):
-    boton = ventana.botones_etapa[4]
-    assert boton.isEnabled() and not ventana.botones_etapa[5].isEnabled()
+    boton = ventana.botones_etapa[etapas.DIMENSIONAMIENTO]
+    assert boton.isEnabled() and not ventana.botones_etapa[etapas.MEMORIA].isEnabled()
     assert ventana.disenar()
     s, panel = ventana.sesion, ventana.panel_diseno
     assert ventana.panel_inferior.currentWidget() is panel
-    assert s.diseno_al_dia and boton.text() == "✓ Diseño"
+    assert s.diseno_al_dia and boton.text() == "✓ Dimensionamiento"
     # Desde que se diseña, los datos de diseño quedan en el proyecto.
     assert s.doc.diseno is not None and s.modificado
     t = panel.tabla
@@ -397,8 +399,8 @@ def test_memoria_con_capitulo_de_diseno(ventana, tmp_path):
 def test_dinamica_sin_masa_avisa(ventana):
     panel = ventana.panel_dinamica
     assert not ventana.analizar_dinamica()
-    assert ventana.etapas.checkedId() == 2
-    assert ventana.tabs_analisis.currentWidget() is panel
+    assert ventana.etapas.checkedId() == etapas.CALCULO
+    assert ventana.tabs_res.currentWidget() is panel
     assert "masa" in panel.lbl_estado.text()
     assert ventana.sesion.doc.dinamica is None
 

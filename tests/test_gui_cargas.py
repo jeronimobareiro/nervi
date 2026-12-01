@@ -16,6 +16,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QLineEdit
 
+from nervi.gui import edificio, etapas
 from nervi.gui.edificio import DiagramaCarga, TablaFisico, diagrama, resultante
 from nervi.gui.sesion import Sesion, documento_ejemplo
 from nervi.gui.ventana import Ventana
@@ -72,23 +73,27 @@ def _textos(prop):
     return textos
 
 
-def test_boton_cargas_y_caso(ventana):
+def test_etapa_cargas_y_caso(ventana):
+    """Las cargas de las losas se ven en la etapa Cargas, no con un botón aparte."""
     v = ventana
     assert not v.edificio.cargas_visibles and not v.combo_caso.isVisible()
-    v.b_cargas.click()
+    v.ir_a_etapa(etapas.CARGAS)
     assert v.edificio.cargas_visibles and v.combo_caso.isVisible()
+    assert not v.barra_dibujo.isVisible()  # en Cargas no se dibuja la geometría
     v.combo_caso.setCurrentIndex(3)
     v.combo_caso.activated.emit(3)
     assert v.edificio.caso == "sobrecarga"
     v.planta.grab()  # dibuja zonas y rótulos sin errores
-    v.b_cargas.click()
+    v.ir_a_etapa(etapas.MODELO)
     assert not v.edificio.cargas_visibles and not v.combo_caso.isVisible()
+    assert v.barra_dibujo.isVisible()
     with pytest.raises(ValueError):
         v.edificio.mostrar_cargas(True, "viento")
 
 
 def test_viga_elegida_muestra_lo_que_recibe(ventana):
     v = ventana
+    v.ir_a_etapa(etapas.CARGAS)
     v.edificio.mostrar_cargas(True, "peso_propio")
     v106 = _viga(v, "V106")
     v.edificio.elegir("vigas", v106)
@@ -108,6 +113,7 @@ def test_viga_elegida_muestra_lo_que_recibe(ventana):
 
 def test_cargas_del_piso_se_editan_y_se_deshacen(ventana):
     v = ventana
+    v.ir_a_etapa(etapas.CARGAS)
     piso = v.edificio.piso
     form = v.prop_edificio.form
     campos = {
@@ -121,6 +127,48 @@ def test_cargas_del_piso_se_editan_y_se_deshacen(ventana):
     assert v.edificio.reparto().cargas_losa[1]["sobrecarga"] == 3.0
     v.sesion.deshacer()
     assert v.edificio.modelo().elemento("pisos", piso)["sobrecarga"] == 2.0
+
+
+def test_cada_etapa_muestra_lo_suyo_en_propiedades(ventana):
+    """Modelo: la geometría, sin cargas. Cargas: las cargas, sin la geometría. Cálculo:
+    solo lectura, con los esfuerzos del elemento."""
+    v = ventana
+    v106 = _viga(v, "V106")
+    v.edificio.elegir("vigas", v106)
+    prop = v.prop_edificio
+
+    def campos():
+        form = prop.form
+        return {
+            w.property("clave")
+            for w in (form.itemAt(k).widget() for k in range(form.count()))
+            if isinstance(w, QLineEdit)
+        }
+
+    assert "CARGAS DE LOSAS" not in _textos(prop) and "p1" in campos()
+    v.ir_a_etapa(etapas.CARGAS)
+    assert "CARGAS DE LOSAS" in _textos(prop) and not campos()
+    v.ir_a_etapa(etapas.CALCULO)
+    assert prop.etapa == "lectura" and not campos()
+    assert v.calcular()
+    v.edificio.elegir("vigas", v106)
+    assert any(t.startswith("ESFUERZOS") for t in _textos(prop))
+    # En Cálculo la planta no se edita: Supr no borra.
+    assert v.planta.solo_lectura
+
+
+def test_tablas_de_cargas_solo_pisos_y_losas(ventana):
+    v = ventana
+    t = v.tablas_edificio
+    visibles = [k for k in range(t.count()) if t.isTabVisible(k)]
+    assert len(visibles) == len(t.ORDEN)
+    losas = t.editores["losas"].tabla
+    col = [c.clave for c in edificio.COLUMNAS["losas"]].index("sobrecarga")
+    assert losas.isColumnHidden(col)
+    v.ir_a_etapa(etapas.CARGAS)
+    assert [t.ORDEN[k] for k in range(t.count()) if t.isTabVisible(k)] == ["pisos", "losas"]
+    assert not losas.isColumnHidden(col)
+    assert losas.isColumnHidden([c.clave for c in edificio.COLUMNAS["losas"]].index("contorno"))
 
 
 def test_tabla_de_losas_muestra_la_carga_del_piso_en_gris(ventana):
@@ -151,8 +199,45 @@ def test_losa_sin_repartir_avisa(ventana):
         "Losa en L",
     )
     losa = next(x["id"] for x in v.edificio.modelo().lista("losas") if x.get("nombre") == "LX")
-    v.edificio.mostrar_cargas(True)
+    v.ir_a_etapa(etapas.CARGAS)
     v.edificio.elegir("losas", losa)
     assert any("no es convexa" in t for t in _textos(v.prop_edificio))
     assert "Peso propio" in _textos(v.prop_edificio)
     v.planta.grab()
+
+
+def test_etapas_del_portico_plano(qtbot):
+    """En el pórtico plano, cada etapa trae sus herramientas y solo Cálculo dibuja
+    los resultados; en Cálculo y Dimensionamiento la vista es de solo lectura."""
+    v = Ventana(Sesion(documento_ejemplo()))
+    v.show()
+    qtbot.waitExposed(v)
+    try:
+        v.calcular()
+
+        def visibles():
+            return {k for k, b in v.botones_herramienta_calculo.items() if not b.isHidden()}
+
+        v.ir_a_etapa(etapas.MODELO)
+        assert visibles() == set(etapas.HERRAMIENTAS_PORTICO[etapas.MODELO])
+        assert not v.barra_dibujo.isHidden()
+        assert not v.vista.ver_resultados and not v.vista.solo_lectura
+
+        v.elegir_herramienta("puntual", calculo=True)
+        assert v.etapas.checkedId() == etapas.CARGAS
+        assert visibles() == set(etapas.HERRAMIENTAS_PORTICO[etapas.CARGAS])
+
+        v.ir_a_etapa(etapas.CALCULO)
+        assert v.barra_dibujo.isHidden()
+        assert v.vista.ver_resultados and v.vista.solo_lectura
+        assert v.vista.dibujo.herramienta == "seleccionar"
+
+        v.ir_a_etapa(etapas.DIMENSIONAMIENTO)
+        assert not v.vista.ver_resultados and v.vista.solo_lectura
+
+        atajos = [a.shortcut().toString() for a in v.a_etapas]
+        assert atajos[:4] == ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"]
+    finally:
+        v.sesion.modificado = False
+        v.close()
+        v.deleteLater()

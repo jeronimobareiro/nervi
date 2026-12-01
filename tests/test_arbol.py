@@ -14,7 +14,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtCore import QPoint, Qt
 
 from nervi.design import proyecto
-from nervi.gui import arbol, estilo
+from nervi.gui import arbol, estilo, etapas
 from nervi.gui.sesion import Seleccion, Sesion, documento_ejemplo
 from nervi.gui.ventana import Ventana
 
@@ -94,7 +94,12 @@ def test_secciones_plegables_y_recordadas(ventana):
         for i in range(a.topLevelItemCount())
         if a.topLevelItem(i).isExpanded()
     }
-    assert abiertas == set(arbol.ABIERTAS)
+    # En Modelo el árbol del pórtico muestra la geometría: nudos, barras, apoyos y
+    # secciones (las cargas y combinaciones van en las etapas Cargas y Cálculo).
+    grupos = [a.topLevelItem(i) for i in range(a.topLevelItemCount())]
+    presentes = {g.data(0, arbol._ROL_FILA).clave for g in grupos}
+    assert presentes == {"nudos", "barras", "apoyos", "secciones"}
+    assert abiertas == set(arbol.ABIERTAS) & presentes
     a.alternar("nudos")
     a.alternar("barras")
     ventana.sesion.editar(ventana.sesion.copia_modelo())  # rearma el árbol
@@ -112,10 +117,13 @@ def test_clics_del_arbol(ventana, qtbot):
     assert ventana.sesion.seleccion == Seleccion("barra", 2)
     assert item.isSelected()
 
+    # En Cálculo, las combinaciones del árbol eligen lo que muestran los diagramas.
+    ventana.ir_a_etapa(etapas.CALCULO)
     item = a._items[("combinaciones", "1.2D+1.6L")]
     qtbot.mouseClick(a.viewport(), Qt.LeftButton, pos=a.visualItemRect(item).center())
     assert ventana.combo.currentText() == "1.2D+1.6L"
     assert a.activo == ("combinaciones", "1.2D+1.6L")
+    ventana.ir_a_etapa(etapas.MODELO)
 
     # El título de una sección plegada la despliega y muestra su tabla.
     grupo = next(
