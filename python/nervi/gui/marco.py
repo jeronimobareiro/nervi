@@ -33,6 +33,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QToolButton, QWidget
 
 from . import ajustes, estilo, iconos
+from .paneles import EtiquetaRecortable
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QMainWindow
@@ -164,7 +165,8 @@ class Marco(QObject):
                 return True
             # Las etiquetas (nombre del archivo, separadores de etapas) no usan el
             # mouse: también arrastran. Cualquier otro control se queda con el clic.
-            if w.metaObject().className() not in ("QLabel", "QFrame"):
+            etiqueta = isinstance(w, EtiquetaRecortable)
+            if not etiqueta and w.metaObject().className() not in ("QLabel", "QFrame"):
                 return False
             w = w.parentWidget()
         return False

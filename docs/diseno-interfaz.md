@@ -206,6 +206,16 @@ Muestra aprobada el 28/11/2026 (entrada [2026-11-28-09](bitacora/2026-11-28-09-b
 - **Linux** (X11 y Wayland): ventana sin marco con un margen de 5 px y una línea de 1 px en `BORDE_FUERTE`; el arrastre y el redimensionado los hace el gestor de ventanas (`startSystemMove`, `startSystemResize`).
 - *Preferencias › Apariencia › Barra de título* vuelve a la del sistema operativo (se aplica al volver a abrir Nervi).
 
+### Ventana angosta o baja
+
+La ventana tiene que entrar en media pantalla de 1280 px (Snap de Windows, o una pantalla de 1920 px con escala de 150 %) y en el alto útil de una de 1366 × 768 con escala de 125 %: su mínimo es de unos 620 × 560 px en todas las etapas (error E1, entrada 2026-12-01-06). Si el sistema le da menos que el mínimo, Windows la recorta: se pierden *Cerrar* y la parte de abajo. Por eso:
+
+- Los textos que pueden ser largos (nombre del archivo, «Sin guardar», barra de estado, títulos de los paneles) son `paneles.EtiquetaRecortable`: se recortan con «…» y no fijan el ancho de la ventana.
+- Con la ventana angosta (`Ventana._ajustar_etapas`), la etapa activa muestra solo su ícono (el nombre sigue en la ayuda emergente), se van los puntos entre etapas y «Sin guardar», los controles de la fila se juntan (6 px en vez de 10) y los controles de *Cálculo* de la barra contextual (diagrama, combinación, valores) y la norma de *Dimensionamiento* bajan a una segunda fila: con el visor 3D, esa barra pedía unos 1000 px. Vuelve sola al agrandar.
+- Cada panel acoplado va dentro de un área desplazable (`paneles.desplazable`, objeto `desplazable_panel`): por debajo de 160 × 90 px de contenido aparecen barras de desplazamiento en vez de agrandar la ventana. Con el panel de tamaño normal no se ven.
+- Las vistas de dibujo (pórtico y planta) bajan hasta 240 × 160 px (`navegacion.MINIMO_VISTA`).
+- Un control nuevo de la fila superior o de la barra de estado no puede subir ese mínimo: `tests/test_gui_ventana_chica.py` lo comprueba en todas las etapas.
+
 ## Cómo agregar algo
 
 1. Usá los nombres de objeto existentes (`primario`, `fantasma`, `peligro`, `segmento`, `seccion`, `tenue`, `aviso`…) antes de crear uno nuevo.
