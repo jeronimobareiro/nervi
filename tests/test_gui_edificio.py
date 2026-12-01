@@ -14,6 +14,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import QPointF, Qt
 
+from nervi.gui import etapas
 from nervi.gui.edificio import GestorPlantas, filas_arbol
 from nervi.gui.sesion import Sesion, documento_ejemplo
 from nervi.gui.ventana import Ventana
@@ -94,18 +95,17 @@ def test_las_etapas_mandan_sobre_el_panel_inferior(ventana):
     v = ventana
     tabs = v.panel_inferior
     assert tabs.tabBar().isHidden()
-    v.ir_a_etapa(1)
+    v.ir_a_etapa(etapas.CARGAS)
     assert tabs.currentWidget() is v.tablas_edificio
     assert v.tablas_edificio.currentWidget() is v.tablas_edificio.editores["losas"]
-    v.ir_a_etapa(2)
-    a = v.tabs_analisis
-    assert tabs.currentWidget() is a and a.currentWidget() is v.revision
-    assert a.isTabVisible(a.indexOf(v.panel_modelo_calculo))
-    assert not a.isTabVisible(a.indexOf(v.panel_dinamica))
+    # Cálculo junta el análisis y los resultados; sin calcular, abre en Revisión.
+    v.ir_a_etapa(etapas.CALCULO)
+    r = v.res_edificio
+    assert tabs.currentWidget() is r and r.currentWidget() is v.revision_edificio
+    assert r.indexOf(v.panel_modelo_calculo) >= 0 and r.indexOf(v.panel_dinamica) < 0
     assert v.panel_modelo_calculo.modelo.rowCount() == v.sesion.modelo_calculo().n_barras
-    v.ir_a_etapa(3)
-    assert tabs.currentWidget() is v.res_edificio
-    v.ir_a_etapa(4)
+    assert v.paneles["estructura"].windowTitle() == "Cálculo"
+    v.ir_a_etapa(etapas.DIMENSIONAMIENTO)
     assert tabs.currentWidget() is v.diseno_edificio
     # La dinámica es del pórtico plano: en el edificio avisa y no cambia de etapa.
     v.mostrar_dinamica()
@@ -119,7 +119,7 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
     v = ventana
     assert v.calcular()
     s = v.sesion
-    assert s.edificio_al_dia and v.etapas.checkedId() == 3
+    assert s.edificio_al_dia and v.etapas.checkedId() == etapas.CALCULO
     assert v.panel_inferior.currentWidget() is v.res_edificio
     assert "al día" in v.lbl_estado.text()
     assert [v.combo.itemText(k) for k in range(v.combo.count())] == ["1.4D", "1.2D+1.6L", "D", "L"]

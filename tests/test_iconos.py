@@ -14,7 +14,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtGui import QIcon
 
-from nervi.gui import arbol, dibujo, dibujo_calculo, estilo, iconos, ventana
+from nervi.gui import arbol, dibujo, dibujo_calculo, estilo, etapas, iconos, ventana
 from nervi.gui.navegacion import BotonesNavegacion
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -55,6 +55,15 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         "desacoplar",
         "vista_alzado",
         "vista_3d",
+        "vista_planta",
+        "buscar",
+        # Etapas (gui.etapas) y botones solo con ícono (01/12/2026).
+        *(c for c in etapas.ICONOS),
+        *ventana.ICONOS_DIAGRAMA.values(),
+        *ventana.ICONOS_ENGANCHE.values(),
+        "proyeccion_paralela",
+        "proyeccion_perspectiva",
+        "valores",
         "minimizar",
         "maximizar",
         "restaurar",

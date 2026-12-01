@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
 from nervi import formato
-from nervi.gui import escena3d
+from nervi.gui import escena3d, etapas
 from nervi.gui.sesion import Seleccion, Sesion, documento_ejemplo
 
 
@@ -544,7 +544,10 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     w = v.vista3d
     assert isinstance(w, Vista3D) and w.edificio and v.vistas.currentWidget() is w
     assert w.grupo_mostrar.isVisible() and not w.b_cargas.isVisible()
-    assert v.ctx_calculo.isVisible()  # Diagrama y Combinación en 3D
+    # Diagrama y Combinación: en la etapa Cálculo y, en un edificio, en 3D.
+    assert not v.ctx_calculo.isVisible()
+    v.ir_a_etapa(etapas.CALCULO)
+    assert v.vista_visible() == "3d" and v.ctx_calculo.isVisible()
     assert len(w.escena.cajas) and not w.escena.rellenos  # sin calcular todavía
     assert v.calcular()
     assert w.escena.rellenos and w.escena.escala_diagrama > 0

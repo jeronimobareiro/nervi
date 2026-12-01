@@ -25,6 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QBoxLayout,
     QButtonGroup,
     QComboBox,
@@ -50,9 +51,12 @@ from PySide6.QtWidgets import (
 
 from .. import MecanismoError, formato
 from ..design import proyecto
+from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import ajustes, camara3d, estilo, iconos, marco, paneles, vista3d
+from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias
 from .arbol import ArbolModelo
+from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
 from .canal import CanalVentana
 from .consola import Consola
@@ -70,6 +74,7 @@ from .edificio import (
     filas_arbol,
     nombre_elemento,
 )
+from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MODELO
 from .paleta import Entrada, Paleta
 from .paneles import crear_panel
 from .resultados_edificio import PanelModeloCalculo, PanelResultadosEdificio
@@ -85,7 +90,28 @@ RECURSOS = Path(__file__).resolve().parent / "recursos"
 ICONO_PLANTAS = iconos.CATALOGO["plantas"].cuerpo
 ICONO_SUBIR = iconos.CATALOGO["subir"].cuerpo
 ICONO_BAJAR = iconos.CATALOGO["bajar"].cuerpo
-ICONO_CARGAS = iconos.CATALOGO["cargas_planta"].cuerpo  # botón Cargas (#78)
+#: Ícono de cada diagrama del selector *Diagrama* (los botones van sin texto).
+ICONOS_DIAGRAMA = {"M": "momento_flector", "V": "cortante", "N": "axil", "D": "deformada"}
+#: Ícono de cada enganche de las barras de dibujo.
+ICONOS_ENGANCHE = {
+    "grilla": "enganche_grilla",
+    "ejes": "enganche_ejes",
+    "extremos": "enganche_extremos",
+    "medio": "enganche_medio",
+    "cruces": "enganche_cruces",
+    "orto": "orto",
+}
+
+
+def _solo_icono(boton: QAbstractButton, clave: str, ayuda: str | None = None) -> None:
+    """Botón sin texto: el ícono ``clave`` del catálogo (lo pinta ``_iconos_dibujo`` con el
+    tema) y el nombre en la ayuda emergente (pedido del 01/12/2026: íconos sin palabras)."""
+    boton.setText("")
+    boton.setProperty("icono", clave)
+    boton.setIconSize(QSize(18, 18))
+    boton.setToolTip(ayuda or iconos.CATALOGO[clave].nombre)
+    if isinstance(boton, QToolButton):
+        boton.setToolButtonStyle(Qt.ToolButtonIconOnly)
 
 
 def icono_trazo(cuerpo: str, color: str, lado: int, escala: float) -> QPixmap:
@@ -104,8 +130,7 @@ def icono_trazo(cuerpo: str, color: str, lado: int, escala: float) -> QPixmap:
     return pix
 
 
-ETAPAS = ("Geometría", "Cargas", "Análisis", "Resultados", "Diseño", "Memoria")
-#: Tablas del pórtico plano que van en la etapa Cargas (las demás, en Geometría).
+#: Tablas del pórtico plano que van en la etapa Cargas (las demás, en Modelo).
 LISTAS_CARGAS = ("casos", "cargas_nodales", "cargas_barra", "combinaciones")
 AVISO_PRELIMINAR = "Versión preliminar · no apta para proyecto"
 
@@ -159,6 +184,10 @@ class Ventana(QMainWindow):
         self.vista.giro_arrastre.connect(self._seguir_giro)
         self.vista.giro_terminado.connect(self._terminar_giro)
         self.modo = "calculo"
+        #: Vista que eligió la persona en cada etapa (se recuerda durante la sesión).
+        self._vista_etapa: dict[int, str] = {}
+        #: Etapa que se ve (la última aplicada); -1 antes de armar la ventana.
+        self._etapa = -1
         self._acciones()
 
         # Barras fijas: arriba la superior y la contextual, a la izquierda el riel de
@@ -245,6 +274,7 @@ class Ventana(QMainWindow):
             self.marco = marco.Marco(
                 self, self.findChild(QWidget, "barra"), self.botones_ventana, barra_superior
             )
+        self.botones_etapa[MODELO].setChecked(True)
         self._actualizar_todo()
         self._modo_del_proyecto()
         paneles.recuperar(self)
@@ -432,6 +462,11 @@ class Ventana(QMainWindow):
         self.a_planta = self._accion("Vista en planta", lambda: self.mostrar_vista("planta"))
         self.a_vista2d = self._accion("Vista de frente", lambda: self.mostrar_vista("frente"))
         self.a_vista3d = self._accion("Vista 3D", lambda: self.mostrar_vista("3d"))
+        #: Ctrl+1 a Ctrl+4: Modelo, Cargas, Cálculo y Dimensionamiento.
+        self.a_etapas = [
+            self._accion(f"Ir a {nombre}", lambda _=False, n=n: self.ir_a_etapa(n), f"Ctrl+{n + 1}")
+            for n, nombre in enumerate(ETAPAS[:4])
+        ]
         self.a_temas = {}
         grupo_temas = QActionGroup(self)
         for clave, tema in estilo.TEMAS.items():
@@ -486,31 +521,44 @@ class Ventana(QMainWindow):
 
         self.etapas = QButtonGroup(self)
         self.botones_etapa: list[QPushButton] = []
+        #: Etapas con su ✓ (``_rotular_etapas``).
+        self._etapas_listas: tuple[bool, ...] = ()
         for n, nombre in enumerate(ETAPAS):
             if n:
-                sep = QLabel("›", objectName="tenue")
+                sep = QLabel("·", objectName="tenue")
                 capa.addWidget(sep)
+            # Solo el ícono; la etapa activa suma su nombre (pedido del 01/12/2026).
             b = QPushButton(nombre, objectName="etapa", checkable=True)
+            b.setProperty("icono", et.ICONOS[n])
+            b.setIconSize(QSize(18, 18))
+            b.setAccessibleName(nombre)
             if nombre == "Memoria":
                 b.setEnabled(False)
                 b.setToolTip(
                     "Llega con la Fase 4. Mientras tanto, exportá la memoria en PDF con Ctrl+P"
                 )
-            elif nombre == "Diseño":
+            elif nombre == "Dimensionamiento":
                 b.setToolTip(
-                    "Armadura de vigas y columnas de hormigón según ACI 318-19 (experimental)"
+                    "Dimensionamiento de vigas y columnas de hormigón según ACI 318-19 "
+                    f"(experimental) · Ctrl+{n + 1}"
                 )
+            else:
+                b.setToolTip(f"{nombre} · Ctrl+{n + 1}")
             self.etapas.addButton(b, n)
             self.botones_etapa.append(b)
             capa.addWidget(b)
         self.etapas.idClicked.connect(self.ir_a_etapa)
         capa.addStretch()
 
-        buscar = QPushButton("Buscar…      Ctrl K", objectName="buscar")
-        buscar.setToolTip("Buscar comando o elemento (Ctrl+K)")
+        buscar = QPushButton(objectName="buscar")
+        _solo_icono(buscar, "buscar", "Buscar comando o elemento (Ctrl+K)")
         buscar.setAccessibleName("Buscar comando o elemento")
+        buscar.setFixedWidth(40)
         buscar.clicked.connect(self.abrir_paleta)
-        calcular = QPushButton("Calcular   F5", objectName="primario")
+        calcular = QPushButton(objectName="primario")
+        _solo_icono(calcular, "calcular", "Calcular (F5)")
+        calcular.setProperty("sobre_primario", True)
+        calcular.setFixedWidth(44)
         calcular.clicked.connect(self.calcular)
         capa.addWidget(buscar)
         capa.addWidget(calcular)
@@ -629,13 +677,6 @@ class Ventana(QMainWindow):
         self.b_plantas.setIcon(
             QIcon(icono_trazo(ICONO_PLANTAS, estilo.TEXTO_2, 20, self.devicePixelRatioF()))
         )
-        cargas = QIcon(icono_trazo(ICONO_CARGAS, estilo.TEXTO_2, 18, self.devicePixelRatioF()))
-        cargas.addPixmap(
-            icono_trazo(ICONO_CARGAS, estilo.ACENTO, 18, self.devicePixelRatioF()),
-            QIcon.Normal,
-            QIcon.On,
-        )
-        self.b_cargas.setIcon(cargas)
         for boton, cuerpo in ((self.b_subir, ICONO_SUBIR), (self.b_bajar, ICONO_BAJAR)):
             icono = QIcon(icono_trazo(cuerpo, estilo.TEXTO_2, 18, self.devicePixelRatioF()))
             icono.addPixmap(
@@ -682,7 +723,6 @@ class Ventana(QMainWindow):
         capa.setSpacing(10)
         # Visor único: la vista de frente (plana, con dibujo y enganche) y la 3D son
         # dos formas de mirar el mismo modelo (docs/diseno-interfaz.md, Visor).
-        capa.addWidget(QLabel("Vista", objectName="tenue"))
         vistas = QWidget(objectName="grupo")
         v = QHBoxLayout(vistas)
         v.setContentsMargins(2, 2, 2, 2)
@@ -695,11 +735,8 @@ class Ventana(QMainWindow):
             ("3d", "3D", "vista_3d", "Vista 3D: arrastrar con el botón derecho gira"),
         ):
             b = QToolButton(objectName="segmento", checkable=True)
-            b.setText(texto)
-            b.setProperty("icono", icono)
-            b.setIconSize(QSize(16, 16))
-            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            b.setToolTip(ayuda)
+            _solo_icono(b, icono, f"{texto}: {ayuda[0].lower()}{ayuda[1:]}")
+            b.setAccessibleName(texto)
             b.clicked.connect(lambda _=False, n=nombre: self.mostrar_vista(n))
             self.grupo_vistas.addButton(b)
             self.botones_vista[nombre] = b
@@ -713,8 +750,12 @@ class Ventana(QMainWindow):
         g.setSpacing(2)
         proyeccion = QButtonGroup(self)
         self.botones_proyeccion: dict[str, QPushButton] = {}
-        for clave, texto in (("paralela", "Paralela"), ("perspectiva", "Perspectiva")):
-            b = QPushButton(texto, objectName="segmento", checkable=True)
+        for clave, icono in (
+            ("paralela", "proyeccion_paralela"),
+            ("perspectiva", "proyeccion_perspectiva"),
+        ):
+            b = QPushButton(objectName="segmento", checkable=True)
+            _solo_icono(b, icono)
             b.clicked.connect(lambda _=False, c=clave: self.elegir_proyeccion(c))
             proyeccion.addButton(b)
             self.botones_proyeccion[clave] = b
@@ -737,8 +778,8 @@ class Ventana(QMainWindow):
         e = QHBoxLayout(self.ctx_edificio)
         e.setContentsMargins(0, 0, 0, 0)
         e.setSpacing(6)
-        e.addWidget(QLabel("Planta", objectName="tenue"))
         self.combo_planta = QComboBox()
+        self.combo_planta.setToolTip("Planta que se ve")
         self.combo_planta.setMinimumWidth(190)
         self.combo_planta.activated.connect(
             lambda i: self.edificio.ir_a_piso(self.combo_planta.itemData(i))
@@ -768,26 +809,14 @@ class Ventana(QMainWindow):
             f.addWidget(b)
         e.addWidget(flechas)
         e.addSpacing(8)
-        # Cargas por planta (#78): las cargas de las losas y su reparto a las vigas.
-        cargas = QWidget(objectName="grupo")
-        c = QHBoxLayout(cargas)
-        c.setContentsMargins(2, 2, 2, 2)
-        c.setSpacing(2)
-        self.b_cargas = QToolButton(objectName="segmento", checkable=True)
-        self.b_cargas.setToolTip("Cargas: ver las cargas de las losas y su reparto a vigas y muros")
-        self.b_cargas.setAccessibleName("Cargas")
-        self.b_cargas.setIconSize(QSize(18, 18))
-        self.b_cargas.toggled.connect(lambda v: self.edificio.mostrar_cargas(v))
-        c.addWidget(self.b_cargas)
-        e.addWidget(cargas)
+        # Cargas por planta (#78): en la etapa Cargas, el caso que se ve en la planta.
         self.combo_caso = QComboBox()
         for clave, nombre in CASOS_VISTA.items():
             self.combo_caso.addItem(nombre, clave)
         self.combo_caso.activated.connect(
             lambda i: self.edificio.mostrar_cargas(True, self.combo_caso.itemData(i))
         )
-        self.combo_caso.setVisible(False)
-        self.b_cargas.toggled.connect(self.combo_caso.setVisible)
+        self.combo_caso.setToolTip("Caso de carga que se ve en la planta")
         e.addWidget(self.combo_caso)
         self.ctx_edificio.hide()
         capa.addWidget(self.ctx_edificio)
@@ -797,7 +826,6 @@ class Ventana(QMainWindow):
         capa = QHBoxLayout(self.ctx_calculo)
         capa.setContentsMargins(0, 0, 0, 0)
         capa.setSpacing(10)
-        capa.addWidget(QLabel("Diagrama", objectName="tenue"))
         grupo = QWidget(objectName="grupo")
         g = QHBoxLayout(grupo)
         g.setContentsMargins(2, 2, 2, 2)
@@ -805,22 +833,23 @@ class Ventana(QMainWindow):
         self.segmentos = QButtonGroup(self)
         self.botones_diagrama: dict[str, QPushButton] = {}
         for clave, nombre in DIAGRAMAS.items():
-            b = QPushButton(nombre, objectName="segmento", checkable=True)
-            b.setToolTip(f"Atajo: {clave}")
+            b = QPushButton(objectName="segmento", checkable=True)
+            _solo_icono(b, ICONOS_DIAGRAMA[clave], f"{nombre} ({clave})")
             b.clicked.connect(lambda _=False, c=clave: self.elegir_diagrama(c))
             self.segmentos.addButton(b)
             self.botones_diagrama[clave] = b
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(8)
-        capa.addWidget(QLabel("Combinación", objectName="tenue"))
         self.combo = QComboBox()
+        self.combo.setToolTip("Combinación o caso de los diagramas")
         self.combo.setMinimumWidth(170)
         self.combo.currentTextChanged.connect(
             lambda t: self.sesion.elegir_combinacion(t) if t else None
         )
         capa.addWidget(self.combo)
-        self.b_valores = QPushButton("Valores", checkable=True, checked=True)
+        self.b_valores = QPushButton(objectName="segmento", checkable=True, checked=True)
+        _solo_icono(self.b_valores, "valores", "Valores sobre los diagramas")
         self.b_valores.toggled.connect(self._valores)
         capa.addWidget(self.b_valores)
         capa_calculo.addWidget(self.ctx_calculo)
@@ -837,7 +866,6 @@ class Ventana(QMainWindow):
         capa = QBoxLayout(QBoxLayout.LeftToRight, barra)
         capa.setContentsMargins(8, 4, 8, 4)
         capa.setSpacing(6)
-        capa.addWidget(QLabel("Dibujar", objectName="tenue"))
         grupo = QWidget(objectName="grupo")
         g = QBoxLayout(QBoxLayout.LeftToRight, grupo)
         g.setContentsMargins(2, 2, 2, 2)
@@ -846,14 +874,8 @@ class Ventana(QMainWindow):
         grupo_h = QButtonGroup(self)
         for clave, (icono_clave, nombre) in herramientas.items():
             b = QToolButton(objectName="segmento", checkable=True)
-            b.setText("" if clave == "seleccionar" else nombre)
-            b.setToolTip(nombre)
+            _solo_icono(b, icono_clave, "Seleccionar (Esc)" if clave == "seleccionar" else nombre)
             b.setAccessibleName(nombre)
-            b.setIconSize(QSize(18, 18))
-            b.setToolButtonStyle(
-                Qt.ToolButtonIconOnly if clave == "seleccionar" else Qt.ToolButtonTextBesideIcon
-            )
-            b.setProperty("icono", icono_clave)
             b.clicked.connect(
                 lambda _=False, c=clave, d=dibujo: self.elegir_herramienta(
                     c, d is not self.planta.dibujo
@@ -864,15 +886,18 @@ class Ventana(QMainWindow):
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(6)
-        capa.addWidget(QLabel("Enganche", objectName="tenue"))
         grupo_e = QWidget(objectName="grupo")
         ge = QBoxLayout(QBoxLayout.LeftToRight, grupo_e)
         ge.setContentsMargins(2, 2, 2, 2)
         ge.setSpacing(2)
         botones_e: dict[str, QPushButton] = {}
         for clave, nombre in enganches.items():
-            texto = f"{nombre} {PASO_GRILLA_M:.2f}" if clave == "grilla" else nombre
-            b = QPushButton(texto, objectName="segmento", checkable=True)
+            ayuda = nombre
+            if clave == "grilla":
+                ayuda = f"{nombre} · {PASO_GRILLA_M:.2f} m".replace(".", ",")
+            b = QPushButton(objectName="segmento", checkable=True)
+            _solo_icono(b, ICONOS_ENGANCHE[clave], f"Enganche: {ayuda}")
+            b.setAccessibleName(nombre)
             b.setChecked(dibujo.opciones.enganches[clave])
             b.toggled.connect(lambda v, c=clave, d=dibujo: d.poner_enganche(c, v))
             botones_e[clave] = b
@@ -901,6 +926,9 @@ class Ventana(QMainWindow):
         modo = "calculo" if calculo else "edificio"
         if self.modo != modo:
             self.elegir_modo(modo)
+        etapa = et.etapa_de_herramienta(clave, edificio=not calculo)
+        if clave != "seleccionar" and self.etapas.checkedId() != etapa:
+            self.ir_a_etapa(etapa)
         if calculo:
             self.mostrar_vista("2D")
             self.vista.dibujo.elegir(clave)
@@ -933,15 +961,17 @@ class Ventana(QMainWindow):
             )
 
     def _iconos_dibujo(self) -> None:
-        for b in self.botones_vista.values():
-            b.setIcon(
-                iconos.qicon(b.property("icono"), estilo.actual, 16, self.devicePixelRatioF())
-            )
-        for _dibujo, botones_h, _ in self._dibujos():
-            for b in botones_h.values():
-                b.setIcon(
-                    iconos.qicon(b.property("icono"), estilo.actual, 18, self.devicePixelRatioF())
-                )
+        """Vuelve a pedir, con el tema actual, el ícono de cada botón que lo lleva en su
+        propiedad ``icono`` (barras, etapas, Buscar y Calcular)."""
+        escala = self.devicePixelRatioF()
+        tema = estilo.actual
+        sobre_primario = replace(tema, texto_2=tema.sobre_primario, acento=tema.sobre_primario)
+        for b in self.findChildren(QAbstractButton):
+            clave = b.property("icono")
+            if not clave:
+                continue
+            t = sobre_primario if b.property("sobre_primario") else tema
+            b.setIcon(iconos.qicon(clave, t, b.iconSize().width(), escala))
 
     def _explorador(self) -> QWidget:
         panel = QWidget(objectName="panel")
@@ -988,6 +1018,7 @@ class Ventana(QMainWindow):
         self.capa_prop.addStretch()
         panel.setMinimumWidth(240)
         self.prop_edificio = PropiedadesEdificio(self.edificio)
+        self.prop_edificio.esfuerzos = self._esfuerzos_edificio
         self.pila_prop = QStackedWidget()
         self.pila_prop.addWidget(panel)
         self.pila_prop.addWidget(self.prop_edificio)
@@ -1016,18 +1047,15 @@ class Ventana(QMainWindow):
         self.tablas_edificio.setDocumentMode(True)
         tabs.addTab(self.tablas_edificio, "Edificio")
 
-        # Análisis: Revisión · Modelo de cálculo (edificio) · Dinámica (pórtico).
-        self.tabs_analisis = QTabWidget()
-        self.tabs_analisis.setDocumentMode(True)
+        # Cálculo junta el análisis y sus resultados: en el pórtico, Reacciones, Fuerzas
+        # de extremo, Desplazamientos, Revisión y Dinámica; en el edificio, Por elemento,
+        # Reacciones, Desplazamientos, Derivas, Modelo de cálculo y Revisión.
         self.revision = QListWidget()
-        self.tabs_analisis.addTab(self.revision, "Revisión")
+        self.revision_edificio = QListWidget()
         self.panel_modelo_calculo = PanelModeloCalculo(self.sesion)
-        self.tabs_analisis.addTab(self.panel_modelo_calculo, "Modelo de cálculo")
         self.panel_dinamica = PanelDinamica(self.sesion)
         self.panel_dinamica.resultado_elegido.connect(self.ver_resultado_dinamica)
         self.panel_dinamica.animar.connect(self.animar_modo)
-        self.tabs_analisis.addTab(self.panel_dinamica, "Dinámica")
-        tabs.addTab(self.tabs_analisis, "Análisis")
         self._reloj = QTimer(self)
         self._reloj.setInterval(40)
         self._reloj.timeout.connect(self._cuadro_animacion)
@@ -1042,13 +1070,17 @@ class Ventana(QMainWindow):
             ("desplazamientos", "Desplazamientos"),
         ):
             self.tabs_res.addTab(vista_tabla(TablaResultados(self.sesion, tipo)), titulo)
-        tabs.addTab(self.tabs_res, "Resultados")
+        self.tabs_res.addTab(self.revision, "Revisión")
+        self.tabs_res.addTab(self.panel_dinamica, "Dinámica")
+        tabs.addTab(self.tabs_res, "Cálculo")
         self.res_edificio = PanelResultadosEdificio(self.sesion)
         self.res_edificio.elemento_elegido.connect(lambda l, i: self.edificio.elegir(l, i))
-        tabs.addTab(self.res_edificio, "Resultados del edificio")
+        self.res_edificio.addTab(self.panel_modelo_calculo, "Modelo de cálculo")
+        self.res_edificio.addTab(self.revision_edificio, "Revisión")
+        tabs.addTab(self.res_edificio, "Cálculo del edificio")
 
         self.panel_diseno = PanelDiseno(self.sesion)
-        self.panel_diseno.disenado.connect(lambda: self.ir_a_etapa(4))
+        self.panel_diseno.disenado.connect(lambda: self.ir_a_etapa(DIMENSIONAMIENTO))
         tabs.addTab(self.panel_diseno, "Diseño")
         self.diseno_edificio = QLabel(
             "El diseño de las vigas y columnas del edificio llega en una próxima versión. "
@@ -1087,7 +1119,6 @@ class Ventana(QMainWindow):
         self._actualizar_resultados()
         self._actualizar_propiedades()
         self._marcar_diagrama(self.vista.diagrama)
-        self.botones_etapa[0].setChecked(True)
 
     def _actualizar_titulo(self) -> None:
         s = self.sesion
@@ -1104,26 +1135,36 @@ class Ventana(QMainWindow):
             bool(m["nudos"] and m["barras"] and m.get("apoyos")),
             bool(m["casos"]),
             self.sesion.al_dia,
-            self.sesion.al_dia,
             self.sesion.diseno_al_dia,
         )
-        for b, listo, nombre in zip(self.botones_etapa, listos, ETAPAS, strict=False):
-            b.setText(f"✓ {nombre}" if listo else nombre)
+        self._rotular_etapas(listos)
         u = m["unidades"]
         self.lbl_unidades.setText(f"{u['fuerza']} · {u['longitud']}")
         n, b = len(m["nudos"]), len(m["barras"])
         self.lbl_tamano.setText(f"{n} nudos · {b} barras · {3 * n} GDL")
 
     def _actualizar_etapas_edificio(self) -> None:
-        """✓ en las etapas del edificio: Geometría con elementos, Cargas con losas
-        cargadas, Análisis y Resultados con el cálculo al día."""
+        """✓ en las etapas del edificio: Modelo con elementos, Cargas con losas
+        cargadas y Cálculo con los resultados al día."""
         s = self.sesion
         mf = self.edificio.modelo()
         # Las losas siempre cargan su peso propio.
         cargas = bool(mf.lista("losas"))
-        listos = (len(mf) > 0, cargas, s.edificio_al_dia, s.edificio_al_dia, False)
-        for b, listo, nombre in zip(self.botones_etapa, listos, ETAPAS, strict=False):
-            b.setText(f"✓ {nombre}" if listo else nombre)
+        listos = (len(mf) > 0, cargas, s.edificio_al_dia, False)
+        self._rotular_etapas(listos)
+
+    def _rotular_etapas(self, listos: tuple[bool, ...] | None = None) -> None:
+        """Cada etapa muestra su ícono; la activa suma su nombre y las que están al día,
+        un ✓ (el nombre completo queda en la ayuda emergente)."""
+        if listos is not None:
+            self._etapas_listas = tuple(listos)
+        activa = self.etapas.checkedId()
+        for n, (b, nombre) in enumerate(zip(self.botones_etapa, ETAPAS, strict=True)):
+            listo = n < len(self._etapas_listas) and self._etapas_listas[n]
+            if n == activa:
+                b.setText(f"✓ {nombre}" if listo else nombre)
+            else:
+                b.setText("✓" if listo else "")
 
     def _actualizar_explorador(self) -> None:
         m = self.sesion.modelo
@@ -1131,21 +1172,26 @@ class Ventana(QMainWindow):
             elementos = proyecto.elementos(m, self.sesion.diseno)
         except (KeyError, ValueError, ZeroDivisionError):
             elementos = None  # sección sin A o I válidos: el árbol muestra solo los nudos
-        self.arbol.mostrar(m, elementos)
+        filas = arbol_filas(m, elementos)
+        etapa = max(self.etapas.checkedId(), MODELO)
+        if etapa in et.SECCIONES_PORTICO:
+            filas = et.filtrar_secciones(filas, et.SECCIONES_PORTICO[etapa])
+        self.arbol.mostrar_filas(filas)
         self._marcar_arbol()
         self._actualizar_etapas()
         self._actualizar_revision()
 
     def _actualizar_revision(self) -> None:
-        self.revision.clear()
         marcas = {"ok": "✓", "info": "ⓘ", "error": "✕"}
         colores = {"ok": estilo.OK, "info": estilo.ACENTO, "error": estilo.NEGATIVO}
-        for aviso in self.sesion.avisos:
-            item = QListWidgetItem(f"{marcas[aviso.nivel]}   {aviso.texto}")
-            item.setForeground(
-                QColor(colores[aviso.nivel] if aviso.nivel != "info" else estilo.TEXTO)
-            )
-            self.revision.addItem(item)
+        for lista in (self.revision, self.revision_edificio):
+            lista.clear()
+            for aviso in self.sesion.avisos:
+                item = QListWidgetItem(f"{marcas[aviso.nivel]}   {aviso.texto}")
+                item.setForeground(
+                    QColor(colores[aviso.nivel] if aviso.nivel != "info" else estilo.TEXTO)
+                )
+                lista.addItem(item)
 
     def _actualizar_resultados(self) -> None:
         s = self.sesion
@@ -1176,10 +1222,15 @@ class Ventana(QMainWindow):
         self._actualizar_etapas()
         self._actualizar_revision()
         self._actualizar_propiedades()
+        if hasattr(self, "botones_vista") and self.modo == "edificio" and s.es_edificio:
+            # Cálculo: el árbol marca la combinación y Propiedades muestra sus esfuerzos.
+            self._actualizar_edificio()
+            if self.prop_edificio.etapa == "lectura":
+                self.prop_edificio.actualizar()
 
     def _actualizar_diseno(self) -> None:
         s = self.sesion
-        en_diseno = self.etapas.checkedId() == 4
+        en_diseno = self.etapas.checkedId() == DIMENSIONAMIENTO
         self.vista.colores_barra = (
             {r.elemento.barra: color_estado(r.estado) for r in s.resultados_diseno or []}
             if en_diseno and s.diseno_al_dia
@@ -1215,6 +1266,9 @@ class Ventana(QMainWindow):
         m = self.sesion.modelo
         u = m["unidades"]
         f, l = u["fuerza"], u["longitud"]
+        # Modelo: la geometría; Cargas: sus cargas; Cálculo: los resultados;
+        # Dimensionamiento: el diseño.
+        etapa = max(self.etapas.checkedId(), MODELO)
         self.lbl_res.setVisible(False)
         self.lbl_dis.setVisible(False)
         if sel is None:
@@ -1234,7 +1288,7 @@ class Ventana(QMainWindow):
             if apoyo:
                 gdl = [g for g in ("ux", "uy", "rz") if apoyo.get(g)]
                 self.form.addRow("Apoyo", _valor(", ".join(gdl) or "libre"))
-            res = self.sesion.resultado()
+            res = self.sesion.resultado() if etapa == CALCULO else None
             if res is not None and self.sesion.indices is not None:
                 k = self.sesion.indices.nudos[sel.id]
                 self.lbl_res.setVisible(True)
@@ -1266,7 +1320,7 @@ class Ventana(QMainWindow):
         extremos = [e for e, libre in (("i", lib[2]), ("j", lib[5])) if libre]
         self.form.addRow("Articulada", _valor(" y ".join(extremos) or "no"))
         casos = {c["id"]: c["nombre"] for c in m["casos"]}
-        for c in m.get("cargas_barra", []):
+        for c in m.get("cargas_barra", []) if etapa == CARGAS else []:
             if c["barra"] == barra["id"]:
                 if c["tipo"] == "uniforme":
                     texto = f"q = {_num(c.get('qy', 0.0))} {f}/{l} ({c['ejes']})"
@@ -1286,7 +1340,7 @@ class Ventana(QMainWindow):
                 else:
                     texto = f"P = {_num(c.get('py', 0.0))} {f} en a = {c['a']:g} ({c['ejes']})"
                 self.form.addRow(casos.get(c["caso"], "?"), _valor(texto))
-        res = self.sesion.resultado()
+        res = self.sesion.resultado() if etapa in (CALCULO, DIMENSIONAMIENTO) else None
         if res is not None and self.sesion.indices is not None:
             d = res.diagrama(self.sesion.indices.barras[sel.id])
             self.lbl_res.setVisible(True)
@@ -1296,7 +1350,8 @@ class Ventana(QMainWindow):
             self.form_res.addRow("|V| máx", _valor(_num(abs(d["V"]).max()) + f" {f}"))
             self.form_res.addRow("N", _valor(_num(d["N"][0]) + f" {f}"))
             self.form_res.addRow("|v| máx", _valor(_num(abs(d["v"]).max(), ".4g") + f" {l}"))
-        self._propiedades_diseno(barra["id"])
+        if etapa == DIMENSIONAMIENTO:
+            self._propiedades_diseno(barra["id"])
 
     def _marcar_diagrama(self, clave: str) -> None:
         self.botones_diagrama[clave].setChecked(True)
@@ -1320,6 +1375,7 @@ class Ventana(QMainWindow):
             self.vista3d = vista3d.crear(self.sesion)
             if isinstance(self.vista3d, Vista3D):
                 self.vista3d.mostrar_valores = self.vista.mostrar_valores
+                self.vista3d.ver_resultados = self.vista.ver_resultados
                 self.vista3d.elegir_diagrama(self.vista.diagrama)
                 self.vista3d.perspectiva = self.botones_proyeccion["perspectiva"].isChecked()
                 self.vista3d.vista_pedida.connect(self._vista_desde_brujula)
@@ -1356,8 +1412,12 @@ class Ventana(QMainWindow):
         if nombre in ("planta", "frente"):
             nombre = "planta" if edificio else "frente"
         actual = self.vistas.currentWidget()
-        # El diagrama y la combinación son de los resultados: no van en la planta.
-        self.ctx_calculo.setVisible(not edificio or nombre == "3d")
+        # El diagrama y la combinación son de los resultados: solo en Cálculo, y en un
+        # edificio solo en 3D (no van en la planta).
+        en_calculo = self.etapas.checkedId() == CALCULO
+        self.ctx_calculo.setVisible(en_calculo and (not edificio or nombre == "3d"))
+        en_cargas = self.etapas.checkedId() == CARGAS and nombre == "planta"
+        self.combo_caso.setVisible(en_cargas)
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
         elif edificio:
@@ -1391,6 +1451,8 @@ class Ventana(QMainWindow):
                 self.vistas.setCurrentWidget(self.vista)
         self.botones_vista[nombre].setChecked(True)
         self.grupo_proyeccion.setVisible(nombre == "3d")
+        if self.etapas.checkedId() >= 0:
+            self._vista_etapa[self.etapas.checkedId()] = nombre
 
     def elegir_proyeccion(self, clave: str) -> None:
         """``"paralela"`` o ``"perspectiva"`` en la vista 3D."""
@@ -1454,6 +1516,9 @@ class Ventana(QMainWindow):
         elif tipo == "tabla":
             self.mostrar_tabla(valor)
         elif tipo == "resultado":
+            # En Cargas los casos y combinaciones se leen; en Cálculo eligen el diagrama.
+            if self.modo == "edificio" and self.etapas.checkedId() == CARGAS:
+                return
             self.combo.setCurrentText(valor)
 
     def _marcar_arbol(self) -> None:
@@ -1471,8 +1536,7 @@ class Ventana(QMainWindow):
     def mostrar_tabla(self, lista: str) -> None:
         """Tabla ``lista`` del pórtico plano, en la etapa que le toca (Geometría o
         Cargas)."""
-        self.botones_etapa[1 if lista in LISTAS_CARGAS else 0].setChecked(True)
-        self._mostrar_etapa(self.etapas.checkedId())
+        self.ir_a_etapa(CARGAS if lista in LISTAS_CARGAS else MODELO)
         self.tabs_modelo.setCurrentIndex(list(LISTAS).index(lista))
 
     # --- Modelo físico del edificio (#73) ------------------------------------------
@@ -1485,6 +1549,8 @@ class Ventana(QMainWindow):
         """Pone la ventana para un edificio (``"edificio"``) o para un pórtico plano
         armado a mano (``"calculo"``). Lo decide el proyecto
         (:meth:`_modo_del_proyecto`), no un control de la ventana."""
+        if modo != self.modo:
+            self._vista_etapa.clear()
         self.modo = modo
         edificio = modo == "edificio"
         self.ctx_edificio.setVisible(edificio)
@@ -1494,7 +1560,9 @@ class Ventana(QMainWindow):
         self.a_vista2d.setVisible(not edificio)
         self._accion_dibujo["edificio"].setVisible(edificio)
         self._accion_dibujo["calculo"].setVisible(not edificio)
-        self.paneles["estructura"].setWindowTitle("Edificio" if edificio else "Estructura")
+        # QToolBar muestra el widget de una acción recién visible al rehacer su
+        # distribución; se rehace ya para que la barra del modo se vea en seguida.
+        self.barra_dibujo.layout().activate()
         self.pila_arbol.setCurrentWidget(self.arbol_edificio if edificio else self.arbol)
         self._actualizar_dibujo()
         if isinstance(self.vista3d, Vista3D):
@@ -1509,7 +1577,7 @@ class Ventana(QMainWindow):
         self.a_bajar.setEnabled(edificio)
         self._actualizar_edificio()
         self._actualizar_resultados()
-        self._mostrar_etapa(max(self.etapas.checkedId(), 0))
+        self._aplicar_etapa(max(self.etapas.checkedId(), MODELO))
 
     def subir_planta(self, pasos: int) -> None:
         """▲ (``pasos`` = 1) o ▼ (``pasos`` = -1): la planta de arriba o la de abajo."""
@@ -1527,28 +1595,45 @@ class Ventana(QMainWindow):
         return dialogo
 
     def mostrar_tabla_edificio(self, lista: str) -> None:
-        if self.etapas.checkedId() not in (0, 1):
-            self.botones_etapa[0].setChecked(True)
-            self._mostrar_etapa(0)
+        """Tabla ``lista`` del edificio: en Cargas si es una de las suyas (Pisos y Losas);
+        si no, en Modelo."""
+        cargas = self.etapas.checkedId() == CARGAS and lista in et.TABLAS_EDIFICIO[CARGAS]
+        if not cargas and self.etapas.checkedId() != MODELO:
+            self.ir_a_etapa(MODELO)
         self.tablas_edificio.mostrar(lista)
 
     def _actualizar_edificio(self) -> None:
         """Árbol, selector de planta, ▲▼ y barra de estado del modo Edificio."""
         est = self.edificio
         mf = est.modelo()
+        if est.piso is not None and est.piso not in {p["id"] for p in mf.lista("pisos")}:
+            return  # otro proyecto: el estado se revisa y avisa de nuevo
         if est.eleccion is not None:
             # La sección del elemento elegido se abre para que se vea marcado.
             lista = est.eleccion[0]
             self.arbol_edificio.abiertas.add(lista if lista != "secciones" else "materiales")
-        self.arbol_edificio.mostrar_filas(filas_arbol(mf, est.piso))
-        if est.eleccion is not None:
-            lista, id = est.eleccion
-            clave = lista if lista != "secciones" else "materiales"
-            self.arbol_edificio.marcar(clave, nombre_elemento(lista, mf.elemento(lista, id)))
-        elif est.piso is not None:
-            self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
-        else:
+        etapa = max(self.etapas.checkedId(), MODELO)
+        if etapa == CARGAS:
+            # Panel Cargas: casos, cargas por piso, losas, combinaciones y variables.
+            self.arbol_edificio.mostrar_filas(et.filas_cargas(mf, est.piso))
+            if est.eleccion is not None and est.eleccion[0] == "losas":
+                losa = mf.elemento("losas", est.eleccion[1])
+                self.arbol_edificio.marcar("losas", nombre_elemento("losas", losa))
+            elif est.piso is not None:
+                self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
+            else:
+                self.arbol_edificio.marcar(None, None)
+        elif etapa == CALCULO:
+            # Panel Cálculo: estado, combinaciones (eligen el diagrama), casos y modelo.
+            self.arbol_edificio.mostrar_filas(et.filas_calculo(self.sesion))
             self.arbol_edificio.marcar(None, None)
+            nombre = self.sesion.combinacion
+            clave = "cargas" if nombre in CASOS_EDIFICIO else "combinaciones"
+            self.arbol_edificio.marcar_activo(clave, nombre)
+        else:
+            self.arbol_edificio.mostrar_filas(filas_arbol(mf, est.piso))
+        if etapa not in (CARGAS, CALCULO):
+            self._marcar_arbol_edificio(mf)
         self.combo_planta.blockSignals(True)
         self.combo_planta.clear()
         for p in reversed(mf.pisos_ordenados()):
@@ -1573,51 +1658,122 @@ class Ventana(QMainWindow):
                     pass
             self.lbl_tamano.setText(texto)
 
+    def _esfuerzos_edificio(self, lista: str, id: int):
+        """Esfuerzos del elemento del edificio en la combinación que se ve (Propiedades
+        en Cálculo y Dimensionamiento)."""
+        return self.res_edificio.esfuerzos(lista, id)
+
+    def _marcar_arbol_edificio(self, mf) -> None:
+        est = self.edificio
+        if est.eleccion is not None:
+            lista, id = est.eleccion
+            clave = lista if lista != "secciones" else "materiales"
+            self.arbol_edificio.marcar(clave, nombre_elemento(lista, mf.elemento(lista, id)))
+        elif est.piso is not None:
+            self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
+        else:
+            self.arbol_edificio.marcar(None, None)
+
     def ir_a_etapa(self, n: int) -> None:
-        """Etapa ``n`` (0 Geometría … 4 Diseño): qué se ve en el panel inferior y,
-        en Geometría y Cargas, qué tabla."""
+        """Etapa ``n`` (``etapas.MODELO`` … ``etapas.DIMENSIONAMIENTO``). La etapa manda
+        sobre toda la ventana: barras, herramientas, árbol, propiedades y tablas."""
+        if not self.botones_etapa[n].isEnabled():
+            return
+        # El clic en el botón ya lo marca: la etapa que se ve es la última aplicada.
+        if n == self._etapa:
+            self.botones_etapa[n].setChecked(True)
+            return
         self.botones_etapa[n].setChecked(True)
         edificio = self.modo == "edificio"
-        if n == 0:
+        if n == MODELO:
             if edificio:
                 self.tablas_edificio.mostrar("pisos")
             else:
                 self.tabs_modelo.setCurrentIndex(list(LISTAS).index("nudos"))
-        elif n == 1:
+        elif n == CARGAS:
             if edificio:
                 self.tablas_edificio.mostrar("losas")
             else:
                 self.tabs_modelo.setCurrentIndex(list(LISTAS).index("cargas_barra"))
-        elif n == 2:
-            self.tabs_analisis.setCurrentWidget(self.revision)
-        self._mostrar_etapa(n)
-        if n == 4 and not edificio:
+        elif n == CALCULO:
+            # Sin resultados, lo primero que sirve es la revisión del modelo.
+            hay = self.sesion.edificio_al_dia if edificio else self.sesion.al_dia
+            tabs = self.res_edificio if edificio else self.tabs_res
+            revision = self.revision_edificio if edificio else self.revision
+            tabs.setCurrentWidget(tabs.widget(0) if hay else revision)
+        self._aplicar_etapa(n)
+        if n == DIMENSIONAMIENTO and not edificio:
             # La tabla de diseño necesita más alto que las tablas del modelo.
             self._agrandar_panel_inferior()
+
+    def _aplicar_etapa(self, n: int) -> None:
+        """Lo que se ve en la etapa ``n``: panel inferior, barras, herramientas, árbol y
+        propiedades. No cambia de pestaña dentro de la etapa."""
+        edificio = self.modo == "edificio"
+        self._etapa = n
+        self._rotular_etapas()
+        self._mostrar_etapa(n)
+        editable = et.editable(n)
+        # Dibujar: en el edificio solo en Modelo; en el pórtico, en Modelo (nudos, barras
+        # y apoyos) y en Cargas (cargas puntuales y repartidas).
+        con_dibujo = n == MODELO or (n == CARGAS and not edificio)
+        self.barra_dibujo.setVisible(con_dibujo)
+        if not edificio and n in et.HERRAMIENTAS_PORTICO:
+            for clave, b in self.botones_herramienta_calculo.items():
+                b.setVisible(clave in et.HERRAMIENTAS_PORTICO[n])
+            if self.vista.dibujo.herramienta not in et.HERRAMIENTAS_PORTICO[n]:
+                self.vista.dibujo.elegir("seleccionar")
+        if not con_dibujo:
+            for dibujo in (self.planta.dibujo, self.vista.dibujo):
+                if dibujo.activo:
+                    dibujo.elegir("seleccionar")
+        self.planta.solo_lectura = self.vista.solo_lectura = not editable
+        # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
+        en_calculo = n == CALCULO
+        self.vista.ver_resultados = en_calculo
+        self.vista.update()
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.ver_resultados = en_calculo
+            self.vista3d.actualizar()
+        if edificio and self.edificio.cargas_visibles != (n == CARGAS):
+            self.edificio.mostrar_cargas(n == CARGAS)
+        self.prop_edificio.poner_etapa(
+            "modelo" if n == MODELO else "cargas" if n == CARGAS else "lectura"
+        )
+        self.tablas_edificio.poner_etapa(n == CARGAS)
+        titulo = et.TITULOS_PANEL.get(n, "Edificio" if edificio else "Estructura")
+        self.paneles["estructura"].setWindowTitle(titulo)
+        # Cada etapa recuerda su vista: Cálculo abre en 3D en un edificio.
+        vista = self._vista_etapa.get(n)
+        if vista is None:
+            vista = "3d" if edificio and en_calculo else "planta" if edificio else "frente"
+        nuevo_3d = vista == "3d" and self.vista3d is None
+        if vista == "3d" and not isinstance(self._vista3d(), Vista3D):
+            vista = "planta" if edificio else "frente"
+        self.mostrar_vista(vista, animar=False)
+        if nuevo_3d and isinstance(self.vista3d, Vista3D):
+            # Recién creado y todavía sin tamaño: se encuadra cuando ya se ve.
+            self.vista3d.encuadrar("isometrica")
+        self._actualizar_explorador()
+        self._actualizar_edificio()
         self._actualizar_diseno()
 
     def _mostrar_etapa(self, n: int) -> None:
         """Muestra en el panel inferior la página de la etapa ``n`` y solo sus pestañas."""
         edificio = self.modo == "edificio"
         tabs = self.panel_inferior
-        if n in (0, 1):
+        if n in (MODELO, CARGAS):
             pagina = self.tablas_edificio if edificio else self.tabs_modelo
-        elif n == 2:
-            pagina = self.tabs_analisis
-        elif n == 3:
+        elif n == CALCULO:
             pagina = self.res_edificio if edificio else self.tabs_res
         else:
             pagina = self.diseno_edificio if edificio else self.panel_diseno
         tabs.setCurrentWidget(pagina)
-        # Pórtico: Geometría y Cargas reparten las tablas de modelo.json.
+        # Pórtico: Modelo y Cargas reparten las tablas de modelo.json.
         if pagina is self.tabs_modelo:
-            cargas = n == 1
+            cargas = n == CARGAS
             for k, lista in enumerate(LISTAS):
                 self.tabs_modelo.setTabVisible(k, (lista in LISTAS_CARGAS) == cargas)
-        # Análisis: el modelo de cálculo es del edificio; la dinámica, del pórtico.
-        a = self.tabs_analisis
-        a.setTabVisible(a.indexOf(self.panel_modelo_calculo), edificio)
-        a.setTabVisible(a.indexOf(self.panel_dinamica), not edificio)
 
     def mostrar_dinamica(self) -> None:
         """Análisis › Dinámica (del pórtico plano; la del edificio llega después)."""
@@ -1627,8 +1783,8 @@ class Ventana(QMainWindow):
                 8000,
             )
             return
-        self.ir_a_etapa(2)
-        self.tabs_analisis.setCurrentWidget(self.panel_dinamica)
+        self.ir_a_etapa(CALCULO)
+        self.tabs_res.setCurrentWidget(self.panel_dinamica)
         self._agrandar_panel_inferior()
 
     def _agrandar_panel_inferior(self) -> None:
@@ -1670,8 +1826,8 @@ class Ventana(QMainWindow):
         self.vista.update()
 
     def disenar(self) -> bool:
-        """Va a la etapa Diseño y diseña todas las barras."""
-        self.ir_a_etapa(4)
+        """Va a la etapa Dimensionamiento y diseña todas las barras."""
+        self.ir_a_etapa(DIMENSIONAMIENTO)
         return self.panel_diseno.disenar()
 
     # --- Comandos --------------------------------------------------------------------
@@ -1867,7 +2023,9 @@ class Ventana(QMainWindow):
         except ValueError as e:
             self._error_calculo(str(e))
             return False
-        self.ir_a_etapa(3)
+        self.ir_a_etapa(CALCULO)
+        res = self.res_edificio if self.modo == "edificio" else self.tabs_res
+        res.setCurrentIndex(0)
         return True
 
     def _error_calculo(self, texto: str) -> None:
@@ -1880,8 +2038,6 @@ class Ventana(QMainWindow):
             Entrada(a.text().replace("&", ""), "Comando", a.shortcut().toString(), a.trigger)
             for a in self.actions()
         ]
-        for n, nombre in enumerate(ETAPAS[:5]):
-            entradas.append(Entrada(f"Ir a {nombre}", "Etapa", "", lambda n=n: self.ir_a_etapa(n)))
         for lista, (titulo, _c) in LISTAS.items():
             entradas.append(
                 Entrada(
@@ -1948,8 +2104,11 @@ class Ventana(QMainWindow):
         self.consola.setFocus()
 
     def mostrar_revision(self) -> None:
-        self.ir_a_etapa(2)
-        self.tabs_analisis.setCurrentWidget(self.revision)
+        self.ir_a_etapa(CALCULO)
+        if self.modo == "edificio":
+            self.res_edificio.setCurrentWidget(self.revision_edificio)
+        else:
+            self.tabs_res.setCurrentWidget(self.revision)
 
     def acerca_de(self) -> None:
         version = formato.contenedor._version_programa()

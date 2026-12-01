@@ -90,7 +90,7 @@ _LISTA = (
         "Modelo",
         "Menús",
         '<path d="M5 20V6h14v14"/><path d="M3 20h4M17 20h4"/><path d="M5 13h14"/>',
-        "Barra lateral",
+        "Barra lateral; etapa Modelo",
         True,
     ),
     _I("calcular", "Calcular", "Menús", '<path d="M7 4l13 8-13 8z"/>', "Barra lateral", True),
@@ -251,7 +251,7 @@ _LISTA = (
         "Título de los paneles acoplables: desacoplar o volver a acoplar",
         True,
     ),
-    _I("buscar", "Buscar", "Archivo y edición", _LUPA, "Paleta de comandos, tablas"),
+    _I("buscar", "Buscar", "Archivo y edición", _LUPA, "Paleta de comandos (fila superior)", True),
     _I(
         "subir",
         "Subir",
@@ -333,7 +333,8 @@ _LISTA = (
         '<rect x="3.5" y="3.5" width="17" height="17" rx="1"/>'
         '<path d="M6.5 6.5h2.5v2.5H6.5zM15 6.5h2.5v2.5H15z'
         'M6.5 15h2.5v2.5H6.5zM15 15h2.5v2.5H15z"/>',
-        "Modo Edificio y visor (#30, #73)",
+        "Selector Vista: planta del edificio (#30, #73)",
+        en_uso=True,
     ),
     _I(
         "vista_alzado",
@@ -380,6 +381,73 @@ _LISTA = (
         "Vista y navegación",
         _OJO + '<path d="M4 20L20 4"/>',
         "Árbol del modelo y capas",
+    ),
+    # Enganches y proyección (barras de dibujo y visor, en uso desde el 01/12/2026).
+    _I(
+        "enganche_grilla",
+        "Enganche a la grilla",
+        "Vista y navegación",
+        '<path d="M4 4h.01M12 4h.01M20 4h.01M4 12h.01M20 12h.01M4 20h.01M12 20h.01M20 20h.01"/>'
+        '<path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z"/>',
+        "Barras Enganche: grilla",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_ejes",
+        "Enganche a los ejes",
+        "Vista y navegación",
+        '<circle cx="12" cy="4.5" r="2.3"/><path d="M12 6.8v14.2" stroke-dasharray="2 2.2"/>'
+        '<path d="M12 10.5l3 3-3 3-3-3z"/>',
+        "Barra Enganche de la planta: ejes",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_extremos",
+        "Enganche a los extremos",
+        "Vista y navegación",
+        '<path d="M4 20L15.5 8.5"/><rect x="14.5" y="3.5" width="6" height="6" rx="0.5"/>',
+        "Barras Enganche: extremos y nudos",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_medio",
+        "Enganche al medio",
+        "Vista y navegación",
+        '<path d="M3 18h18"/><path d="M12 9l4 7H8z"/>',
+        "Barras Enganche: punto medio",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_cruces",
+        "Enganche a los cruces",
+        "Vista y navegación",
+        '<path d="M4 19L20 5M4 5l16 14"/><circle cx="12" cy="12" r="3"/>',
+        "Barras Enganche: cruces",
+        en_uso=True,
+    ),
+    _I(
+        "orto",
+        "Ortogonal (F8)",
+        "Vista y navegación",
+        '<path d="M5 3.5V19h15.5"/><path d="M5 13h6v6"/>',
+        "Barras Enganche: Orto (F8)",
+        en_uso=True,
+    ),
+    _I(
+        "proyeccion_paralela",
+        "Proyección paralela",
+        "Vista y navegación",
+        '<path d="M3 7h18M3 17h18"/><path d="M7 4v16M17 4v16"/>',
+        "Visor 3D: proyección paralela",
+        en_uso=True,
+    ),
+    _I(
+        "proyeccion_perspectiva",
+        "Perspectiva",
+        "Vista y navegación",
+        '<path d="M3 4l18 4v8L3 20z"/><path d="M12 6v12"/>',
+        "Visor 3D: perspectiva",
+        en_uso=True,
     ),
     # --- Modelo de cálculo (árbol del modelo, en uso) ---
     _I(
@@ -647,7 +715,7 @@ _LISTA = (
         "Cargas de la planta",
         "Cargas",
         '<path d="M3 5h18v14H3z"/><path d="M3 5l6 7-6 7M21 5l-6 7 6 7M9 12h6"/>',
-        "Modo Edificio: botón Cargas",
+        "Etapa Cargas",
         True,
     ),
     _I(
@@ -726,14 +794,16 @@ _LISTA = (
         "Análisis y resultados",
         '<path d="M5 20V6h12v14" stroke-dasharray="2 2"/>'
         '<path d="M5 20c0-6 1-10 3.5-14h12c-2 4-3 8-3.5 14"/><path d="M3 20h18"/>',
-        "Vista de resultados",
+        "Diagrama Deformada",
+        en_uso=True,
     ),
     _I(
         "momento_flector",
         "Momento flector",
         "Análisis y resultados",
         '<path d="M3 7h18"/><path d="M3 7c3 11 15 11 18 0"/><path d="M8 7v6.5M12 7v8M16 7v6.5"/>',
-        "Diagramas de esfuerzos",
+        "Diagramas de esfuerzos; etapa Cálculo",
+        en_uso=True,
     ),
     _I(
         "cortante",
@@ -741,6 +811,7 @@ _LISTA = (
         "Análisis y resultados",
         '<path d="M3 12h18"/><path d="M3 12V5l18 14v-7"/><path d="M7.5 8.5V12M16.5 12v3.5"/>',
         "Diagramas de esfuerzos",
+        en_uso=True,
     ),
     _I(
         "axil",
@@ -748,6 +819,7 @@ _LISTA = (
         "Análisis y resultados",
         '<path d="M3 15.5h18"/><path d="M3 15.5V8.5h18v7"/><path d="M8 8.5v7M13 8.5v7M18 8.5v7"/>',
         "Diagramas de esfuerzos",
+        en_uso=True,
     ),
     _I(
         "reacciones",
@@ -795,6 +867,16 @@ _LISTA = (
         '<path d="M4 3.5V20h16.5"/><path d="M7 15l4-5 3 3 5.5-6.5"/>',
         "Curvas y gráficos de resultados",
     ),
+    _I(
+        "valores",
+        "Valores en el diagrama",
+        "Análisis y resultados",
+        '<path d="M3 20h18M3 20c2-7 6-10 9-10"/>'
+        '<rect x="13" y="3.5" width="8" height="5.5" rx="1"/>'
+        '<path d="M15.3 6.25h3.4"/>',
+        "Etapa Cálculo: números sobre los diagramas",
+        en_uso=True,
+    ),
     # --- Diseño de hormigón (Fase 3 y 10) ---
     _I(
         "hormigon",
@@ -810,7 +892,8 @@ _LISTA = (
         "Armadura",
         "Diseño de hormigón",
         '<path d="M3 15h13a3.5 3.5 0 0 0 0-7h-3"/><path d="M6 13.5v3M9.5 13.5v3M13 13.5v3"/>',
-        "Modelo de armado (#93)",
+        "Etapa Dimensionamiento; modelo de armado (#93)",
+        en_uso=True,
     ),
     _I(
         "estribos",
@@ -883,6 +966,15 @@ _LISTA = (
         '<path d="M3 10c1.5-2.5 3-2.5 4.5 0s3 2.5 4.5 0 3-2.5 4.5 0 3 2.5 4.5 0"/>',
         "Servicio: vibraciones (#90)",
     ),
+    _I(
+        "dimensionar",
+        "Dimensionar todo",
+        "Diseño de hormigón",
+        '<rect x="3" y="4" width="14" height="9" rx="1"/>'
+        '<path d="M6.5 10h.01M10 10h.01M13.5 10h.01"/>'
+        '<path d="M12 18l2.5 2.5 6-6"/>',
+        "Etapa Dimensionamiento del edificio (Fase 3 y 10)",
+    ),
     # --- Diseño de acero y mixtas (Fases 9 y 11) ---
     _I(
         "acero",
@@ -942,7 +1034,8 @@ _LISTA = (
         "Memoria de cálculo",
         "Documentos e intercambio",
         _HOJA + '<path d="M8.5 12.5h7M8.5 16h7M8.5 9h2.5"/>',
-        "Memoria PDF (#28)",
+        "Etapa Memoria (apagada hasta la Fase 4); memoria PDF (#28)",
+        en_uso=True,
     ),
     _I(
         "plano_dxf",

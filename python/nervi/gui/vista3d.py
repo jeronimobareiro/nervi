@@ -488,6 +488,8 @@ class Vista3D(QWidget):
         self.sesion = sesion
         self.diagrama = "M"
         self.mostrar_valores = True
+        #: Los diagramas de resultados se ven solo en la etapa Cálculo.
+        self.ver_resultados = True
         self.mostrar_cargas = True
         self.perspectiva = False
         #: Muestra el edificio (modelo de cálculo generado) en vez del pórtico plano.
@@ -611,11 +613,11 @@ class Vista3D(QWidget):
             return
         from ..fisico import ModeloFisico
 
-        res = s.resultado_edificio()
+        res = s.resultado_edificio() if self.ver_resultados else None
         self.escena = escena3d.armar_edificio(
             mc,
             ModeloFisico.desde_json(s.fisico),
-            s.resultados_edificio if s.edificio_al_dia else None,
+            s.resultados_edificio if s.edificio_al_dia and self.ver_resultados else None,
             res,
             self.diagrama,
             self.mostrar,
@@ -624,7 +626,7 @@ class Vista3D(QWidget):
         self.escena.resaltadas = set(self.resaltadas)
         nombre = s.combinacion
         if res is None:
-            texto = "Sin resultados: calculá con F5"
+            texto = "Sin resultados: calculá con F5" if self.ver_resultados else ""
         else:
             texto = leyenda(
                 self.escena, self.diagrama, nombre, {"fuerza": "kN", "longitud": mc.longitud}
@@ -647,7 +649,7 @@ class Vista3D(QWidget):
             self._actualizar_edificio()
             return
         s = self.sesion
-        res = s.resultado()
+        res = s.resultado() if self.ver_resultados else None
         nombre = s.combinacion or (s.nombres_resultado() or [""])[0]
         self.escena = escena3d.armar(
             s.modelo,
@@ -657,7 +659,9 @@ class Vista3D(QWidget):
             nombre if self.mostrar_cargas else "",
             self.mostrar_valores,
         )
-        if res is None and s.modelo["barras"]:
+        if res is None and not self.ver_resultados:
+            texto = f"Cargas · {nombre}" if nombre and self.mostrar_cargas else ""
+        elif res is None and s.modelo["barras"]:
             texto = "Sin resultados: calculá con F5"
             if nombre and self.mostrar_cargas:
                 texto = f"Cargas · {nombre} · {texto[0].lower()}{texto[1:]}"
