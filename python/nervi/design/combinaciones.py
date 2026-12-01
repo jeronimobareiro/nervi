@@ -9,10 +9,16 @@ agregar su módulo y registrarlo ahí.
 
 from __future__ import annotations
 
+import importlib
 import warnings
 from dataclasses import dataclass, field
 
 from .. import normas as _normas
+
+#: Nombres que acepta :func:`generar` además de las normas de cargas registradas:
+#: ``"aci318-19"`` da las combinaciones con las citas de ACI 318-19 §5.3.1, como
+#: antes de la capa de normas (las mismas que ASCE 7-16, con otros nombres).
+_LEGADO = {"aci318-19": "nervi.design.normas.aci318_19"}
 
 #: Tipos de carga reconocidos (nomenclatura de ASCE 7 y ACI 318).
 TIPOS_CARGA: dict[str, str] = {
@@ -46,9 +52,14 @@ def normas_disponibles() -> list[str]:
     """Nombres que acepta :func:`generar` en ``norma``: los identificadores de las
     normas de cargas implementadas y sus alias."""
     return sorted(
-        clave
-        for n in _normas.disponibles("cargas", solo_implementadas=True)
-        for clave in (n.id, *n.alias)
+        [
+            *_LEGADO,
+            *(
+                clave
+                for n in _normas.disponibles("cargas", solo_implementadas=True)
+                for clave in (n.id, *n.alias)
+            ),
+        ]
     )
 
 
@@ -107,7 +118,10 @@ def generar(
     grupos = agrupar(tipos)
     if alternar_sobrecarga and len(grupos["L"]) > 10:
         raise ValueError("alternar_sobrecarga admite hasta 10 casos de tipo 'L'")
-    modulo = _normas.obtener("cargas", norma).cargar()
+    if norma in _LEGADO:
+        modulo = importlib.import_module(_LEGADO[norma])
+    else:
+        modulo = _normas.obtener("cargas", norma).cargar()
     opciones = {
         "estados": estados,
         "alternar_sobrecarga": alternar_sobrecarga,

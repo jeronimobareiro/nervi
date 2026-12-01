@@ -1655,7 +1655,14 @@ class Ventana(QMainWindow):
         etapa = max(self.etapas.checkedId(), MODELO)
         if etapa == CARGAS:
             # Panel Cargas: casos, cargas por piso, losas, combinaciones y variables.
-            self.arbol_edificio.mostrar_filas(et.filas_cargas(mf, est.piso))
+            self.arbol_edificio.mostrar_filas(
+                et.filas_cargas(
+                    mf,
+                    est.piso,
+                    self.sesion.combinaciones_edificio(),
+                    normas.activas(self.sesion.diseno)["cargas"].id,
+                )
+            )
             if est.eleccion is not None and est.eleccion[0] == "losas":
                 losa = mf.elemento("losas", est.eleccion[1])
                 self.arbol_edificio.marcar("losas", nombre_elemento("losas", losa))

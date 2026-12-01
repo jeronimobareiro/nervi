@@ -85,7 +85,8 @@ def main() -> None:
         print("Equilibrio vertical exacto en D.")
         # Lo que la interfaz arma después de calcular (#74): esfuerzos por elemento
         # y la escena 3D con el diagrama de momentos.
-        c = r.combinar("1.2D+1.6L", idealizacion.COMBINACIONES["1.2D+1.6L"])
+        nombre, factores = list(idealizacion.combinaciones().items())[1]  # 1.2D + 1.6L
+        c = r.combinar(nombre, factores)
         t0 = time.perf_counter()
         for lista in ("vigas", "columnas", "muros"):
             mc.resumen(c, lista)

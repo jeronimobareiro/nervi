@@ -13,8 +13,8 @@ identificador en vez de nombrarla a mano. Sumar una norma nueva es escribir su
 módulo y registrarlo acá; ver ``docs/normas.md``.
 
 >>> from nervi import normas
->>> normas.POR_DEFECTO["hormigon"]
-'ACI 318-19'
+>>> normas.POR_DEFECTO["cargas"], normas.POR_DEFECTO["hormigon"]
+('ASCE 7-16', 'ACI 318-19')
 >>> n = normas.obtener("hormigon", "ACI 318-19")
 >>> n.implementada, n.modulo
 (True, 'nervi.design.aci318')
@@ -142,11 +142,9 @@ registrar(
         familia="cargas",
         titulo="ASCE/SEI 7-16 · Minimum Design Loads and Associated Criteria for "
         "Buildings and Other Structures (American Society of Civil Engineers)",
-        # Las combinaciones de resistencia de ACI 318-19 §5.3.1 coinciden con las de
-        # ASCE/SEI 7-16 §2.3.1; hoy las genera ese módulo y citan ACI 318-19.
-        modulo="nervi.design.normas.aci318_19",
+        # Las mismas combinaciones que ACI 318-19 §5.3.1, citando ASCE 7-16.
+        modulo="nervi.design.normas.asce7_16",
         prefijo="ASCE 7-16",
-        alias=("aci318-19",),
     )
 )
 registrar(

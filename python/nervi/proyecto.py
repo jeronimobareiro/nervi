@@ -407,9 +407,9 @@ class Proyecto:
         """Casos y combinaciones disponibles para mostrar (en un edificio, los del
         modelo de cálculo generado)."""
         if self.es_edificio:
-            from .idealizacion import CASOS, COMBINACIONES
+            from .idealizacion import CASOS
 
-            return [*COMBINACIONES, *CASOS]
+            return [*self.combinaciones_edificio(), *CASOS]
         m = self.modelo
         nombres = [c["nombre"] for c in m.get("combinaciones", [])]
         nombres += [c["nombre"] for c in m["casos"]]
@@ -633,7 +633,7 @@ class Proyecto:
 
     def calcular_edificio(self) -> None:
         """Genera el modelo de cálculo del edificio y lo resuelve con sus casos ``D`` y
-        ``L``; las combinaciones son las de :data:`nervi.idealizacion.COMBINACIONES`.
+        ``L``; las combinaciones son las de :meth:`combinaciones_edificio`.
         Lanza ``ValueError`` o ``MecanismoError``."""
         mc = self.modelo_calculo()
         self.resultados_edificio = mc.modelo.resolver()
@@ -646,18 +646,25 @@ class Proyecto:
         self.avisos.append(Aviso("ok", "Estructura estable: el sistema de ecuaciones se resolvió."))
         self._avisar("resultados")
 
+    def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
+        """Combinaciones del edificio, generadas con la norma de cargas del proyecto
+        (``diseno.json`` → ``normas.cargas``; ver :func:`nervi.idealizacion.combinaciones`)."""
+        from . import normas
+        from .idealizacion import combinaciones
+
+        return combinaciones(normas.activas(self.diseno)["cargas"].id)
+
     def resultado_edificio(self):
         """Resultado del edificio (``ResultadoCaso3D``) en el caso o la combinación
         activa, si está al día."""
-        from .idealizacion import COMBINACIONES
-
         res = self.resultados_edificio
         if not self.edificio_al_dia or res is None or not self.combinacion:
             return None
         nombre = self.combinacion
-        if nombre in COMBINACIONES:
+        combinaciones = self.combinaciones_edificio()
+        if nombre in combinaciones:
             if nombre not in self._combinadas:
-                self._combinadas[nombre] = res.combinar(nombre, COMBINACIONES[nombre])
+                self._combinadas[nombre] = res.combinar(nombre, combinaciones[nombre])
             return self._combinadas[nombre]
         return res[nombre] if nombre in res.casos else None
 

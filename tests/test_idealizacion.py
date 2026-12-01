@@ -308,11 +308,12 @@ def test_resumen_por_elemento_es_el_de_sus_barras():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
     from edificio_fisico import armar
 
-    from nervi.idealizacion import COMBINACIONES
+    from nervi.idealizacion import combinaciones
 
     mc = generar(armar())
     res = mc.modelo.resolver()
-    c = res.combinar("1.2D+1.6L", COMBINACIONES["1.2D+1.6L"])
+    nombre, factores = list(combinaciones().items())[1]
+    c = res.combinar(nombre, factores)
     for lista in ("vigas", "columnas", "muros"):
         r = mc.resumen(c, lista)
         assert len(r["id"]) > 0

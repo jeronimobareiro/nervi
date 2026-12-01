@@ -44,10 +44,35 @@ PESO_ACERO = 78.5
 #: 318-19 R19.2.3) y acero 0.3 (AISC 360-22, Sección B4).
 POISSON = {"hormigon": 0.2, "acero": 0.3}
 TIPOS = ("columnas", "muros", "vigas")
-#: Combinaciones de resistencia con que se calcula el edificio mientras el modelo
-#: físico no guarde las suyas: ACI 318-19 §5.3.1, Tabla 5.3.1, ecuaciones (5.3.1a)
-#: ``1.4D`` y (5.3.1b) ``1.2D + 1.6L`` (sin cargas de techo, viento ni sismo).
-COMBINACIONES = {"1.4D": {"D": 1.4}, "1.2D+1.6L": {"D": 1.2, "L": 1.6}}
+
+
+def combinaciones(norma: str = "ASCE 7-16") -> dict[str, dict[str, float]]:
+    """Combinaciones de resistencia con que se calcula el edificio, generadas con la
+    norma de cargas ``norma`` (:mod:`nervi.normas`) para sus casos ``D`` y ``L``
+    (sin cargas de techo, viento ni sismo). Con ASCE 7-16: §2.3.1 (1) ``1.4D`` y
+    (2) ``1.2D + 1.6L``.
+
+    >>> combinaciones()
+    {'2.3.1(1): 1.4·D': {'D': 1.4}, '2.3.1(2): 1.2·D + 1.6·L': {'D': 1.2, 'L': 1.6}}
+    """
+    import warnings
+
+    from .design import combinaciones as _comb
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", _comb.ModuloExperimentalWarning)
+        combs = _comb.generar({c: c for c in CASOS}, norma=norma)
+    return _comb.como_diccionario(combs)
+
+
+def __getattr__(nombre: str):
+    # ``COMBINACIONES``: las de la norma de cargas por defecto (antes de la capa de
+    # normas era un diccionario fijo con ``1.4D`` y ``1.2D+1.6L``, los mismos factores).
+    if nombre == "COMBINACIONES":
+        return combinaciones()
+    raise AttributeError(f"module {__name__!r} has no attribute {nombre!r}")
+
+
 #: Esfuerzos que resume :meth:`ModeloCalculo.resumen` por elemento físico.
 ESFUERZOS = ("N", "Vy", "Vz", "T", "My", "Mz")
 
