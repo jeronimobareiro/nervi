@@ -69,10 +69,15 @@ def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[
     return [f for clave in claves for f in filas if f.clave == clave]
 
 
-def filas_cargas(mf, piso: int | None) -> list[arbol.Fila]:
+def filas_cargas(mf, piso: int | None, combinaciones=None, norma: str = "") -> list[arbol.Fila]:
     """Panel *Cargas* de un edificio: casos, cargas por piso, losas del piso que se ve,
-    combinaciones y variables del proyecto."""
-    from ..idealizacion import CASOS, COMBINACIONES
+    combinaciones (las de la norma de cargas ``norma``) y variables del proyecto."""
+    from .. import normas
+    from ..idealizacion import CASOS
+    from ..idealizacion import combinaciones as generar
+
+    norma = norma or normas.POR_DEFECTO["cargas"]
+    combinaciones = combinaciones if combinaciones is not None else generar(norma)
 
     F = arbol.Fila
     detalle = {"D": ("Permanente", "con el peso propio"), "L": ("Sobrecarga", "")}
@@ -93,9 +98,8 @@ def filas_cargas(mf, piso: int | None) -> list[arbol.Fila]:
         propias = [k for k in COLUMNAS_CARGA if losa.get(k) is not None]
         nombre = losa.get("nombre") or f"L{losa['id']}"
         s.append(F("losas", nombre, "propias" if propias else "del piso", ref=losa["id"]))
-    s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(COMBINACIONES)))
-    # ACI 318-19 §5.3.1, mientras el modelo físico no guarde las suyas.
-    s += [F("combinaciones", nombre, "ACI 318-19 §5.3.1") for nombre in COMBINACIONES]
+    s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
+    s += [F("combinaciones", nombre, norma) for nombre in combinaciones]
     s.append(F("preferencias", "Variables del proyecto", grupo=True, cantidad=2))
     s += [
         F("preferencias", "Unidades", f"{mf.longitud} · kN · MPa"),
@@ -115,9 +119,9 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
     else:
         estado = ("Sin calcular", "calculá con F5")
     s = [F("ok", "Estado", grupo=True), F("ok", *estado)]
-    from ..idealizacion import CASOS, COMBINACIONES
+    from ..idealizacion import CASOS
 
-    casos, combinaciones = list(CASOS), list(COMBINACIONES)
+    casos, combinaciones = list(CASOS), list(sesion.combinaciones_edificio())
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
     s += [F("combinaciones", n) for n in combinaciones]
     s.append(F("cargas", "Casos", grupo=True, cantidad=len(casos)))

@@ -21,6 +21,8 @@ from itertools import combinations as subconjuntos
 from ..combinaciones import Combinacion, nombre_de
 
 _REF = "ACI 318-19 "
+#: Artículo de cada combinación de resistencia (ACI 318-19, Tabla 5.3.1).
+ARTICULOS = {k: f"5.3.1{k}" for k in "abcdefg"}
 
 
 def _sobrecargas(casos_l: list[str], alternar: bool) -> list[list[str]]:
@@ -40,6 +42,16 @@ def combinaciones(grupos: dict[str, list[str]], opciones: dict) -> Iterator[Comb
     """Combinaciones de §5.3.1 y de servicio. Los términos "Lr o S o R" se generan
     con cada caso de cubierta y también sin ninguno, porque una carga de cubierta
     puede aliviar algún esfuerzo (por ejemplo en un voladizo)."""
+    return combinaciones_con(grupos, opciones, ARTICULOS, _REF)
+
+
+def combinaciones_con(
+    grupos: dict[str, list[str]], opciones: dict, articulos: dict[str, str], ref: str
+) -> Iterator[Combinacion]:
+    """Las mismas combinaciones con otra cita: ``articulos`` da el artículo de cada
+    una (claves ``"a"`` a ``"g"``, en el orden de ACI 318-19 §5.3.1) y ``ref`` el
+    prefijo de la norma (por ejemplo ``"ASCE 7-16 "``). Las de servicio citan
+    siempre ACI 318-19 §24.2, porque son las de las flechas del hormigón."""
     d = grupos["D"]
     juegos_l = _sobrecargas(grupos["L"], opciones["alternar_sobrecarga"])
     cubierta = grupos["Lr"] + grupos["S"] + grupos["R"]
@@ -49,42 +61,48 @@ def combinaciones(grupos: dict[str, list[str]], opciones: dict) -> Iterator[Comb
     # §5.3.3: el factor 1.0 de L en 5.3.1c, d y e puede bajar a 0.5 en algunos destinos.
     f_l = 0.5 if opciones["reducir_sobrecarga"] else 1.0
 
-    def comb(articulo: str, *partes: tuple[list[str] | str, float]) -> Combinacion:
+    def comb(clave: str, *partes: tuple[list[str] | str, float]) -> Combinacion:
         factores: dict[str, float] = {}
         for casos, f in partes:
             for c in [casos] if isinstance(casos, str) else casos:
                 factores[c] = factores.get(c, 0.0) + f
-        return Combinacion(nombre_de(articulo, factores), factores, "resistencia", _REF + articulo)
+        if clave == "servicio":
+            articulo, prefijo = "24.2", _REF
+        else:
+            articulo, prefijo = articulos[clave], ref
+        return Combinacion(
+            nombre_de(articulo, factores), factores, "resistencia", prefijo + articulo
+        )
 
     if "resistencia" in opciones["estados"]:
-        yield comb("5.3.1a", (d, 1.4))
+        yield comb("a", (d, 1.4))
         for jl in juegos_l:
             # 5.3.1b: 1.2D + 1.6L + 0.5(Lr o S o R)
             for x in [None, *cubierta]:
-                yield comb("5.3.1b", (d, 1.2), (jl, 1.6), *([(x, 0.5)] if x else []))
+                yield comb("b", (d, 1.2), (jl, 1.6), *([(x, 0.5)] if x else []))
             # 5.3.1c: 1.2D + 1.6(Lr o S o R) + (1.0L o 0.5W)
             for x in cubierta:
-                yield comb("5.3.1c", (d, 1.2), (x, 1.6), (jl, f_l))
+                yield comb("c", (d, 1.2), (x, 1.6), (jl, f_l))
                 for w, s in viento:
-                    yield comb("5.3.1c", (d, 1.2), (x, 1.6), (w, 0.5 * s))
+                    yield comb("c", (d, 1.2), (x, 1.6), (w, 0.5 * s))
             # 5.3.1d: 1.2D + 1.0W + 1.0L + 0.5(Lr o S o R)
             for w, s in viento:
                 for x in [None, *cubierta]:
-                    yield comb("5.3.1d", (d, 1.2), (w, s), (jl, f_l), *([(x, 0.5)] if x else []))
+                    yield comb("d", (d, 1.2), (w, s), (jl, f_l), *([(x, 0.5)] if x else []))
             # 5.3.1e: 1.2D + 1.0E + 1.0L + 0.2S
             for e, s in sismo:
                 for x in [None, *nieve]:
-                    yield comb("5.3.1e", (d, 1.2), (e, s), (jl, f_l), *([(x, 0.2)] if x else []))
+                    yield comb("e", (d, 1.2), (e, s), (jl, f_l), *([(x, 0.2)] if x else []))
         # 5.3.1f: 0.9D + 1.0W ; 5.3.1g: 0.9D + 1.0E
         for w, s in viento:
-            yield comb("5.3.1f", (d, 0.9), (w, s))
+            yield comb("f", (d, 0.9), (w, s))
         for e, s in sismo:
-            yield comb("5.3.1g", (d, 0.9), (e, s))
+            yield comb("g", (d, 0.9), (e, s))
 
     if "servicio" in opciones["estados"]:
 
         def serv(*partes: tuple[list[str] | str, float]) -> Combinacion:
-            c = comb("24.2", *partes)
+            c = comb("servicio", *partes)
             return Combinacion("Servicio " + c.nombre, c.factores, "servicio", c.referencia)
 
         yield serv((d, 1.0))
