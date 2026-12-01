@@ -29,13 +29,19 @@
 //! El algoritmo es el mismo que tenía la versión NumPy, paso por paso, para que
 //! los resultados coincidan; `tests/test_columna_rust.py` lo compara con ella.
 
+//!
+//! Los artículos citados son los de ACI 318-19, la norma por defecto. Lo que
+//! depende de la norma se pide a la norma del material
+//! ([`super::norma::NormaHormigon`]).
+
+use super::norma::{Aci318_19, NormaHormigon};
 use rayon::prelude::*;
 use std::f64::consts::PI;
 
-/// Módulo de elasticidad del acero, MPa (§20.2.2.2).
-pub const ES: f64 = 200_000.0;
-/// Deformación última del hormigón a compresión (§22.2.2.1).
-pub const EPS_CU: f64 = 0.003;
+/// Módulo de elasticidad del acero de ACI 318-19, MPa (§20.2.2.2).
+pub const ES: f64 = super::norma::ES_ACI318_19;
+/// Deformación última del hormigón a compresión de ACI 318-19 (§22.2.2.1).
+pub const EPS_CU: f64 = super::norma::EPS_CU_ACI318_19;
 /// Inclinaciones del eje neutro en la búsqueda gruesa.
 pub const N_THETA: usize = 48;
 /// Bisecciones (en escala logarítmica) sobre la profundidad del eje neutro.
@@ -43,34 +49,42 @@ pub const IT_C: usize = 42;
 /// Bisecciones sobre la inclinación del eje neutro.
 pub const IT_THETA: usize = 22;
 
-/// Hormigón y acero de la columna.
+/// Hormigón y acero de la columna y la norma con que se diseña.
 #[derive(Clone, Copy, Debug)]
-pub struct MaterialColumna {
+pub struct MaterialColumna<N: NormaHormigon = Aci318_19> {
     /// `f'c`, MPa.
     pub fc: f64,
     /// `fy`, MPa.
     pub fy: f64,
     /// Armadura transversal en espiral (cambia `φ` en compresión controlada).
     pub zunchada: bool,
+    pub norma: N,
 }
 
-impl MaterialColumna {
-    /// Factor `β1` del bloque rectangular equivalente (§22.2.2.4.3).
-    pub fn beta1(&self) -> f64 {
-        if self.fc <= 28.0 {
-            0.85
-        } else if self.fc >= 55.0 {
-            0.65
-        } else {
-            0.85 - 0.05 * (self.fc - 28.0) / 7.0
+impl MaterialColumna<Aci318_19> {
+    /// Material con ACI 318-19.
+    pub const fn new(fc: f64, fy: f64, zunchada: bool) -> Self {
+        Self {
+            fc,
+            fy,
+            zunchada,
+            norma: Aci318_19,
         }
+    }
+}
+
+impl<N: NormaHormigon> MaterialColumna<N> {
+    /// Factor `β1` del bloque rectangular equivalente (§22.2.2.4.3).
+    #[inline(always)]
+    pub fn beta1(&self) -> f64 {
+        self.norma.beta1(self.fc)
     }
 
     /// `φ` para flexocompresión sin pretensado según `εt` (§21.2.2).
+    #[inline(always)]
     pub fn phi(&self, eps_t: f64) -> f64 {
-        let phi_c = if self.zunchada { 0.75 } else { 0.65 };
-        let t = ((eps_t - self.fy / ES) / 0.003).clamp(0.0, 1.0);
-        phi_c + (0.90 - phi_c) * t
+        self.norma
+            .phi_flexocompresion(self.fy, eps_t, self.zunchada)
     }
 }
 
@@ -182,12 +196,18 @@ fn extremos(v: &[[f64; 2]], u: [f64; 2]) -> (f64, f64) {
 
 /// Resultantes nominales para el eje neutro de inclinación `theta` y profundidad
 /// `c` (mm). `u = (cos θ, sin θ)` apunta hacia la fibra más comprimida.
-pub fn seccion_en(sec: &SeccionColumna, mat: &MaterialColumna, theta: f64, c: f64) -> Resultante {
+pub fn seccion_en<N: NormaHormigon>(
+    sec: &SeccionColumna,
+    mat: &MaterialColumna<N>,
+    theta: f64,
+    c: f64,
+) -> Resultante {
     let u = [theta.cos(), theta.sin()];
     let (s_min, s_max) = extremos(&sec.contorno, u);
     let a = (mat.beta1() * c).min(s_max - s_min);
     let (area, sy, sz) = bloque(&sec.contorno, u, s_max - a);
-    let fc85 = 0.85 * mat.fc;
+    let (es, eps_cu) = (mat.norma.es(), mat.norma.eps_cu());
+    let fc85 = mat.norma.alfa1(mat.fc) * mat.fc;
     let (mut pn, mut mz, mut my) = (fc85 * area, fc85 * sy, fc85 * sz);
     let mut dt = f64::NEG_INFINITY;
     for (p, &ab) in sec.barras.iter().zip(&sec.areas) {
@@ -195,15 +215,15 @@ pub fn seccion_en(sec: &SeccionColumna, mat: &MaterialColumna, theta: f64, c: f6
             continue;
         }
         let prof = s_max - (u[0] * p[0] + u[1] * p[1]);
-        let eps = EPS_CU * (c - prof) / c;
+        let eps = eps_cu * (c - prof) / c;
         let desplazado = if prof <= a { fc85 } else { 0.0 };
-        let f = ((ES * eps).clamp(-mat.fy, mat.fy) - desplazado) * ab;
+        let f = ((es * eps).clamp(-mat.fy, mat.fy) - desplazado) * ab;
         pn += f;
         mz += f * p[0];
         my += f * p[1];
         dt = dt.max(prof);
     }
-    let eps_t = EPS_CU * (dt - c) / c;
+    let eps_t = eps_cu * (dt - c) / c;
     Resultante {
         pn,
         mz,
@@ -215,9 +235,9 @@ pub fn seccion_en(sec: &SeccionColumna, mat: &MaterialColumna, theta: f64, c: f6
 
 /// Profundidad `c` del eje neutro con `φPn = p_obj` (N), por bisección
 /// logarítmica. Devuelve `c` y si hay solución en el intervalo de búsqueda.
-pub fn profundidad_para(
+pub fn profundidad_para<N: NormaHormigon>(
     sec: &SeccionColumna,
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     theta: f64,
     p_obj: f64,
 ) -> (f64, bool) {
@@ -259,9 +279,9 @@ fn signo(x: f64) -> f64 {
 /// Primero recorre [`N_THETA`] inclinaciones del eje neutro hasta encontrar dos
 /// vecinas cuyo momento resistente queda a cada lado de `alfa`; después ajusta la
 /// inclinación por bisección.
-pub fn capacidad_en_direccion(
+pub fn capacidad_en_direccion<N: NormaHormigon>(
     sec: &SeccionColumna,
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     p_obj: f64,
     alfa: f64,
 ) -> Capacidad {
@@ -316,9 +336,9 @@ pub fn capacidad_en_direccion(
 }
 
 /// [`capacidad_en_direccion`] para varios pares `(p_obj, alfa)`, en paralelo.
-pub fn capacidades(
+pub fn capacidades<N: NormaHormigon>(
     sec: &SeccionColumna,
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     pares: &[(f64, f64)],
 ) -> Vec<Capacidad> {
     pares
@@ -329,9 +349,9 @@ pub fn capacidades(
 
 /// Razones demanda/capacidad de una solicitación en kN y kN·m. `phi_pn_max` y
 /// `phi_pnt` son `φPn,max` (§22.4.2.1) y `φPnt` (§22.4.3.1) en kN.
-pub fn razones(
+pub fn razones<N: NormaHormigon>(
     sec: &SeccionColumna,
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     s: Solicitacion,
     phi_pn_max: f64,
     phi_pnt: f64,
@@ -363,9 +383,9 @@ pub fn razones(
 }
 
 /// [`razones`] de varias solicitaciones, en paralelo.
-pub fn verificar(
+pub fn verificar<N: NormaHormigon>(
     sec: &SeccionColumna,
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     solicitaciones: &[Solicitacion],
     phi_pn_max: f64,
     phi_pnt: f64,
@@ -390,9 +410,9 @@ pub struct Candidata {
 ///
 /// Se descartan candidatas contra un grupo chico de solicitaciones que crece con
 /// la que hace fallar a la mejor sobreviviente; esa se verifica con todas.
-pub fn elegir_armadura(
+pub fn elegir_armadura<N: NormaHormigon>(
     candidatas: &[Candidata],
-    mat: &MaterialColumna,
+    mat: &MaterialColumna<N>,
     solicitaciones: &[Solicitacion],
 ) -> Option<usize> {
     if solicitaciones.is_empty() {
@@ -487,11 +507,7 @@ mod pruebas {
             barras: vec![[h / 2.0 - d, 0.0]],
             areas: vec![as_],
         };
-        let mat = MaterialColumna {
-            fc: 25.0,
-            fy: 420.0,
-            zunchada: false,
-        };
+        let mat = MaterialColumna::new(25.0, 420.0, false);
         let cap = capacidad_en_direccion(&sec, &mat, 0.0, 0.0);
         assert!(cap.ok);
         let a = as_ * 420.0 / (0.85 * 25.0 * b);
@@ -513,11 +529,7 @@ mod pruebas {
             ],
             areas: vec![314.159; 4],
         };
-        let mat = MaterialColumna {
-            fc: 25.0,
-            fy: 420.0,
-            zunchada: false,
-        };
+        let mat = MaterialColumna::new(25.0, 420.0, false);
         let r = razones(&sec, &mat, [1000.0, 0.0, 0.0], 2000.0, 400.0);
         assert_eq!(r.momento, 0.0);
         assert!((r.razon - 0.5).abs() < 1e-12);

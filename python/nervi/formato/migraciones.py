@@ -32,6 +32,23 @@ def diseno_1_a_2(datos: Datos) -> Datos:
     return d
 
 
+def diseno_2_a_3(datos: Datos) -> Datos:
+    """``diseno`` 2 → 3: ``norma`` (la de hormigón, siempre ``"ACI 318-19"``) pasa a
+    ``normas``, con una norma por familia. Las familias que la versión 2 no guardaba
+    toman las que usaba sin decirlo: las combinaciones de ACI 318-19 §5.3.1, que son
+    las de ASCE/SEI 7-16 §2.3.1, y AISC 360-22 para el acero (todavía sin diseño).
+    Los resultados no cambian."""
+    d = dict(datos)
+    diseno = {
+        ("normas" if k == "norma" else k): (
+            {"cargas": "ASCE 7-16", "hormigon": v, "acero": "AISC 360-22"} if k == "norma" else v
+        )
+        for k, v in d["diseno.json"].items()
+    }
+    d["diseno.json"] = diseno
+    return d
+
+
 def fisico_1_a_2(datos: Datos) -> Datos:
     """``fisico`` 1 → 2: la versión 2 solo suma claves opcionales (cargas de
     superficie de pisos y losas y peso específico de los materiales), así que un
@@ -42,7 +59,7 @@ def fisico_1_a_2(datos: Datos) -> Datos:
 #: módulo -> versión de origen -> función que lleva a la versión siguiente.
 MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "modelo": {},
-    "diseno": {1: diseno_1_a_2},
+    "diseno": {1: diseno_1_a_2, 2: diseno_2_a_3},
     "dinamica": {},
     "proyecto": {},
     "historial": {},

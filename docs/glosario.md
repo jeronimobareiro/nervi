@@ -151,6 +151,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 |---|---|---|---|
 | diseño, dimensionamiento | design, member sizing | dimensionamento | конструирование, подбор сечений |
 | norma (`normas`) | design code, standard | norma | нормы проектирования |
+| familia de norma (`FAMILIAS`: cargas, hormigón, acero) | code family | família de normas | группа норм |
+| norma activa (`activas`, `norma_hormigon`) | active code | norma ativa | действующие нормы проекта |
+| registro de normas (`registrar`, `obtener`) | code registry | registro de normas | реестр норм |
+| norma de hormigón (`NormaHormigon`, `Aci318_19`) | concrete design code (Rust trait) | norma de concreto | нормы по железобетону |
 | verificación | verification | verificação | верификация |
 | hormigón armado | reinforced concrete | concreto armado | железобетон |
 | acero | steel | aço | сталь |

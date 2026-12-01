@@ -48,6 +48,7 @@ PAGINAS = {
     "docs/convenciones.md": "tecnica/convenciones.md",
     "docs/contrato-datos.md": "tecnica/contrato-datos.md",
     "docs/formato-nrv.md": "tecnica/formato-nrv.md",
+    "docs/normas.md": "tecnica/normas.md",
     "docs/formato-resultados.md": "tecnica/formato-resultados.md",
     "docs/agentes-ia.md": "tecnica/agentes-ia.md",
     "docs/hoja-de-ruta.md": "hoja-de-ruta.md",

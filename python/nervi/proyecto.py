@@ -745,7 +745,7 @@ class Proyecto:
             diseno = self.resultados_diseno if self.diseno_al_dia else self.disenar()
             doc.agregar(diseno_proyecto.capitulo_memoria(diseno, self.diseno))
             doc.avisos.append(diseno_proyecto.AVISO_EXPERIMENTAL)
-            doc.normas.append(diseno_proyecto.NORMA)
+            doc.normas.append(diseno_proyecto.norma_hormigon(self.diseno).titulo)
         # Si el proyecto tiene datos de dinámica con masa, suma el análisis dinámico.
         if self.doc.dinamica is not None and any(self.dinamica["masas"]["casos"].values()):
             from .memoria.dinamica import capitulo_dinamica

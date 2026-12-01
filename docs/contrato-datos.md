@@ -191,6 +191,10 @@ Argumentos comunes (mm, mm² y MPa; momentos en kN·m): `b`, `d`, `fc`, `fy`. La
 | `viga_armadura_simple(version, Mu, b, d, dt, fc, fy, lim)` | `Mu` en valor absoluto y `lim`, el `εt` mínimo | `(As_lim, c_lim, resistencia con As_lim, simple)`, donde `simple` es `None` si hace falta armadura de compresión o `(As_req, As, resistencia con As)` |
 | `viga_elegir_barras(version, Mu, b, h, recubrimiento, d_estribo, d_agregado, fc, fy, lim, diametros, max_capas, max_barras)` | `diametros (k,)` float64 positivos | `None` o `(capas, As, d, dt, b_nec, s_libre, As_req, resistencia)`, con `capas` como listas de índices en `diametros`, desde la capa más traccionada |
 
+### Norma
+
+Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci318_19`). `nervi._core.NORMAS_HORMIGON` es la lista de normas de hormigón que sabe calcular el motor (hoy `["ACI 318-19"]`), con los mismos identificadores que `nervi.normas`. Cuando se sume otra, las funciones agregan un argumento `norma` y el contrato sube de versión ([`normas.md`](normas.md)).
+
 ### Historial de versiones (diseño)
 
 | Versión | Cambio |

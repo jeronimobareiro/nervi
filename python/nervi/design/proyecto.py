@@ -17,6 +17,11 @@ Cada tipo de elemento tiene su diseñador en :data:`DISENADORES`: vigas (ACI 318
 
 Mientras un tipo no tenga diseñador, sus barras quedan como *pendientes*.
 
+Los diseñadores son de una norma de hormigón (:mod:`nervi.normas`, familia
+``hormigon``): :data:`DISENADORES` son los de ACI 318-19 y
+:data:`DISENADORES_POR_NORMA` los de cada norma. :func:`disenar` usa los de la norma
+que elige ``diseno.json`` en ``normas.hormigon``.
+
 >>> from nervi.design import proyecto
 >>> sorted(proyecto.DISENADORES)
 ['columna', 'viga']
@@ -29,6 +34,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .. import normas as _normas
 from ..formato import diseno as _formato_diseno
 from ..memoria.documento import Capitulo, Tabla, formatear, tabla_verificaciones
 from ..modelo import Resultados
@@ -42,10 +48,9 @@ AVISO_EXPERIMENTAL = (
     "por un ingeniero estructural. No usar para dimensionar estructuras reales sin "
     "verificar los resultados."
 )
-#: Norma de diseño, para la hoja de normativa de la memoria.
-NORMA = (
-    "ACI 318-19 · Building Code Requirements for Structural Concrete (American Concrete Institute)"
-)
+#: Cita de ACI 318-19 para la hoja de normativa de la memoria. La de la norma activa
+#: de un proyecto la da :func:`norma_hormigon`.
+NORMA = _normas.obtener("hormigon", "ACI 318-19").titulo
 _A_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 
 
@@ -121,8 +126,16 @@ class Contexto:
 
 
 Disenador = Callable[[Elemento, Contexto], ResultadoElemento]
-#: Diseñador de cada tipo de elemento.
+#: Diseñador de cada tipo de elemento según ACI 318-19.
 DISENADORES: dict[str, Disenador] = {}
+#: Diseñadores de cada norma de hormigón (identificador de :mod:`nervi.normas`).
+DISENADORES_POR_NORMA: dict[str, dict[str, Disenador]] = {"ACI 318-19": DISENADORES}
+
+
+def norma_hormigon(diseno: dict | None) -> _normas.Norma:
+    """La norma de hormigón con que se diseña: la de ``diseno.json`` o la de por defecto."""
+    return _normas.activas(diseno)["hormigon"]
+
 
 _PENDIENTE: dict[str, str] = {}
 
@@ -209,6 +222,10 @@ def disenar(
     tabla ``id → índice`` de ``formato.construir_modelo``.
     """
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
+    norma = norma_hormigon(diseno)
+    disenadores = DISENADORES_POR_NORMA.get(norma.id)
+    if disenadores is None:
+        raise ValueError(f"la norma {norma.id} todavía no tiene diseño de elementos en Nervi")
     if not resultados.combinaciones:
         raise ValueError(
             "el diseño usa las envolventes de las combinaciones de carga: agregá al menos una"
@@ -228,7 +245,7 @@ def disenar(
         if el.tipo == "ninguno":
             salida.append(ResultadoElemento(el, "pendiente", mensajes=["No se diseña."]))
             continue
-        disenador = DISENADORES.get(el.tipo)
+        disenador = disenadores.get(el.tipo)
         if disenador is None:
             salida.append(
                 ResultadoElemento(
@@ -458,7 +475,8 @@ def capitulo_memoria(
     decimal: str = ",",
 ) -> Capitulo:
     """Capítulo "Diseño de hormigón armado" para :meth:`nervi.memoria.Memoria.agregar`."""
-    cap = Capitulo(f"Diseño de hormigón armado ({diseno['norma']})", pagina_nueva=True)
+    norma = norma_hormigon(diseno)
+    cap = Capitulo(f"Diseño de hormigón armado ({norma.id})", pagina_nueva=True)
     cap.parrafo(f"<b>{AVISO_EXPERIMENTAL}</b>", "aviso")
     c, mat = diseno["criterios"], materiales(diseno)
 
@@ -546,7 +564,7 @@ def capitulo_memoria(
     cap.parrafo(
         "No se verifican flechas, fisuración, torsión, anclajes, corte de barras ni "
         "estribos de columnas. "
-        "Los artículos citados son de ACI 318-19; la memoria cita el artículo y no "
+        f"Los artículos citados son de {norma.id}; la memoria cita el artículo y no "
         "transcribe el texto de la norma.",
         "nota",
     )

@@ -200,7 +200,7 @@ Muestra aprobada el 28/11/2026 (entrada [2026-11-28-09](bitacora/2026-11-28-09-b
 
 ### Ventana angosta o baja
 
-La ventana tiene que entrar en media pantalla de 1280 px (Snap de Windows, o una pantalla de 1920 px con escala de 150 %) y en el alto útil de una de 1366 × 768 con escala de 125 %: su mínimo es de unos 620 × 560 px en todas las etapas (error E1, entrada 2026-12-01-03). Si el sistema le da menos que el mínimo, Windows la recorta: se pierden *Cerrar* y la parte de abajo. Por eso:
+La ventana tiene que entrar en media pantalla de 1280 px (Snap de Windows, o una pantalla de 1920 px con escala de 150 %) y en el alto útil de una de 1366 × 768 con escala de 125 %: su mínimo es de unos 620 × 560 px en todas las etapas (error E1, entrada 2026-12-01-04). Si el sistema le da menos que el mínimo, Windows la recorta: se pierden *Cerrar* y la parte de abajo. Por eso:
 
 - Los textos que pueden ser largos (nombre del archivo, «Sin guardar», barra de estado, títulos de los paneles) son `paneles.EtiquetaRecortable`: se recortan con «…» y no fijan el ancho de la ventana.
 - Con la ventana angosta (`Ventana._ajustar_etapas`), la etapa activa muestra solo su ícono (el nombre sigue en la ayuda emergente), se van los puntos entre etapas y «Sin guardar», los controles de la fila se juntan (6 px en vez de 10) y los controles de *Cálculo* de la barra contextual (diagrama, combinación, valores) bajan a una segunda fila: con el visor 3D, esa barra pedía unos 1000 px. Vuelve sola al agrandar.

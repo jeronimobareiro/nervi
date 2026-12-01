@@ -118,7 +118,7 @@ Todo el cálculo va en Rust con la misma API de Python y se mide con el banco de
 | Código | Tarea | Issues | Depende de | Horizonte |
 |---|---|---|---|---|
 | C1 | Cerrar la Fase 1: ejemplos de libros, pruebas de propiedades, `mypy`, material didáctico; cerrar #5 y #9 en GitHub | #6, #7, #8, #10 | — | dic 2026 – feb 2027, en paralelo (apto cátedras) |
-| C2 | ✅ Norma decidida el 01/12/2026: normas americanas en su edición vigente, ACI 318 para hormigón, AISC 360 para acero y ASCE 7 para cargas, sismo y viento | #20 | — | dic 2026 |
+| C2 | ✅ Norma decidida el 01/12/2026: normas americanas en su edición vigente, ACI 318 para hormigón, AISC 360 para acero y ASCE 7 para cargas, sismo y viento. Capa de normas intercambiable hecha el mismo día ([`normas.md`](normas.md)); siguen el selector en la interfaz y las combinaciones del edificio desde la norma de cargas | #20 | — | dic 2026 |
 | C3 | Verificación 3D contra ejemplos publicados, con un edificio con diafragma | #15 | — | dic 2026 – ene 2027 |
 | C4 | Modelo generado completo: apoyos y liberaciones, combinaciones propias del edificio (#21 en 3D), modal del edificio, módulo `.nrv` propio | #74, #21 | C3 | ene 2027 |
 | C5 | **Dimensionamiento del edificio**: vigas continuas por elemento físico (flexión y cortante) y columnas biaxiales por tramo sobre esfuerzos 3D, con envolventes 3D | #22, #23, #24 | C4 | ene – mar 2027 |
@@ -141,7 +141,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 
 | Código | Tarea | Etapa | Depende del motor | Horizonte |
 |---|---|---|---|---|
-| U1 | Error E1 (ventana recortada al achicarla en Windows; corregido en el código en la entrada 2026-12-01-03, falta confirmarlo en Windows real) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
+| U1 | Error E1 (ventana recortada al achicarla en Windows; corregido en el código en la entrada 2026-12-01-04, falta confirmarlo en Windows real) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
 | U2 | Idea 3: Guardar, Abrir, Deshacer y Rehacer junto al logo | Transversal | — | dic 2026 |
 | U3 | Idea 2: enganches que ya calcula el motor (perpendicular, sobre, polar, cruce de guías) en una lista desplegable con ícono propio | Modelo | — (ya en Rust) | dic 2026 – ene 2027 |
 | U4 | Idea 6, parte hormigón: columna de varios tramos con sección por planta, vínculo en la base, pandeo y recubrimiento, en el modelo físico y el `.nrv` | Modelo | Es la entrada de C5 | ene – feb 2027 |

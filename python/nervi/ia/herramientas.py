@@ -378,7 +378,7 @@ class Herramientas:
             elementos = [e for e in elementos if e["barra"] == f"B{b}"]
         return {
             "aviso": diseno_proyecto.AVISO_EXPERIMENTAL,
-            "norma": diseno_proyecto.NORMA,
+            "norma": diseno_proyecto.norma_hormigon(p.diseno).titulo,
             "elementos": elementos,
         }
 
