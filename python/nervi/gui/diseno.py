@@ -90,10 +90,7 @@ class PanelDiseno(QWidget):
 
         fila = QHBoxLayout()
         fila.setSpacing(6)
-        fila.addWidget(QLabel("Norma", objectName="tenue"))
-        self.lbl_norma = QLabel("ACI 318-19", objectName="titulo")
-        fila.addWidget(self.lbl_norma)
-        fila.addSpacing(10)
+        # La norma se ve y se elige en la barra de Dimensionamiento (capa de normas).
         self.fc = _spin(17, 100, "MPa", 1)
         self.fy = _spin(240, 550, "MPa")
         self.fyt = _spin(240, 420, "MPa")
@@ -276,7 +273,6 @@ class PanelDiseno(QWidget):
         s = self.sesion
         d = s.diseno
         norma = proyecto.norma_hormigon(d).id
-        self.lbl_norma.setText(norma)
         self.verif.setHorizontalHeaderLabels((*COLUMNAS_VERIF[:-1], norma))
         self._cargando = True
         try:

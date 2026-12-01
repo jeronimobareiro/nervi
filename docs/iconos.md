@@ -203,7 +203,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `hormigon` | Hormigón armado | reservado | Etapa Diseño: hormigón (#22, #24) |
+| `norma` | Norma | en uso | Barra de Dimensionamiento: norma de hormigón (capa de normas, [`normas.md`](normas.md)) |
+| `hormigon` | Hormigón armado | en uso | Etapa Diseño: hormigón (#22, #24); Configuración › Normas |
 | `armadura` | Armadura | en uso | Etapa Dimensionamiento; modelo de armado (#93) |
 | `estribos` | Estribos | reservado | Cortante y detalle de vigas (#23, #93) |
 | `interaccion` | Diagrama de interacción | reservado | Columnas: interacción biaxial (#24) |
@@ -220,7 +221,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `acero` | Perfil de acero | reservado | Catálogo de perfiles y barras de acero (#83, #84) |
+| `acero` | Perfil de acero | en uso | Catálogo de perfiles y barras de acero (#83, #84); Configuración › Normas |
 | `perfil_frio` | Perfil conformado en frío | reservado | Perfiles conformados en frío (#100) |
 | `union_apernada` | Unión apernada | reservado | Uniones de acero (#85) |
 | `union_soldada` | Unión soldada | reservado | Uniones de acero, planos de taller (#85, #94) |
