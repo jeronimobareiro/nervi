@@ -3,7 +3,7 @@
 
 Un proyecto se maneja como un :class:`Documento`: el manifiesto, el diccionario
 de ``modelo.json`` (módulo ``modelo``, versión 1), el de ``diseno.json`` si el
-proyecto tiene datos de diseño (módulo ``diseno``, versión 2), el de
+proyecto tiene datos de diseño (módulo ``diseno``, versión 3), el de
 ``dinamica.json`` si tiene datos de análisis modal y espectral (módulo ``dinamica``,
 versión 1), el de ``proyecto.json`` si tiene datos para la carátula (módulo
 ``proyecto``, versión 1), el de ``fisico.json`` si tiene modelo físico (módulo

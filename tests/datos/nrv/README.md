@@ -15,6 +15,8 @@ Estos archivos garantizan que un proyecto guardado con una versión vieja de Ner
 | `dinamica-v1.esperado.json` | Resultados de cada caso y, en `dinamica`, los datos que se tienen que leer, los periodos, la masa total y efectiva y el cortante basal de cada espectro (motor del 2026-11-19). |
 | `diseno-v2.nrv` | Módulo `diseno` versión 2 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con H-25, estribos Ø8, B1 como columna de 350 × 350 mm con la búsqueda de armadura limitada a Ø16 (`diametros_columna`), B2 viga de 250 × 550 mm y B3 sin diseñar. Guardado el 2026-11-24. |
 | `diseno-v2.esperado.json` | Resultados de cada caso (motor del 2026-11-24) y, en `diseno`, los datos que se tienen que leer y la armadura de B1 (8 barras Ø16; con todos los diámetros saldría 4Ø20). |
+| `diseno-v3.nrv` | Módulo `diseno` versión 3 junto con `modelo` 1: el mismo proyecto que `diseno-v2.nrv` guardado con `normas` (ASCE 7-16, ACI 318-19 y AISC 360-22) en lugar de `norma`. Guardado el 2026-12-01. |
+| `diseno-v3.esperado.json` | Lo mismo que `diseno-v2.esperado.json` más, en `diseno.normas`, las normas que se tienen que leer. |
 | `proyecto-v1.nrv` | Módulo `proyecto` versión 1 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con los seis datos de la carátula cargados. Guardado el 2026-11-24. |
 | `proyecto-v1.esperado.json` | Resultados de cada caso y, en `proyecto`, el contenido de `proyecto.json` que se tiene que leer. |
 | `historial-v1.nrv` | Módulo `historial` versión 1 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con dos propuestas aplicadas (`ia: Claude` cambia la sección de B2; `importador: planilla` agrega viento en N3) y la segunda deshecha. Guardado el 2026-11-24. |

@@ -93,19 +93,20 @@ def test_modulo_desconocido_opcional_se_conserva(tmp_path):
 
 
 def test_diseno_de_version_futura_se_conserva(tmp_path):
-    # Hasta la entrada 2026-11-24-01 esta prueba usaba la versión 2, que desde
-    # entonces es la que escribe Nervi; la 3 sigue siendo una versión futura.
+    # Hasta la entrada 2026-11-24-01 esta prueba usaba la versión 2 y hasta la
+    # 2026-12-01 la 3, que desde entonces es la que escribe Nervi; la 4 sigue siendo
+    # una versión futura.
     ruta = _con_manifiesto(
         tmp_path,
-        _modulo("diseno", 3, ["diseno.json"], False),
+        _modulo("diseno", 4, ["diseno.json"], False),
         [("diseno.json", '{"norma": "ACI 318-25"}')],
     )
     doc = formato.abrir(ruta)
     assert doc.diseno is None
-    assert len(doc.avisos) == 1 and "'diseno' versión 3" in doc.avisos[0]
+    assert len(doc.avisos) == 1 and "'diseno' versión 4" in doc.avisos[0]
     formato.guardar(doc, ruta)
     doc2 = formato.abrir(ruta)
-    assert doc2.manifiesto["modulos"]["diseno"]["version"] == 3
+    assert doc2.manifiesto["modulos"]["diseno"]["version"] == 4
     assert doc2.otros["diseno.json"] == b'{"norma": "ACI 318-25"}'
 
 
@@ -138,7 +139,9 @@ def test_referencia_del_modulo_diseno_v2():
     esperado = _esperado(DATOS / "diseno-v2.nrv")["diseno"]
     doc = formato.abrir(DATOS / "diseno-v2.nrv")
     d = doc.diseno
-    assert doc.migrado_desde is None
+    # Desde la versión 3 se migra: la norma pasa a "normas" (diseno_2_a_3).
+    assert doc.migrado_desde == {"diseno": 2}
+    assert d["normas"] == {"cargas": "ASCE 7-16", "hormigon": "ACI 318-19", "acero": "AISC 360-22"}
     assert d["criterios"]["diametros_columna"] == esperado["diametros_columna"]
     m, indices = formato.construir_modelo(doc.modelo)
     combinaciones = {c["nombre"]: c["factores"] for c in doc.modelo["combinaciones"]}

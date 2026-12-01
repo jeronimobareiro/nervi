@@ -3,8 +3,12 @@
 //! armaduras candidatas. La API pública, los datos de entrada y la presentación
 //! siguen en Python (`nervi.design`); aquí va solo el cálculo pesado.
 //!
+//! Lo que cambia de una norma a otra se pide a un tipo que implementa
+//! [`norma::NormaHormigon`]; hoy está [`norma::Aci318_19`].
+//!
 //! **Experimental**: implementa métodos de ACI 318-19 y todavía no fue revisado
 //! por un ingeniero estructural.
 
 pub mod columna;
+pub mod norma;
 pub mod viga;

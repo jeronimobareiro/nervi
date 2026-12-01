@@ -278,7 +278,12 @@ def test_diseno_avisa_si_otro_programa_cambio_el_modelo(tmp_path):
 @pytest.mark.parametrize(
     ("cambio", "ruta"),
     [
-        (lambda d: d.update(norma="CIRSOC 201"), "norma"),
+        # Hasta la versión 2 de diseno.json la norma estaba en "norma".
+        (lambda d: d["normas"].update(hormigon="CIRSOC 201"), "normas.hormigon"),
+        (lambda d: d["normas"].update(acero="ACI 318-19"), "normas.acero"),
+        (lambda d: d["normas"].pop("cargas"), "normas.cargas"),
+        (lambda d: d["normas"].update(madera="NDS"), "normas.madera"),
+        (lambda d: d.update(norma="ACI 318-19"), "norma"),
         (lambda d: d["hormigon"].update(fc=-1), "hormigon.fc"),
         (lambda d: d["acero"].update(fy="420"), "acero.fy"),
         (lambda d: d["criterios"].update(d_estribo=9), "criterios.d_estribo"),

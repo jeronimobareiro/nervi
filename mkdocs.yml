@@ -104,6 +104,7 @@ nav:
       - Convenciones de signos: tecnica/convenciones.md
       - Contrato de datos: tecnica/contrato-datos.md
       - Formato de archivo .nrv: tecnica/formato-nrv.md
+      - Capa de normas: tecnica/normas.md
       - Resultados a precisión completa: tecnica/formato-resultados.md
       - Conectar un agente de IA: tecnica/agentes-ia.md
   - Hoja de ruta: hoja-de-ruta.md

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``diseno`` del formato ``.nrv`` (``diseno.json``, versión 2).
+"""Módulo ``diseno`` del formato ``.nrv`` (``diseno.json``, versión 3).
 
-Guarda los datos que el usuario elige para diseñar: norma, materiales, criterios
+Guarda los datos que el usuario elige para diseñar: normas, materiales, criterios
 y, por barra, el tipo de elemento y la sección de hormigón. **No** guarda
 resultados: se recalculan desde el modelo (``docs/formato-nrv.md`` §4b).
 
@@ -11,8 +11,11 @@ medidas de la sección.
 La versión 2 agrega ``criterios.diametros_columna``: los diámetros entre los que
 el programa busca la armadura de las columnas (por omisión, todos).
 
+La versión 3 cambia ``norma`` (solo la de hormigón) por ``normas``: la norma de cada
+familia de :mod:`nervi.normas` (cargas, hormigón y acero).
+
 >>> d = nuevo()
->>> d["norma"], d["hormigon"]["fc"], d["acero"]["fy"]
+>>> d["normas"]["hormigon"], d["hormigon"]["fc"], d["acero"]["fy"]
 ('ACI 318-19', 25.0, 420.0)
 >>> validar(d)
 """
@@ -23,10 +26,10 @@ import copy
 import hashlib
 import math
 
+from .. import normas as _normas
 from .errores import FormatoError
 
 MIEMBRO = "diseno.json"
-NORMAS = ("ACI 318-19",)
 #: Tipos de elemento: ``auto`` decide por la orientación de la barra.
 TIPOS = ("auto", "viga", "columna", "ninguno")
 DIAMETROS_ESTRIBO = (6, 8, 10, 12)
@@ -35,7 +38,7 @@ DIAMETROS_ESTRIBO = (6, 8, 10, 12)
 DIAMETROS_COLUMNA = (12, 16, 20, 25, 32)
 
 _DEFECTO = {
-    "norma": "ACI 318-19",
+    "normas": dict(_normas.POR_DEFECTO),
     "hormigon": {"fc": 25.0},
     "acero": {"fy": 420.0, "fyt": 420.0},
     "criterios": {
@@ -93,7 +96,7 @@ def validar(d: dict) -> None:
         d,
         "",
         {
-            "norma": True,
+            "normas": True,
             "modelo_sha256": False,
             "hormigon": True,
             "acero": True,
@@ -102,8 +105,11 @@ def validar(d: dict) -> None:
             "extensiones": False,
         },
     )
-    if d["norma"] not in NORMAS:
-        raise _err(f"= {d['norma']!r}: normas válidas {NORMAS}", "norma")
+    n = _objeto(d["normas"], "normas", {f: True for f in _normas.FAMILIAS})
+    for familia, norma in n.items():
+        validas = _normas.ids(familia)
+        if norma not in validas:
+            raise _err(f"= {norma!r}: normas válidas {tuple(validas)}", f"normas.{familia}")
     sha = d.get("modelo_sha256")
     if sha is not None and (
         not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)

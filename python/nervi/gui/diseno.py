@@ -44,6 +44,8 @@ COLUMNAS = (
     "Estribos",
     "Estado",
 )
+#: Encabezados de la tabla de verificaciones; la última columna (el artículo) lleva
+#: el nombre de la norma de hormigón activa.
 COLUMNAS_VERIF = ("Verificación", "Solicitación / resistencia", "Relación", "ACI 318-19")
 #: Texto del selector de tipo -> valor en diseno.json.
 TIPOS = {"Automático": "auto", "Viga": "viga", "Columna": "columna", "No diseñar": "ninguno"}
@@ -89,7 +91,8 @@ class PanelDiseno(QWidget):
         fila = QHBoxLayout()
         fila.setSpacing(6)
         fila.addWidget(QLabel("Norma", objectName="tenue"))
-        fila.addWidget(QLabel("ACI 318-19", objectName="titulo"))
+        self.lbl_norma = QLabel("ACI 318-19", objectName="titulo")
+        fila.addWidget(self.lbl_norma)
         fila.addSpacing(10)
         self.fc = _spin(17, 100, "MPa", 1)
         self.fy = _spin(240, 550, "MPa")
@@ -272,6 +275,9 @@ class PanelDiseno(QWidget):
 
         s = self.sesion
         d = s.diseno
+        norma = proyecto.norma_hormigon(d).id
+        self.lbl_norma.setText(norma)
+        self.verif.setHorizontalHeaderLabels((*COLUMNAS_VERIF[:-1], norma))
         self._cargando = True
         try:
             self.fc.setValue(d["hormigon"]["fc"])

@@ -1244,6 +1244,8 @@ class Ventana(QMainWindow):
         r = self.sesion.resultado_diseno(barra)
         if r is None:
             return
+        norma = proyecto.norma_hormigon(self.sesion.diseno).id
+        self.lbl_dis.setText(f"DISEÑO · {norma} (experimental)")
         self.lbl_dis.setVisible(True)
         el = r.elemento
         self.form_dis.addRow("Elemento", _valor(f"{el.tipo.capitalize()} {el.b:g} × {el.h:g} mm"))
