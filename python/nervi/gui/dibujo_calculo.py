@@ -50,6 +50,10 @@ ENGANCHES_CALCULO = {
     "extremos": "Nudos",
     "medio": "Medio",
     "cruces": "Cruces",
+    "perpendicular": "Perpendicular",
+    "sobre": "Sobre la barra",
+    "polar": "Polar",
+    "guias": "Prolongaciones y cruce de guías",
     "orto": "Orto F8",
 }
 #: Herramientas de cargas: con ellas se ven las cargas del caso elegido.

@@ -75,6 +75,23 @@ def test_deshacer_y_rehacer_desde_la_ventana(ventana, qtbot):
     assert ventana.sesion.modelo["nudos"][1]["y"] == 3.5
 
 
+def test_botones_rapidos_de_la_barra_de_titulo(ventana):
+    """Idea 3 (U2): Guardar, Abrir, Deshacer y Rehacer junto al logo, solo con ícono."""
+    b = ventana.botones_rapidos
+    assert list(b) == ["guardar", "abrir", "deshacer", "rehacer"]
+    assert all(x.text() == "" and x.property("icono") == k for k, x in b.items())
+    assert not b["deshacer"].isEnabled() and not b["rehacer"].isEnabled()
+    tabla = ventana.tabs_modelo.widget(0).modelo  # nudos
+    assert tabla.setData(tabla.index(1, 2), "3.5")
+    assert b["deshacer"].isEnabled()
+    assert b["deshacer"].toolTip().startswith("Deshacer: Editar el modelo (")
+    b["deshacer"].click()
+    assert ventana.sesion.modelo["nudos"][1]["y"] == 3.0
+    assert b["rehacer"].isEnabled() and not b["deshacer"].isEnabled()
+    b["rehacer"].click()
+    assert ventana.sesion.modelo["nudos"][1]["y"] == 3.5
+
+
 def test_exportar_resultados(ventana, tmp_path):
     from nervi import resultados
 

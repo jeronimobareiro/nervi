@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QIcon,
     QKeySequence,
     QPainter,
+    QPen,
     QPixmap,
 )
 from PySide6.QtSvg import QSvgRenderer
@@ -100,8 +101,51 @@ ICONOS_ENGANCHE = {
     "extremos": "enganche_extremos",
     "medio": "enganche_medio",
     "cruces": "enganche_cruces",
+    "perpendicular": "enganche_perpendicular",
+    "sobre": "enganche_sobre",
+    "polar": "enganche_polar",
+    "guias": "enganche_guias",
     "orto": "orto",
 }
+
+
+class MenuEnganches(QMenu):
+    """Lista desplegable de enganches (Idea 2): cada uno con su ícono se prende o se
+    apaga sin que la lista se cierre, para elegir varios de una vez."""
+
+    def paintEvent(self, evento) -> None:
+        super().paintEvent(evento)
+        # Tilde a la derecha de los prendidos, en el acento del tema.
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(estilo.actual.acento), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for a in self.actions():
+            if a.isCheckable() and a.isChecked():
+                r = self.actionGeometry(a)
+                x, y = r.right() - 20, r.center().y()
+                p.drawPolyline([QPointF(x, y), QPointF(x + 3.5, y + 3.5), QPointF(x + 10, y - 3.5)])
+        p.end()
+
+    def mouseReleaseEvent(self, evento) -> None:
+        a = self.activeAction()
+        if a is not None and a.isCheckable() and a.isEnabled():
+            a.trigger()
+            return
+        super().mouseReleaseEvent(evento)
+
+
+def _sincronizar_rapido(boton: QToolButton, accion: QAction) -> None:
+    """Un botón rápido de la barra de título sigue a su acción: habilitado y ayuda
+    (``Deshacer: mover nudo (Ctrl+Z)``)."""
+    boton.setEnabled(accion.isEnabled())
+    atajo = accion.shortcut().toString(QKeySequence.NativeText)
+    boton.setToolTip(f"{accion.text()} ({atajo})" if atajo else accion.text())
+
+
+def _rotular_enganches(lista: QToolButton) -> None:
+    """Ayuda emergente de la lista de enganches con los que están prendidos."""
+    prendidos = [a.text() for a in lista.property("acciones") if a.isChecked()]
+    lista.setToolTip("Enganches: " + (", ".join(prendidos) if prendidos else "ninguno"))
 
 
 def _solo_icono(boton: QAbstractButton, clave: str, ayuda: str | None = None) -> None:
@@ -516,6 +560,31 @@ class Ventana(QMainWindow):
         boton_menu.setPopupMode(QToolButton.InstantPopup)
         boton_menu.setToolTip("Archivo")
         capa.addWidget(boton_menu)
+        # Botones rápidos junto al logo (Idea 3, U2): las mismas acciones del menú.
+        rapidos = QWidget(objectName="rapidos")
+        cr = QHBoxLayout(rapidos)
+        cr.setContentsMargins(0, 0, 0, 0)
+        cr.setSpacing(0)
+        self.botones_rapidos: dict[str, QToolButton] = {}
+        for clave, accion in (
+            ("guardar", self.a_guardar),
+            ("abrir", self.a_abrir),
+            ("deshacer", self.a_deshacer),
+            ("rehacer", self.a_rehacer),
+        ):
+            b = QToolButton(objectName="rapido")
+            _solo_icono(b, clave)
+            b.setIconSize(QSize(16, 16))
+            b.setAccessibleName(iconos.CATALOGO[clave].nombre)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(accion.trigger)
+            accion.changed.connect(lambda b=b, a=accion: _sincronizar_rapido(b, a))
+            _sincronizar_rapido(b, accion)
+            self.botones_rapidos[clave] = b
+            cr.addWidget(b)
+        capa.addWidget(rapidos)
+        #: Con la ventana angosta se ocultan (quedan en el menú y con su atajo).
+        self._rapidos = rapidos
         self.lbl_titulo = EtiquetaRecortable(objectName="titulo")
         self.lbl_guardado = EtiquetaRecortable(objectName="tenue")
         capa.addWidget(self.lbl_titulo)
@@ -943,19 +1012,39 @@ class Ventana(QMainWindow):
         ge = QBoxLayout(QBoxLayout.LeftToRight, grupo_e)
         ge.setContentsMargins(2, 2, 2, 2)
         ge.setSpacing(2)
-        botones_e: dict[str, QPushButton] = {}
+        # Los enganches van en una lista desplegable con un ícono cada uno (Idea 2, U3);
+        # Orto (F8) queda afuera como botón porque se prende y apaga dibujando.
+        botones_e: dict[str, QPushButton | QAction] = {}
+        lista = QToolButton(objectName="enganches")
+        _solo_icono(lista, "enganches", "Enganches")
+        lista.setAccessibleName("Enganches")
+        lista.setPopupMode(QToolButton.InstantPopup)
+        menu = MenuEnganches(lista)
         for clave, nombre in enganches.items():
-            ayuda = nombre
+            if clave == "orto":
+                continue
+            texto = nombre
             if clave == "grilla":
-                ayuda = f"{nombre} · {PASO_GRILLA_M:.2f} m".replace(".", ",")
+                texto = f"{nombre} · {PASO_GRILLA_M:.2f} m".replace(".", ",")
+            a = menu.addAction(texto)
+            a.setCheckable(True)
+            a.setProperty("icono", ICONOS_ENGANCHE[clave])
+            a.setChecked(dibujo.opciones.enganches[clave])
+            a.toggled.connect(lambda v, c=clave, d=dibujo: d.poner_enganche(c, v))
+            botones_e[clave] = a
+        lista.setMenu(menu)
+        lista.setProperty("acciones", list(botones_e.values()))
+        ge.addWidget(lista)
+        if "orto" in enganches:
             b = QPushButton(objectName="segmento", checkable=True)
-            _solo_icono(b, ICONOS_ENGANCHE[clave], f"Enganche: {ayuda}")
-            b.setAccessibleName(nombre)
-            b.setChecked(dibujo.opciones.enganches[clave])
-            b.toggled.connect(lambda v, c=clave, d=dibujo: d.poner_enganche(c, v))
-            botones_e[clave] = b
+            _solo_icono(b, ICONOS_ENGANCHE["orto"], "Enganche: Orto (F8)")
+            b.setAccessibleName(enganches["orto"])
+            b.setChecked(dibujo.opciones.enganches["orto"])
+            b.toggled.connect(lambda v, d=dibujo: d.poner_enganche("orto", v))
+            botones_e["orto"] = b
             ge.addWidget(b)
         capa.addWidget(grupo_e)
+        _rotular_enganches(lista)
         barra.setProperty("capas", [capa, g, ge])
         if calculo:
             self.botones_herramienta_calculo, self.botones_enganche_calculo = botones_h, botones_e
@@ -1002,6 +1091,8 @@ class Ventana(QMainWindow):
                 b.blockSignals(True)
                 b.setChecked(dibujo.opciones.enganches[clave])
                 b.blockSignals(False)
+        for lista in self.findChildren(QToolButton, "enganches"):
+            _rotular_enganches(lista)
         if not hasattr(self, "pila_prop"):
             return
         if self.modo == "edificio":
@@ -1025,6 +1116,11 @@ class Ventana(QMainWindow):
                 continue
             t = sobre_primario if b.property("sobre_primario") else tema
             b.setIcon(iconos.qicon(clave, t, b.iconSize().width(), escala))
+        # Las opciones de las listas desplegables (enganches) llevan su ícono.
+        for a in self.findChildren(QAction):
+            clave = a.property("icono")
+            if clave:
+                a.setIcon(iconos.qicon(clave, tema, 18, escala))
 
     def _explorador(self) -> QWidget:
         panel = QWidget(objectName="panel")
@@ -1221,7 +1317,7 @@ class Ventana(QMainWindow):
                 b.setText("✓" if listo else "")
         # Compacta, la fila también deja los puntos entre etapas y el «Sin guardar» y
         # junta un poco los controles.
-        for w in (*self._separadores_etapa, self.lbl_guardado):
+        for w in (*self._separadores_etapa, self.lbl_guardado, self._rapidos):
             w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
             self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
@@ -1237,8 +1333,9 @@ class Ventana(QMainWindow):
 
     def _ajustar_etapas(self) -> None:
         """Si la fila superior no tiene lugar, la etapa activa pierde su nombre (queda en
-        la ayuda emergente), se van los puntos entre etapas y el «Sin guardar» y los
-        controles de Cálculo y la norma de la barra contextual bajan a una segunda fila. Así el
+        la ayuda emergente), se van los puntos entre etapas, el «Sin guardar» y los botones
+        rápidos, y los controles de Cálculo y la norma de la barra contextual bajan a una
+        segunda fila. Así el
         nombre no fija el ancho mínimo de la ventana: en Windows, una distribución de
         Snap más angosta que ese mínimo dejaba la ventana recortada, sin el botón de
         cerrar ni la parte de abajo (error E1)."""
