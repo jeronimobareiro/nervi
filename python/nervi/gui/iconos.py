@@ -142,7 +142,8 @@ _LISTA = (
         "Abrir",
         "Archivo y edición",
         '<path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v3"/><path d="M3 19l3-8h15.5l-3 8z"/>',
-        "Menú Archivo",
+        "Menú Archivo; barra de título (botones rápidos)",
+        en_uso=True,
     ),
     _I(
         "guardar",
@@ -150,7 +151,8 @@ _LISTA = (
         "Archivo y edición",
         '<path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/>'
         '<path d="M8 3v5h7V3"/><path d="M7.5 21v-6.5h9V21"/>',
-        "Menú Archivo",
+        "Menú Archivo; barra de título (botones rápidos)",
+        en_uso=True,
     ),
     _I(
         "importar",
@@ -179,14 +181,16 @@ _LISTA = (
         "Deshacer",
         "Archivo y edición",
         '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
-        "Edición gráfica (#31)",
+        "Edición gráfica (#31); barra de título (botones rápidos)",
+        en_uso=True,
     ),
     _I(
         "rehacer",
         "Rehacer",
         "Archivo y edición",
         '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
-        "Edición gráfica (#31)",
+        "Edición gráfica (#31); barra de título (botones rápidos)",
+        en_uso=True,
     ),
     _I(
         "copiar",
@@ -423,6 +427,50 @@ _LISTA = (
         "Vista y navegación",
         '<path d="M4 19L20 5M4 5l16 14"/><circle cx="12" cy="12" r="3"/>',
         "Barras Enganche: cruces",
+        en_uso=True,
+    ),
+    # Más enganches con su lista desplegable (Idea 2, U3, en uso desde el 02/12/2026).
+    _I(
+        "enganches",
+        "Enganches",
+        "Vista y navegación",
+        '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0z"/><path d="M5 8h4M15 8h4"/>',
+        "Barras de dibujo: lista desplegable de enganches",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_perpendicular",
+        "Enganche perpendicular",
+        "Vista y navegación",
+        '<path d="M3 19h18"/><path d="M12 19V7"/><circle cx="12" cy="4.6" r="1.6"/>'
+        '<path d="M12 15h4v4"/>',
+        "Barras Enganche: pie de la perpendicular",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_sobre",
+        "Enganche sobre el elemento",
+        "Vista y navegación",
+        '<path d="M4 20L20 4"/><path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z"/>',
+        "Barras Enganche: el punto más cercano sobre un elemento",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_polar",
+        "Enganche polar",
+        "Vista y navegación",
+        '<circle cx="5" cy="19" r="1.6"/><path d="M6.6 19H21"/>'
+        '<path d="M6.3 17.7L19 7" stroke-dasharray="2 2.2"/><path d="M13 19a8 8 0 0 0-1.9-5.2"/>',
+        "Barras Enganche: líneas polares desde el punto anterior",
+        en_uso=True,
+    ),
+    _I(
+        "enganche_guias",
+        "Enganche a las guías",
+        "Vista y navegación",
+        '<path d="M3 9h6M15 21v-6"/><path d="M9 9h12M15 15V3" stroke-dasharray="1.8 2.2"/>'
+        '<path d="M12.6 6.6l4.8 4.8M17.4 6.6l-4.8 4.8"/>',
+        "Barras Enganche: prolongaciones y cruce de guías",
         en_uso=True,
     ),
     _I(

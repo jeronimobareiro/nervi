@@ -80,13 +80,13 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
 | `nuevo` | Nuevo | reservado | Menú Archivo |
-| `abrir` | Abrir | reservado | Menú Archivo |
-| `guardar` | Guardar | reservado | Menú Archivo |
+| `abrir` | Abrir | en uso | Menú Archivo; barra de título (botones rápidos) |
+| `guardar` | Guardar | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `importar` | Importar | reservado | Menú Archivo: DXF, IFC (#25, #75) |
 | `exportar` | Exportar | reservado | Menú Archivo: IFC, DXF, PDF (#29, #95, #98) |
 | `imprimir` | Imprimir | reservado | Memoria y láminas (#28, #95) |
-| `deshacer` | Deshacer | reservado | Edición gráfica (#31) |
-| `rehacer` | Rehacer | reservado | Edición gráfica (#31) |
+| `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
+| `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `copiar` | Copiar | reservado | Edición gráfica, copiar plantas (#31, #73) |
 | `borrar` | Borrar | reservado | Tablas y edición gráfica (#31) |
 | `agregar` | Agregar | reservado | Tablas y listas |
@@ -123,6 +123,11 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `enganche_extremos` | Enganche a los extremos | en uso | Barras Enganche: extremos y nudos |
 | `enganche_medio` | Enganche al medio | en uso | Barras Enganche: punto medio |
 | `enganche_cruces` | Enganche a los cruces | en uso | Barras Enganche: cruces |
+| `enganches` | Enganches | en uso | Barras de dibujo: lista desplegable de enganches |
+| `enganche_perpendicular` | Enganche perpendicular | en uso | Barras Enganche: pie de la perpendicular |
+| `enganche_sobre` | Enganche sobre el elemento | en uso | Barras Enganche: el punto más cercano sobre un elemento |
+| `enganche_polar` | Enganche polar | en uso | Barras Enganche: líneas polares desde el punto anterior |
+| `enganche_guias` | Enganche a las guías | en uso | Barras Enganche: prolongaciones y cruce de guías |
 | `orto` | Ortogonal (F8) | en uso | Barras Enganche: Orto (F8) |
 | `proyeccion_paralela` | Proyección paralela | en uso | Visor 3D: proyección paralela |
 | `proyeccion_perspectiva` | Perspectiva | en uso | Visor 3D: perspectiva |

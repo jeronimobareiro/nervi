@@ -57,15 +57,22 @@ HERRAMIENTAS = {
     "losas": ("losas", "Losa"),
     "muros": ("muros", "Muro"),
 }
-#: Enganches que se prenden y apagan desde la barra, con su nombre.
+#: Enganches que se prenden y apagan desde la barra, con su nombre. Todos menos Orto
+#: van en la lista desplegable *Enganches* (Idea 2, U3); Orto queda como botón (F8).
 ENGANCHES = {
     "grilla": "Grilla",
     "ejes": "Ejes",
     "extremos": "Extremos",
     "medio": "Medio",
     "cruces": "Cruces",
+    "perpendicular": "Perpendicular",
+    "sobre": "Sobre el elemento",
+    "polar": "Polar",
+    "guias": "Prolongaciones y cruce de guías",
     "orto": "Orto F8",
 }
+#: Paso de las líneas polares en grados (horizontal y vertical, como hasta ahora).
+PASO_POLAR = 90.0
 #: Tolerancia de captura en píxeles.
 RADIO_PX = 10.0
 #: Paso de la grilla de enganche en metros.
@@ -298,11 +305,14 @@ class Dibujo(QObject):
             anterior=self.puntos[-1] if self.puntos else None,
             puntos=o["extremos"],
             extremos=o["extremos"],
-            perpendicular=o["extremos"],
+            perpendicular=o["perpendicular"],
             medios=o["medio"],
             cruces=o["cruces"],
+            cerca=o["sobre"],
+            # Orto se apoya en las líneas polares: con Orto prendido se siguen usando.
+            paso_polar=PASO_POLAR if o["polar"] or o["orto"] else 0.0,
             orto=o["orto"],
-            recientes=self._recientes,
+            recientes=self._recientes if o["guias"] else (),
             paso_grilla=paso,
         )
         # Los segmentos que pasa el mouse sirven de guía de prolongación (FreeCAD).

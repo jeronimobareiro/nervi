@@ -61,6 +61,12 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         *(c for c in etapas.ICONOS),
         *ventana.ICONOS_DIAGRAMA.values(),
         *ventana.ICONOS_ENGANCHE.values(),
+        # Lista desplegable de enganches (Idea 2) y botones rápidos del título (Idea 3).
+        "enganches",
+        "guardar",
+        "abrir",
+        "deshacer",
+        "rehacer",
         "proyeccion_paralela",
         "proyeccion_perspectiva",
         "valores",

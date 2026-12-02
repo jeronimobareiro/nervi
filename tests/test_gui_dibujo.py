@@ -60,6 +60,59 @@ def _ejes(v, qtbot):
         _clic(v, qtbot, 13.0, y)
 
 
+def test_lista_desplegable_de_enganches(ventana):
+    """Idea 2 (U3): los enganches van en una lista con ícono propio; Orto queda afuera."""
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QToolButton
+
+    v = ventana
+    e = v.botones_enganche
+    nuevos = ("perpendicular", "sobre", "polar", "guias")
+    assert all(isinstance(e[k], QAction) and e[k].isChecked() for k in nuevos)
+    assert all(e[k].property("icono") and not e[k].icon().isNull() for k in e if k != "orto")
+    lista = [
+        b for b in v.findChildren(QToolButton, "enganches") if e["polar"] in b.menu().actions()
+    ]
+    assert len(lista) == 1 and "orto" not in [a.text() for a in lista[0].menu().actions()]
+    e["polar"].trigger()
+    assert not v.planta.dibujo.opciones.enganches["polar"]
+    assert "Polar" not in lista[0].toolTip()
+
+
+def test_enganches_nuevos_llegan_al_motor(ventana, monkeypatch):
+    """Cada enganche nuevo prende o apaga lo suyo en ``IndiceEnganche.enganchar``; con
+    todo prendido se pide lo mismo que antes (polar cada 90°, perpendicular, sobre y guías)."""
+    d = ventana.planta.dibujo
+    pedidos = []
+
+    class Indice:
+        def enganchar(self, *args, **kw):
+            pedidos.append(kw)
+            raise StopIteration
+
+    class Geometria:
+        indice = Indice()
+
+    monkeypatch.setattr(d, "geometria", lambda: Geometria())
+    monkeypatch.setattr(d, "_recientes", [3])
+
+    def pedir():
+        with pytest.raises(StopIteration):
+            d.enganchar(QPointF(100, 100))
+        return pedidos[-1]
+
+    kw = pedir()
+    assert kw["perpendicular"] and kw["cerca"] and kw["paso_polar"] == 90.0
+    assert list(kw["recientes"]) == [3]
+    for clave in ("perpendicular", "sobre", "polar", "guias"):
+        d.opciones.enganches[clave] = False
+    kw = pedir()
+    assert not kw["perpendicular"] and not kw["cerca"] and kw["paso_polar"] == 0.0
+    assert list(kw["recientes"]) == []
+    d.opciones.enganches["orto"] = True  # Orto usa las líneas polares
+    assert pedir()["paso_polar"] == 90.0
+
+
 def test_planta_vacia_se_puede_dibujar(ventana):
     v = ventana
     assert v.planta.transformacion() is not None

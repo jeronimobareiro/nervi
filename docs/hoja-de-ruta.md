@@ -142,8 +142,8 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | Código | Tarea | Etapa | Depende del motor | Horizonte |
 |---|---|---|---|---|
 | U1 | Error E1 (ventana recortada al achicarla en Windows; corregido en el código en la entrada 2026-12-01-06, falta confirmarlo en Windows real) y prueba de la barra de título en Windows real | Transversal | — | dic 2026 |
-| U2 | Idea 3: Guardar, Abrir, Deshacer y Rehacer junto al logo | Transversal | — | dic 2026 |
-| U3 | Idea 2: enganches que ya calcula el motor (perpendicular, sobre, polar, cruce de guías) en una lista desplegable con ícono propio | Modelo | — (ya en Rust) | dic 2026 – ene 2027 |
+| U2 | ✓ Idea 3: Guardar, Abrir, Deshacer y Rehacer junto al logo (hecha el 02/12/2026) | Transversal | — | dic 2026 |
+| U3 | ✓ Idea 2: enganches que ya calcula el motor (perpendicular, sobre, polar, cruce de guías) en una lista desplegable con ícono propio (hecha el 02/12/2026; centro, paralelo y rastreo siguen en M22) | Modelo | — (ya en Rust) | dic 2026 – ene 2027 |
 | U4 | Idea 6, parte hormigón: columna de varios tramos con sección por planta, vínculo en la base, pandeo y recubrimiento, en el modelo físico y el `.nrv` | Modelo | Es la entrada de C5 | ene – feb 2027 |
 | U5 | Combinaciones del edificio editables | Cargas | C4 | feb 2027 |
 | U6 | *Frente* y *Lateral* de un pórtico del edificio, `My` y `Vz`, modal del edificio, visor con `Modelo3D` (#30) | Cálculo | C4 | feb – mar 2027 |
@@ -167,8 +167,8 @@ La bitácora de ideas es la lista de mejoras que propone el responsable del proy
 | Idea | Código que pide | Relevancia | Ubicación |
 |---|---|---|---|
 | E1 · Ventana recortada en Windows | Poco | Alta: es un error | En paralelo ya (U1) |
-| 3 · Botones rápidos en la barra de título | Poco: las acciones ya existen | Media | En paralelo ya (U2) |
-| 2 · Más enganches con ícono y desplegable | Poco a medio: cuatro ya están en Rust | Media | En paralelo, dic – ene (U3) |
+| 3 · Botones rápidos en la barra de título | Poco: las acciones ya existen | Media | Hecha (U2) |
+| 2 · Más enganches con ícono y desplegable | Poco a medio: cuatro ya están en Rust | Media | Hecha (U3) |
 | 6 · Columnas completas, hormigón | Mucho: modelo físico, `.nrv`, ventana nueva | Alta: alimenta el dimensionamiento de columnas | Encajada antes de U7 (U4) |
 | 6 · Columnas de acero, madera y mixtas | Mucho | Depende del motor | Detrás de C9 y C16 (U12, U18) |
 | 1 · Cotas y medición | Medio | Media | Después de U4, feb – mar (U9) |
