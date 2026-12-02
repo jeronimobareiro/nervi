@@ -1,5 +1,5 @@
 titulo = "Edificio de dos pisos con planta asimétrica y diafragmas rígidos (Chopra, ej. 13.13)"
-fuente = "A. K. Chopra, Dynamics of Structures, ej. 13.13, p. 537-540"
+fuente = "A. K. Chopra, Dynamics of Structures, 1.ª ed. (1995), ej. 13.13, p. 537-540"
 descripcion = "Dos diafragmas rígidos de 30 × 20 ft sobre tres pórticos de cortante: A en Y a 1,5 ft del centro de masa y B y C en X a ±10 ft. Pesos de 120 y 60 kips. Periodos, modos, factores de participación y corte basal del pórtico A por espectro (SRSS y CQC, ζ = 5 %)."
 unidades = "kips, ft, s"
 # El libro da 4 cifras y calcula con valores redondeados: chopra_13_13_redondeo() de
@@ -10,7 +10,7 @@ tolerancia_abs = 1e-12
 
 [referencia]
 libro = "Chopra, A. K., Dynamics of Structures: Theory and Applications to Earthquake Engineering"
-edicion = "por confirmar"
+edicion = "1.ª (1995)"
 seccion = "13.9, edificios de varios pisos con planta asimétrica"
 datos = "libro"
 pagina = "537-540"

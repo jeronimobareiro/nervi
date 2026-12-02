@@ -1,5 +1,5 @@
 titulo = "Edificio de tres pisos con diafragma rígido y planta asimétrica"
-fuente = "A. K. Chopra, Dynamics of Structures, 4.ª ed., cap. 9 (rigidez de piso de edificios de varios pisos con planta asimétrica), resuelto aparte con aritmética exacta"
+fuente = "A. K. Chopra, Dynamics of Structures, 1.ª ed. (1995), cap. 9 (rigidez de piso de edificios de varios pisos con planta asimétrica), resuelto aparte con aritmética exacta"
 descripcion = "Cuatro columnas de rigideces distintas en una planta de 8 × 5 m, pisos de 4, 3 y 3 m con diafragma rígido; giros y descensos de los pisos impedidos (edificio de cortante). Fuerzas y momentos en los maestros y una fuerza excéntrica en una columna."
 unidades = "kN, m"
 tolerancia = 1e-9
@@ -7,7 +7,7 @@ tolerancia_abs = 1e-12
 
 [referencia]
 libro = "Chopra, A. K., Dynamics of Structures"
-edicion = "4.ª"
+edicion = "1.ª (1995)"
 seccion = "cap. 9, sistemas de varios pisos con planta asimétrica"
 datos = "propios"
 derivacion = "derivaciones.py, edificio_diafragma()"

@@ -1,5 +1,5 @@
 titulo = "Sistema de un piso con planta asimétrica (Chopra, ej. 13.7 y 13.12)"
-fuente = "A. K. Chopra, Dynamics of Structures, ej. 13.7, p. 494, y ej. 13.12, p. 534-536 (sistema del ej. 10.6)"
+fuente = "A. K. Chopra, Dynamics of Structures, 1.ª ed. (1995), ej. 13.7, p. 494, y ej. 13.12, p. 534-536 (sistema del ej. 10.6)"
 descripcion = "Diafragma rígido de 30 × 20 ft sobre el pórtico A (75 kips/ft en Y, a 1,5 ft del centro de masa) y los pórticos B y C (40 kips/ft en X, a ±10 ft). Peso de 60 kips. Frecuencias, modos, factores de participación, masas modales efectivas y respuesta por espectro (SRSS y CQC, ζ = 5 %)."
 unidades = "kips, ft, s"
 # El libro calcula con Γ, φ y D redondeados: chopra_13_12_redondeo() reproduce sus
@@ -9,7 +9,7 @@ tolerancia_abs = 1e-12
 
 [referencia]
 libro = "Chopra, A. K., Dynamics of Structures: Theory and Applications to Earthquake Engineering"
-edicion = "por confirmar"
+edicion = "1.ª (1995)"
 seccion = "13.3 y 13.9, sistemas con planta asimétrica"
 datos = "libro"
 pagina = "494, 534-536"

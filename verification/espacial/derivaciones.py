@@ -11,7 +11,7 @@ Nada de este archivo usa Nervi. Se resuelve con aritmética exacta (``sympy``):
   la matriz de rigidez de la barra espacial de McGuire, Gallagher y Ziemian, 2.ª ed.,
   ec. 4.34, y la transformación de la ec. 5.16, en racionales.
 * ``edificio_diafragma()``: edificio de cortante con planta asimétrica, con la
-  matriz de rigidez de piso de A. K. Chopra, *Dynamics of Structures*, 4.ª ed.,
+  matriz de rigidez de piso de A. K. Chopra, *Dynamics of Structures*, 1.ª ed. (1995),
   cap. 9 (sistemas de varios pisos con planta asimétrica): cada piso tiene tres
   grados de libertad (``ux``, ``uy``, ``rz`` del centro) y cada columna aporta
   ``12EI/h³`` en cada dirección y ``GJ/h`` a torsión.
