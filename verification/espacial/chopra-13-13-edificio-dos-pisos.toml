@@ -1,0 +1,357 @@
+titulo = "Edificio de dos pisos con planta asimétrica y diafragmas rígidos (Chopra, ej. 13.13)"
+fuente = "A. K. Chopra, Dynamics of Structures, ej. 13.13, p. 537-540"
+descripcion = "Dos diafragmas rígidos de 30 × 20 ft sobre tres pórticos de cortante: A en Y a 1,5 ft del centro de masa y B y C en X a ±10 ft. Pesos de 120 y 60 kips. Periodos, modos, factores de participación y corte basal del pórtico A por espectro (SRSS y CQC, ζ = 5 %)."
+unidades = "kips, ft, s"
+# El libro da 4 cifras y calcula con valores redondeados: chopra_13_13_redondeo() de
+# derivaciones.py reproduce sus cortes (48.43 con su Γ, D y φ). Nervi da la
+# solución exacta (chopra_13_13(), con 40 dígitos).
+tolerancia = 1e-3
+tolerancia_abs = 1e-12
+
+[referencia]
+libro = "Chopra, A. K., Dynamics of Structures: Theory and Applications to Earthquake Engineering"
+edicion = "por confirmar"
+seccion = "13.9, edificios de varios pisos con planta asimétrica"
+datos = "libro"
+pagina = "537-540"
+ejemplo = "13.13"
+
+[parametros]
+E = 144
+g = 32.2
+m1 = "120/g"
+m2 = "60/g"
+r2 = "(30**2 + 20**2)/12"
+
+[modelo]
+dimension = 3
+# 0-2: bases de A (1,5; 0), B (0; 10) y C (0; -10). 3-6: piso 1 (centro de masa, A,
+# B, C). 7-10: piso 2, igual.
+nudos = [
+    [1.5, 0, 0], [0, 10, 0], [0, -10, 0],
+    [0, 0, 12], [1.5, 0, 12], [0, 10, 12], [0, -10, 12],
+    [0, 0, 24], [1.5, 0, 24], [0, 10, 24], [0, -10, 24],
+]
+# Cada pórtico es una columna empotrada en la base con los giros de flexión de
+# los pisos impedidos: aporta 12EI/h³ en su dirección. Con E = 144 kips/ft² y
+# h = 12 ft, 12EI/h³ = I, así que la inercia es la rigidez de piso del libro. En
+# la otra dirección y en torsión la columna está liberada (liberaciones de Mz o
+# My en los dos extremos y de la torsión en j): no aporta rigidez, como en el
+# libro, que idealiza cada pórtico como plano.
+# Rigideces de piso: A 150 y 75 kips/ft (k_y = [[225, -75], [-75, 75]]); B y C 80 y
+# 40 kips/ft (k_x = [[120, -40], [-40, 40]]). Con los ejes por defecto Iy da la
+# rigidez en Y e Iz en X.
+barras = [
+    { i = 0, j = 4, E = "E", G = 1, A = 1, Iy = 150, Iz = 1, J = 1, liberaciones = [false, false, false, false, false, true, false, false, false, true, false, true] },
+    { i = 1, j = 5, E = "E", G = 1, A = 1, Iy = 1, Iz = 80, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+    { i = 2, j = 6, E = "E", G = 1, A = 1, Iy = 1, Iz = 80, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+    { i = 4, j = 8, E = "E", G = 1, A = 1, Iy = 75, Iz = 1, J = 1, liberaciones = [false, false, false, false, false, true, false, false, false, true, false, true] },
+    { i = 5, j = 9, E = "E", G = 1, A = 1, Iy = 1, Iz = 40, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+    { i = 6, j = 10, E = "E", G = 1, A = 1, Iy = 1, Iz = 40, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+]
+apoyos = [
+    { nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 1, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 2, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 3, uz = true, rx = true, ry = true },
+    { nudo = 4, uz = true, rx = true, ry = true },
+    { nudo = 5, uz = true, rx = true, ry = true },
+    { nudo = 6, uz = true, rx = true, ry = true },
+    { nudo = 7, uz = true, rx = true, ry = true },
+    { nudo = 8, uz = true, rx = true, ry = true },
+    { nudo = 9, uz = true, rx = true, ry = true },
+    { nudo = 10, uz = true, rx = true, ry = true },
+]
+# Maestros en el centro de masa de cada piso (nudos 3 y 7).
+diafragmas = [
+    { nudos = [4, 5, 6], maestro = 3 },
+    { nudos = [8, 9, 10], maestro = 7 },
+]
+# Masa en Y e inercia I_O = m (b² + d²)/12; sin masa en X: el libro solo excita en Y
+# y la respuesta en X está desacoplada.
+masas = [
+    { nudo = 3, mx = 0, my = "m1", mz = 0, Jz = "m1*r2" },
+    { nudo = 7, mx = 0, my = "m2", mz = 0, Jz = "m2*r2" },
+]
+
+[modal]
+n_modos = 4
+# Γ positivo en Y. El libro da Γ3 = -0.562 con el modo 3 de signo opuesto.
+signo = "Y"
+
+# Espectro de diseño de la fig. 6.9.5 escalado a 0,5 g: el libro da sus ordenadas
+# A/g = 0.595, 0.688, 1.191 y 1.355 en los cuatro periodos. Se arma con escalones que
+# contienen cada periodo.
+[[espectros]]
+nombre = "SRSS"
+direccion = "Y"
+combinacion = "SRSS"
+puntos = [[0.60, "1.355*g"], [0.70, "1.355*g"], [0.71, "1.191*g"], [1.00, "1.191*g"], [1.10, "0.688*g"], [1.40, "0.688*g"], [1.45, "0.595*g"], [2.00, "0.595*g"]]
+
+[[espectros]]
+nombre = "CQC"
+direccion = "Y"
+combinacion = "CQC"
+amortiguamiento = 0.05
+puntos = [[0.60, "1.355*g"], [0.70, "1.355*g"], [0.71, "1.191*g"], [1.00, "1.191*g"], [1.10, "0.688*g"], [1.40, "0.688*g"], [1.45, "0.595*g"], [2.00, "0.595*g"]]
+
+# --- Periodos (fig. E13.13d) y frecuencias (tabla E13.13a) ---
+
+[[esperado]]
+que = "periodo"
+modo = 1
+valor = 1.512
+
+[[esperado]]
+que = "omega"
+modo = 1
+valor = 4.157
+
+[[esperado]]
+que = "periodo"
+modo = 2
+valor = 1.307
+
+[[esperado]]
+que = "omega"
+modo = 2
+valor = 4.804
+
+[[esperado]]
+que = "periodo"
+modo = 3
+valor = 0.756
+
+[[esperado]]
+que = "omega"
+modo = 3
+valor = 8.313
+
+[[esperado]]
+que = "periodo"
+modo = 4
+valor = 0.654
+
+[[esperado]]
+que = "omega"
+modo = 4
+valor = 9.608
+
+# --- Factores de participación (p. 538) ---
+
+[[esperado]]
+que = "participacion"
+modo = 1
+componente = "Y"
+valor = 1.591
+
+[[esperado]]
+que = "participacion"
+modo = 2
+componente = "Y"
+valor = 1.561
+
+[[esperado]]
+que = "participacion"
+modo = 3
+componente = "Y"
+valor = 0.562
+
+[[esperado]]
+que = "participacion"
+modo = 4
+componente = "Y"
+valor = 0.552
+
+# --- Modos normalizados a masa (fig. E13.13d); los giros tienen 3 cifras ---
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 0
+componente = "uy"
+valor = 0.2134
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 0
+componente = "rz"
+valor = -0.0201
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 1
+componente = "uy"
+valor = 0.4269
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 1
+componente = "rz"
+valor = -0.0403
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 0
+componente = "uy"
+valor = 0.2095
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 0
+componente = "rz"
+valor = 0.0205
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 1
+componente = "uy"
+valor = 0.419
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 1
+componente = "rz"
+valor = 0.041
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 3
+diafragma = 0
+componente = "uy"
+valor = 0.3019
+
+[[esperado]]
+que = "modo"
+modo = 3
+diafragma = 0
+componente = "rz"
+valor = -0.0285
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 3
+diafragma = 1
+componente = "uy"
+valor = -0.3019
+
+[[esperado]]
+que = "modo"
+modo = 3
+diafragma = 1
+componente = "rz"
+valor = 0.0285
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 4
+diafragma = 0
+componente = "uy"
+valor = 0.2963
+
+[[esperado]]
+que = "modo"
+modo = 4
+diafragma = 0
+componente = "rz"
+valor = 0.029
+tolerancia = 2e-3
+
+[[esperado]]
+que = "modo"
+modo = 4
+diafragma = 1
+componente = "uy"
+valor = -0.2963
+
+[[esperado]]
+que = "modo"
+modo = 4
+diafragma = 1
+componente = "rz"
+valor = -0.029
+tolerancia = 2e-3
+
+# --- Corte basal del pórtico A por modo (p. 539) ---
+# Nervi da el corte basal como reacción: signo opuesto a las fuerzas laterales del
+# libro. El libro lo da con 3 cifras y con Γ, D y φ redondeados (48.43 con sus
+# números, ver chopra_13_13_redondeo()).
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+modo = 1
+componente = "Y"
+valor = -48.4
+tolerancia = 3e-3
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+modo = 2
+componente = "Y"
+valor = -53.9
+tolerancia = 3e-3
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+modo = 3
+componente = "Y"
+valor = -12.1
+tolerancia = 3e-3
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+modo = 4
+componente = "Y"
+valor = -13.3
+tolerancia = 3e-3
+
+# --- Corte basal del pórtico A combinado (p. 539-540) ---
+# Es el corte basal total en Y (solo el pórtico A resiste en Y) y la reacción en Y de
+# su base. El libro suma los términos redondeados de la tabla E13.13c.
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+componente = "Y"
+valor = 74.7
+tolerancia = 2e-3
+
+[[esperado]]
+que = "reaccion"
+espectro = "SRSS"
+nudo = 0
+componente = "Ry"
+valor = 74.7
+tolerancia = 2e-3
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "CQC"
+componente = "Y"
+valor = 86.4
+tolerancia = 2e-3
+
+[[esperado]]
+que = "reaccion"
+espectro = "CQC"
+nudo = 0
+componente = "Ry"
+valor = 86.4
+tolerancia = 2e-3

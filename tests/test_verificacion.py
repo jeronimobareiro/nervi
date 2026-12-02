@@ -40,6 +40,8 @@ _COMPONENTES_NUDO_3D = {
 }
 _COMPONENTES_SECCION_3D = ("N", "Vy", "Vz", "T", "My", "Mz", "u", "v", "w", "rx")
 _COMPONENTES_EXTREMO_3D = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+_DIRECCIONES = {"X": 0, "Y": 1, "Z": 2}
+_MAGNITUDES_MODALES = ("periodo", "omega", "participacion", "masa_participante", "modo")
 
 
 # --- Expresiones ---------------------------------------------------------------
@@ -173,6 +175,12 @@ def construir_3d(caso: dict, p: dict[str, float]) -> tuple[nervi.Modelo3D, list[
     for r in mod.get("resortes", []):
         m.resorte(r["nudo"], *(num(r.get(k, 0)) for k in ("kx", "ky", "kz", "krx", "kry", "krz")))
     maestros = [m.diafragma(d["nudos"], d.get("maestro")) for d in mod.get("diafragmas", [])]
+    for ma in mod.get("masas", []):
+        m.masa_nodal(
+            ma["nudo"],
+            num(ma.get("m", 0)),
+            **{k: num(ma[k]) for k in ("mx", "my", "mz", "Jx", "Jy", "Jz") if k in ma},
+        )
     for c in caso.get("cargas", []):
         tipo, nombre = c["tipo"], c["caso"]
         ejes = c.get("ejes", "local")
@@ -306,11 +314,83 @@ def _seccion(e: dict, d: dict[str, np.ndarray], valores: np.ndarray, p: dict[str
     return float(valores[k])
 
 
+@dataclass
+class Dinamica3D:
+    """Resultados dinámicos de un caso 3D: modos con el signo de la tabla ``[modal]``
+    y respuestas por espectro por nombre."""
+
+    modal: Any
+    signos: np.ndarray
+    espectros: dict[str, Any]
+
+
+def resolver_dinamica_3d(caso: dict, modelo: nervi.Modelo3D, p: dict[str, float]) -> Dinamica3D:
+    """Análisis modal (tabla ``[modal]``) y por espectro (``[[espectros]]``).
+
+    Los modos de Nervi tienen la traslación mayor positiva; para comparar con un
+    libro, cada modo se multiplica por el signo de su factor de participación en la
+    dirección ``signo`` de ``[modal]`` (así Γ queda positivo). Γ y φ cambian juntos
+    de signo y las respuestas espectrales no dependen de esa elección.
+    """
+    cfg = caso["modal"]
+    modal = modelo.modal(n_modos=int(cfg.get("n_modos", 12)), masa=cfg.get("masa", "concentrada"))
+    signos = np.ones(modal.n_modos)
+    if "signo" in cfg:
+        gamma = modal.factores_participacion[:, _DIRECCIONES[cfg["signo"]]]
+        signos = np.where(gamma < 0, -1.0, 1.0)
+    espectros = {}
+    for es in caso.get("espectros", []):
+        espectros[es["nombre"]] = modal.espectro(
+            [(evaluar(t, p), evaluar(sa, p)) for t, sa in es["puntos"]],
+            direccion=es.get("direccion", "X"),
+            amortiguamiento=evaluar(es.get("amortiguamiento", 0.05), p),
+            combinacion=es.get("combinacion", "CQC"),
+            nombre=es["nombre"],
+        )
+    return Dinamica3D(modal, signos, espectros)
+
+
+def _valor_modal(e: dict, din: Dinamica3D, maestros: list[int]) -> float:
+    que, n = e["que"], int(e["modo"]) - 1
+    modal = din.modal
+    if not 0 <= n < modal.n_modos:
+        raise ValueError(f"modo {e['modo']} fuera de rango (1 a {modal.n_modos})")
+    if que == "periodo":
+        return float(modal.periodos[n])
+    if que == "omega":
+        return float(modal.omegas[n])
+    if que in ("participacion", "masa_participante"):
+        d = _DIRECCIONES[e["componente"]]
+        if que == "masa_participante":
+            return float(modal.masa_participante[n, d])
+        return float(din.signos[n] * modal.factores_participacion[n, d])
+    nudo = maestros[e["diafragma"]] if "diafragma" in e else e["nudo"]
+    comp = list(_COMPONENTES_NUDO_3D)[:6].index(e["componente"])
+    return float(din.signos[n] * modal.modos[n, nudo, comp])
+
+
 def valor_calculado_3d(
-    e: dict, res: nervi.Resultados3D, maestros: list[int], p: dict[str, float]
+    e: dict,
+    res: nervi.Resultados3D | None,
+    maestros: list[int],
+    p: dict[str, float],
+    din: Dinamica3D | None = None,
 ) -> float:
-    r = res[e["caso"]]
-    que, comp = e["que"], e["componente"]
+    que = e["que"]
+    if que in _MAGNITUDES_MODALES or "espectro" in e:
+        if din is None:
+            raise ValueError(f"{que!r} necesita la tabla [modal] del caso")
+        if que in _MAGNITUDES_MODALES:
+            return _valor_modal(e, din, maestros)
+        r = din.espectros[e["espectro"]]
+        if que == "cortante_basal":
+            d = _DIRECCIONES[e["componente"]]
+            if "modo" in e:  # cortante de un modo, con signo (no depende del de φ)
+                return float(r.cortante_basal_modal[int(e["modo"]) - 1, d])
+            return float(r.cortante_basal[d])
+    else:
+        r = res[e["caso"]]
+    comp = e["componente"]
     if que in ("reaccion", "desplazamiento"):
         nudo = maestros[e["diafragma"]] if "diafragma" in e else e["nudo"]
         arreglo = r.reacciones if que == "reaccion" else r.desplazamientos
@@ -331,7 +411,8 @@ def valor_calculado_3d(
         k = _COMPONENTES_EXTREMO_3D.index(comp) + (6 if e["en"] == "j" else 0)
         return float(r.fuerzas_extremo[e["barra"], k])
     raise ValueError(
-        f"'que' desconocido {que!r} (reaccion, desplazamiento, seccion o fuerza_extremo)"
+        f"'que' desconocido {que!r} (reaccion, desplazamiento, seccion, fuerza_extremo, "
+        "cortante_basal o " + ", ".join(_MAGNITUDES_MODALES) + ")"
     )
 
 
@@ -340,10 +421,11 @@ def comparar(caso: dict) -> list[Comparacion]:
     estaciones = caso.get("estaciones", 11)
     if es_3d(caso):
         modelo, maestros = construir_3d(caso, p)
-        res3 = modelo.resolver(n_estaciones=estaciones)
+        res3 = modelo.resolver(n_estaciones=estaciones) if caso.get("cargas") else None
+        din = resolver_dinamica_3d(caso, modelo, p) if "modal" in caso else None
 
         def calcular(e: dict) -> float:
-            return valor_calculado_3d(e, res3, maestros, p)
+            return valor_calculado_3d(e, res3, maestros, p, din)
     else:
         res = construir(caso, p).resolver(n_estaciones=estaciones)
 
@@ -358,7 +440,17 @@ def comparar(caso: dict) -> list[Comparacion]:
         calculado = calcular(e)
         rel = e.get("tolerancia", tol_rel)
         absoluta = e.get("tolerancia_abs", tol_abs)
-        if "nudo" in e:
+        if "modo" in e:
+            donde = f"modo {e['modo']}" + (
+                f", nudo {e['nudo']}"
+                if "nudo" in e
+                else f", diafragma {e['diafragma']}"
+                if "diafragma" in e
+                else ""
+            )
+        elif "espectro" in e and "nudo" not in e and "diafragma" not in e:
+            donde = f"espectro {e['espectro']}"
+        elif "nudo" in e:
             donde = f"nudo {e['nudo']}"
         elif "diafragma" in e:
             donde = f"diafragma {e['diafragma']}"
@@ -368,7 +460,10 @@ def comparar(caso: dict) -> list[Comparacion]:
             donde += f", x = {e['x']}"
         if "extremo" in e:
             donde += f", {e['extremo']}"
-        desc = e.get("descripcion", f"{e['que']} {e['componente']} ({donde})")
+        if "espectro" in e and "modo" not in e and donde != f"espectro {e['espectro']}":
+            donde += f", espectro {e['espectro']}"
+        que = " ".join(filter(None, (e["que"], e.get("componente"))))
+        desc = e.get("descripcion", f"{que} ({donde})")
         salida.append(Comparacion(desc, calculado, esperado, rel * abs(esperado) + absoluta))
     return salida
 

@@ -26,6 +26,7 @@ Imprime los valores que figuran como ``valor`` en cada ``[[esperado]]``.
 
 from __future__ import annotations
 
+import mpmath
 import sympy as sp
 
 R = sp.Rational
@@ -314,8 +315,166 @@ def edificio_diafragma():
     return v
 
 
+# --- 4. Edificios con planta asimétrica de Chopra, cap. 13 ---------------------------
+# Modal y espectro con 40 dígitos (mpmath, que viene con sympy): k y m como los arma
+# el libro (ec. 9.5.25 a 9.5.27), modos normalizados a masa, Γ = φᵀ m iota,
+# D = Γ A / ω², fuerzas f = k u y combinación SRSS y CQC con rho de la ec. 13.7.10
+# (ζ = 5 %). El espectro de diseño solo interviene por sus ordenadas A/g en los
+# periodos, que el libro da.
+def _modal(k, m, iota):
+    mp = mpmath
+    mp.mp.dps = 40
+    n = k.rows
+    raiz = [mp.sqrt(mp.mpf(sp.N(m[i, i], 50))) for i in range(n)]
+    a = mp.matrix(n, n)
+    for i in range(n):
+        for j in range(n):
+            a[i, j] = mp.mpf(sp.N(k[i, j], 50)) / (raiz[i] * raiz[j])
+    w2, v = mp.eigsy(a)
+    modos = []
+    for c in range(n):
+        phi = [v[i, c] / raiz[i] for i in range(n)]
+        gamma = sum(phi[i] * mp.mpf(sp.N(m[i, i], 50)) * iota[i] for i in range(n))
+        if gamma < 0:  # signo: Γ positivo en la dirección de la excitación
+            phi, gamma = [-x for x in phi], -gamma
+        modos.append((mp.sqrt(w2[c]), phi, gamma))
+    return sorted(modos, key=lambda t: t[0])
+
+
+def _rho(wi, wj, zeta):
+    b = wi / wj
+    return 8 * zeta**2 * (1 + b) * b**1.5 / ((1 - b**2) ** 2 + 4 * zeta**2 * b * (1 + b) ** 2)
+
+
+def _combinar(r, w, zeta=0.05):
+    mp = mpmath
+    zeta = mp.mpf(zeta)
+    srss = mp.sqrt(sum(x**2 for x in r))
+    cqc = mp.sqrt(
+        sum(_rho(w[i], w[j], zeta) * r[i] * r[j] for i in range(len(r)) for j in range(len(r)))
+    )
+    return srss, cqc
+
+
+def chopra_13_13():
+    """Ej. 13.13: dos pisos, diafragmas rígidos, pórtico A en Y (x = 1,5 ft) y B y C
+    en X (y = ±10 ft). GDL: uy1, uy2, uθ1, uθ2 en el centro de masa. kips, ft, s."""
+    mp = mpmath
+    ky = sp.Matrix([[225, -75], [-75, 75]])
+    kx = sp.Matrix([[120, -40], [-40, 40]])
+    e, d, b = R(3, 2), 20, 30
+    k = sp.zeros(4, 4)
+    k[:2, :2], k[:2, 2:], k[2:, :2] = ky, e * ky, e * ky
+    k[2:, 2:] = e**2 * ky + R(d**2, 2) * kx
+    g = R(322, 10)
+    m1, m2 = 120 / g, 60 / g
+    r2 = R(b**2 + d**2, 12)
+    m = sp.diag(m1, m2, m1 * r2, m2 * r2)
+    modos = _modal(k, m, [1, 1, 0, 0])
+    a_g = [R("0.595"), R("0.688"), R("1.191"), R("1.355")]
+    v = {}
+    vba, w = [], []
+    for n, (wn, phi, gamma) in enumerate(modos, 1):
+        v[f"T{n}"] = 2 * mp.pi / wn
+        v[f"w{n}"] = wn
+        v[f"Gamma{n}"] = gamma
+        for etiqueta, x in zip(("uy1", "uy2", "uth1", "uth2"), phi, strict=True):
+            v[f"phi{n} {etiqueta}"] = x
+        dn = gamma * mp.mpf(sp.N(a_g[n - 1] * g, 50)) / wn**2
+        # Fuerzas laterales del pórtico A: kA (uy + e uθ) y corte basal = suma.
+        f = [sum(ky[i, j] * (phi[j] + e * phi[2 + j]) for j in range(2)) * dn for i in range(2)]
+        vba.append(f[0] + f[1])
+        w.append(wn)
+        v[f"VbA{n}"] = vba[-1]
+    v["VbA SRSS"], v["VbA CQC"] = _combinar(vba, w)
+    mostrar("Chopra Ej. 13.13, solución exacta", v)
+    return v
+
+
+def chopra_13_13_redondeo():
+    # P. 539: el libro calcula f_A1 con Γ1 = 1.591, D1 = 13.29 in y φ1 a cuatro
+    # cifras, y combina los cortes con los términos de la tabla E13.13c.
+    ky = sp.Matrix([[225, -75], [-75, 75]])
+    phi = sp.Matrix([R("0.2134"), R("0.4269")]) + R(3, 2) * sp.Matrix([R("-0.0201"), R("-0.0403")])
+    f = R("1.591") * R("13.29") / 12 * ky * phi
+    terminos = [R("2344.039"), R("2905.669"), R("146.502"), R("176.807")]
+    cruzados = [R("839.912"), R("10.833"), R("7.839"), R("19.748"), R("13.250"), R("51.797")]
+    mostrar(
+        "Chopra Ej. 13.13 con los valores redondeados del libro",
+        {
+            "fA1 piso 1": f[0],
+            "fA1 piso 2": f[1],
+            "VbA1": f[0] + f[1],
+            "VbA SRSS (tabla E13.13c)": sp.sqrt(sum(terminos)),
+            "VbA CQC (tabla E13.13c)": sp.sqrt(sum(terminos) + 2 * sum(cruzados)),
+        },
+    )
+
+
+def chopra_13_12():
+    """Ej. 13.7, 13.8 y 13.12 (sistema del ej. 10.6): un piso, m = 60 kips/g, pórtico
+    A (75 kips/ft) en x = 1,5 ft y B y C (40 kips/ft) en y = ±10 ft. GDL: uy, uθ."""
+    mp = mpmath
+    g = R(322, 10)
+    kA, kB, xA, yB, b, d = 75, 40, R(3, 2), 10, 30, 20
+    k = sp.Matrix([[kA, xA * kA], [xA * kA, xA**2 * kA + 2 * yB**2 * kB]])
+    m = 60 / g
+    r2 = R(b**2 + d**2, 12)
+    modos = _modal(k, sp.diag(m, m * r2), [1, 0])
+    a_g = [R("0.381"), R("0.497")]
+    v, w = {}, []
+    resp = {"uy": [], "b/2 uth": [], "Vb": [], "VbA": [], "VbB": []}
+    for n, (wn, phi, gamma) in enumerate(modos, 1):
+        v[f"T{n}"], v[f"w{n}"], v[f"Gamma{n}"] = 2 * mp.pi / wn, wn, gamma
+        v[f"phi{n} uy"], v[f"phi{n} uth"] = phi
+        dn = gamma * mp.mpf(sp.N(a_g[n - 1] * g, 50)) / wn**2
+        uy, uth = phi[0] * dn, phi[1] * dn
+        resp["uy"].append(uy)
+        resp["b/2 uth"].append(b / 2 * uth)
+        resp["VbA"].append(kA * (uy + xA * uth))
+        resp["Vb"].append(resp["VbA"][-1])  # solo el pórtico A resiste en Y
+        resp["VbB"].append(kB * (-yB * uth))
+        w.append(wn)
+        for clave, lista in resp.items():
+            v[f"{clave} modo {n}"] = lista[-1]
+    for clave, lista in resp.items():
+        v[f"{clave} SRSS"], v[f"{clave} CQC"] = _combinar(lista, w)
+    mostrar("Chopra Ej. 13.12, solución exacta (desplazamientos en ft)", v)
+    return v
+
+
+def chopra_13_12_redondeo():
+    # P. 535-536: el libro usa Γ, φ y D redondeados (por ejemplo Γ1 = -0.974, φ1 =
+    # (-0.5228, 0.0493), D1 = 0.3547 ft) y combina con rho12 = 0.322.
+    G, P, D = (
+        (R("-0.974"), R("-0.956")),
+        ((R("-0.5228"), R("0.0493")), (R("-0.5131"), R("-0.0502"))),
+        (R("0.3547"), R("0.3468")),
+    )
+    uy = [G[n] * P[n][0] * D[n] for n in range(2)]
+    ut = [15 * G[n] * P[n][1] * D[n] for n in range(2)]
+    vba = [75 * G[n] * (P[n][0] + R(3, 2) * P[n][1]) * D[n] for n in range(2)]
+    vbb = [40 * G[n] * (-10 * P[n][1]) * D[n] for n in range(2)]
+    rho = R("0.322")
+    v = {}
+    for nombre, r in (
+        ("uy (in)", [12 * x for x in uy]),
+        ("b/2 uth (in)", [12 * x for x in ut]),
+        ("VbA", vba),
+        ("VbB", vbb),
+    ):
+        v[f"{nombre} modo 1"], v[f"{nombre} modo 2"] = r
+        v[f"{nombre} SRSS"] = sp.sqrt(r[0] ** 2 + r[1] ** 2)
+        v[f"{nombre} CQC"] = sp.sqrt(r[0] ** 2 + r[1] ** 2 + 2 * rho * r[0] * r[1])
+    mostrar("Chopra Ej. 13.12 con los valores redondeados del libro", v)
+
+
 if __name__ == "__main__":
     mgz_5_4_redondeo()
     mgz_5_8_redondeo()
     portico_un_piso()
     edificio_diafragma()
+    chopra_13_13_redondeo()
+    chopra_13_13()
+    chopra_13_12_redondeo()
+    chopra_13_12()
