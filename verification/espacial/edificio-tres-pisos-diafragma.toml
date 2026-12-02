@@ -1,0 +1,220 @@
+titulo = "Edificio de tres pisos con diafragma rígido y planta asimétrica"
+fuente = "A. K. Chopra, Dynamics of Structures, 1.ª ed. (1995), cap. 9 (rigidez de piso de edificios de varios pisos con planta asimétrica), resuelto aparte con aritmética exacta"
+descripcion = "Cuatro columnas de rigideces distintas en una planta de 8 × 5 m, pisos de 4, 3 y 3 m con diafragma rígido; giros y descensos de los pisos impedidos (edificio de cortante). Fuerzas y momentos en los maestros y una fuerza excéntrica en una columna."
+unidades = "kN, m"
+tolerancia = 1e-9
+tolerancia_abs = 1e-12
+
+[referencia]
+libro = "Chopra, A. K., Dynamics of Structures"
+edicion = "1.ª (1995)"
+seccion = "cap. 9, sistemas de varios pisos con planta asimétrica"
+datos = "propios"
+derivacion = "derivaciones.py, edificio_diafragma()"
+
+[parametros]
+E = 3.0e7
+G = 1.25e7
+
+[modelo]
+dimension = 3
+# Nudos de abajo hacia arriba, cuatro por nivel: (0, 0), (8, 0), (8, 5), (0, 5).
+nudos = [
+    [0, 0, 0], [8, 0, 0], [8, 5, 0], [0, 5, 0],
+    [0, 0, 4], [8, 0, 4], [8, 5, 4], [0, 5, 4],
+    [0, 0, 7], [8, 0, 7], [8, 5, 7], [0, 5, 7],
+    [0, 0, 10], [8, 0, 10], [8, 5, 10], [0, 5, 10],
+]
+# Columnas por piso; con los ejes por defecto Iz da la rigidez en X e Iy en Y.
+barras = [
+    { i = 0, j = 4, E = "E", G = "G", A = 0.36, Iy = 0.0054, Iz = 0.0054, J = 0.0091 },
+    { i = 1, j = 5, E = "E", G = "G", A = 0.36, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    { i = 2, j = 6, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.001125, J = 0.0028 },
+    { i = 3, j = 7, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.003125, J = 0.0053 },
+    { i = 4, j = 8, E = "E", G = "G", A = 0.36, Iy = 0.0054, Iz = 0.0054, J = 0.0091 },
+    { i = 5, j = 9, E = "E", G = "G", A = 0.36, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    { i = 6, j = 10, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.001125, J = 0.0028 },
+    { i = 7, j = 11, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.003125, J = 0.0053 },
+    { i = 8, j = 12, E = "E", G = "G", A = 0.36, Iy = 0.0054, Iz = 0.0054, J = 0.0091 },
+    { i = 9, j = 13, E = "E", G = "G", A = 0.36, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    { i = 10, j = 14, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.001125, J = 0.0028 },
+    { i = 11, j = 15, E = "E", G = "G", A = 0.36, Iy = 0.003125, Iz = 0.003125, J = 0.0053 },
+]
+# Base empotrada; en los pisos, uz, rx y ry impedidos (vigas infinitamente rígidas a flexión).
+apoyos = [
+    { nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 1, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 2, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 3, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 4, uz = true, rx = true, ry = true },
+    { nudo = 5, uz = true, rx = true, ry = true },
+    { nudo = 6, uz = true, rx = true, ry = true },
+    { nudo = 7, uz = true, rx = true, ry = true },
+    { nudo = 8, uz = true, rx = true, ry = true },
+    { nudo = 9, uz = true, rx = true, ry = true },
+    { nudo = 10, uz = true, rx = true, ry = true },
+    { nudo = 11, uz = true, rx = true, ry = true },
+    { nudo = 12, uz = true, rx = true, ry = true },
+    { nudo = 13, uz = true, rx = true, ry = true },
+    { nudo = 14, uz = true, rx = true, ry = true },
+    { nudo = 15, uz = true, rx = true, ry = true },
+]
+# Los maestros se crean en el centroide de cada piso y toman los números 16, 17 y 18.
+diafragmas = [
+    { nudos = [4, 5, 6, 7] },
+    { nudos = [8, 9, 10, 11] },
+    { nudos = [12, 13, 14, 15] },
+]
+
+[[cargas]]
+caso = "S"
+tipo = "nodal"
+nudo = 16
+fx = 40
+fy = 10
+
+[[cargas]]
+caso = "S"
+tipo = "nodal"
+nudo = 17
+fx = 60
+fy = 20
+mz = 5
+
+[[cargas]]
+caso = "S"
+tipo = "nodal"
+nudo = 18
+fx = 80
+fy = 30
+mz = 10
+
+[[cargas]]
+caso = "S"
+tipo = "nodal"
+nudo = 14
+fy = 20
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 0
+componente = "ux"
+valor = 0.00247582845110245
+descripcion = "piso 1, ux del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 0
+componente = "uy"
+valor = 0.00115978776373293
+descripcion = "piso 1, uy del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 0
+componente = "rz"
+valor = 3.47407286237439e-05
+descripcion = "piso 1, rz del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 1
+componente = "ux"
+valor = 0.00328038405244896
+descripcion = "piso 2, ux del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 1
+componente = "uy"
+valor = 0.00159852619883879
+descripcion = "piso 2, uy del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 1
+componente = "rz"
+valor = 5.54941501721222e-05
+descripcion = "piso 2, rz del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 2
+componente = "ux"
+valor = 0.00372821985006227
+descripcion = "piso 3, ux del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 2
+componente = "uy"
+valor = 0.0019269987073933
+descripcion = "piso 3, uy del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+diafragma = 2
+componente = "rz"
+valor = 8.15898400425233e-05
+descripcion = "piso 3, rz del maestro"
+
+[[esperado]]
+caso = "S"
+que = "desplazamiento"
+nudo = 5
+componente = "ux"
+valor = 0.0025626802726618
+descripcion = "columna (8, 0) en el piso 1"
+
+[[esperado]]
+caso = "S"
+que = "reaccion"
+nudo = 1
+componente = "Rx"
+valor = -45.0471141678833
+
+[[esperado]]
+caso = "S"
+que = "reaccion"
+nudo = 1
+componente = "Ry"
+valor = -8.218656635661
+
+[[esperado]]
+caso = "S"
+que = "reaccion"
+nudo = 1
+componente = "Mz"
+valor = -0.303981375457759
+
+[[esperado]]
+caso = "S"
+que = "reaccion"
+nudo = 1
+componente = "My"
+valor = -90.0942283357666
+
+[[esperado]]
+caso = "S"
+que = "reaccion"
+nudo = 1
+componente = "Mx"
+valor = 16.437313271322
+
+[[esperado]]
+caso = "S"
+que = "seccion"
+barra = 11
+x = 1.5
+componente = "Vz"
+valor = -9.33707287803772
+descripcion = "columna (0, 5) del piso 3: cortante en Y (z local = -Y)"

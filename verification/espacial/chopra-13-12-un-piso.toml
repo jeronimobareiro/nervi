@@ -1,0 +1,211 @@
+titulo = "Sistema de un piso con planta asimétrica (Chopra, ej. 13.7 y 13.12)"
+fuente = "A. K. Chopra, Dynamics of Structures, 1.ª ed. (1995), ej. 13.7, p. 494, y ej. 13.12, p. 534-536 (sistema del ej. 10.6)"
+descripcion = "Diafragma rígido de 30 × 20 ft sobre el pórtico A (75 kips/ft en Y, a 1,5 ft del centro de masa) y los pórticos B y C (40 kips/ft en X, a ±10 ft). Peso de 60 kips. Frecuencias, modos, factores de participación, masas modales efectivas y respuesta por espectro (SRSS y CQC, ζ = 5 %)."
+unidades = "kips, ft, s"
+# El libro calcula con Γ, φ y D redondeados: chopra_13_12_redondeo() reproduce sus
+# valores y chopra_13_12() da la solución exacta.
+tolerancia = 1e-3
+tolerancia_abs = 1e-12
+
+[referencia]
+libro = "Chopra, A. K., Dynamics of Structures: Theory and Applications to Earthquake Engineering"
+edicion = "1.ª (1995)"
+seccion = "13.3 y 13.9, sistemas con planta asimétrica"
+datos = "libro"
+pagina = "494, 534-536"
+ejemplo = "13.7 y 13.12"
+
+[parametros]
+E = 144
+g = 32.2
+m = "60/g"
+r2 = "(30**2 + 20**2)/12"
+
+[modelo]
+dimension = 3
+# 0-2: bases de A (1,5; 0), B (0; 10) y C (0; -10). 3: centro de masa del techo.
+# 4-6: techo sobre A, B y C.
+nudos = [
+    [1.5, 0, 0], [0, 10, 0], [0, -10, 0],
+    [0, 0, 12], [1.5, 0, 12], [0, 10, 12], [0, -10, 12],
+]
+# Cada pórtico es una columna empotrada en la base con los giros de flexión de
+# los pisos impedidos: aporta 12EI/h³ en su dirección. Con E = 144 kips/ft² y
+# h = 12 ft, 12EI/h³ = I, así que la inercia es la rigidez de piso del libro. En
+# la otra dirección y en torsión la columna está liberada (liberaciones de Mz o
+# My en los dos extremos y de la torsión en j): no aporta rigidez, como en el
+# libro, que idealiza cada pórtico como plano.
+barras = [
+    { i = 0, j = 4, E = "E", G = 1, A = 1, Iy = 75, Iz = 1, J = 1, liberaciones = [false, false, false, false, false, true, false, false, false, true, false, true] },
+    { i = 1, j = 5, E = "E", G = 1, A = 1, Iy = 1, Iz = 40, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+    { i = 2, j = 6, E = "E", G = 1, A = 1, Iy = 1, Iz = 40, J = 1, liberaciones = [false, false, false, false, true, false, false, false, false, true, true, false] },
+]
+apoyos = [
+    { nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 1, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 2, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 3, uz = true, rx = true, ry = true },
+    { nudo = 4, uz = true, rx = true, ry = true },
+    { nudo = 5, uz = true, rx = true, ry = true },
+    { nudo = 6, uz = true, rx = true, ry = true },
+]
+diafragmas = [{ nudos = [4, 5, 6], maestro = 3 }]
+masas = [{ nudo = 3, mx = 0, my = "m", mz = 0, Jz = "m*r2" }]
+
+[modal]
+n_modos = 2
+# Γ positivo en Y. El libro da Γ1 = -0.974 y Γ2 = -0.956 con los modos de signo opuesto.
+signo = "Y"
+
+# Espectro de la fig. 6.6.4: el libro da A1/g = 0.381 (T1 = 1.069 s) y A2/g = 0.497
+# (T2 = 0.9248 s). Se arma con escalones que contienen cada periodo.
+[[espectros]]
+nombre = "SRSS"
+direccion = "Y"
+combinacion = "SRSS"
+puntos = [[0.50, "0.497*g"], [1.00, "0.497*g"], [1.01, "0.381*g"], [2.00, "0.381*g"]]
+
+[[espectros]]
+nombre = "CQC"
+direccion = "Y"
+combinacion = "CQC"
+amortiguamiento = 0.05
+puntos = [[0.50, "0.497*g"], [1.00, "0.497*g"], [1.01, "0.381*g"], [2.00, "0.381*g"]]
+
+# --- Ej. 13.7 (p. 494): frecuencias, modos, Γ y M*/m ---
+
+[[esperado]]
+que = "omega"
+modo = 1
+valor = 5.878
+
+[[esperado]]
+que = "participacion"
+modo = 1
+componente = "Y"
+valor = 0.974
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 0
+componente = "uy"
+valor = 0.5228
+
+[[esperado]]
+que = "modo"
+modo = 1
+diafragma = 0
+componente = "rz"
+valor = -0.0493
+tolerancia = 2e-3
+
+[[esperado]]
+que = "masa_participante"
+modo = 1
+componente = "Y"
+valor = 0.509
+
+[[esperado]]
+que = "omega"
+modo = 2
+valor = 6.794
+
+[[esperado]]
+que = "participacion"
+modo = 2
+componente = "Y"
+valor = 0.956
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 0
+componente = "uy"
+valor = 0.5131
+
+[[esperado]]
+que = "modo"
+modo = 2
+diafragma = 0
+componente = "rz"
+valor = 0.0502
+tolerancia = 2e-3
+
+[[esperado]]
+que = "masa_participante"
+modo = 2
+componente = "Y"
+valor = 0.491
+
+# --- Ej. 13.12 (tabla E13.12b, p. 536): respuesta combinada ---
+# uy del centro de masa y (b/2) uθ en pulgadas; corte basal y cortes de los pórticos
+# A (reacción Ry en su base) y B (reacción Rx en su base) en kips.
+
+[[esperado]]
+que = "desplazamiento"
+espectro = "SRSS"
+diafragma = 0
+componente = "uy"
+valor = "2.978/12"
+
+[[esperado]]
+que = "desplazamiento"
+espectro = "SRSS"
+diafragma = 0
+componente = "rz"
+valor = "4.289/(12*15)"
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "SRSS"
+componente = "Y"
+valor = 18.7
+
+[[esperado]]
+que = "reaccion"
+espectro = "SRSS"
+nudo = 0
+componente = "Ry"
+valor = 18.7
+
+[[esperado]]
+que = "reaccion"
+espectro = "SRSS"
+nudo = 1
+componente = "Rx"
+valor = 9.53
+
+[[esperado]]
+que = "desplazamiento"
+espectro = "CQC"
+diafragma = 0
+componente = "uy"
+valor = "3.423/12"
+
+[[esperado]]
+que = "desplazamiento"
+espectro = "CQC"
+diafragma = 0
+componente = "rz"
+valor = "3.532/(12*15)"
+
+[[esperado]]
+que = "cortante_basal"
+espectro = "CQC"
+componente = "Y"
+valor = 21.43
+
+[[esperado]]
+que = "reaccion"
+espectro = "CQC"
+nudo = 0
+componente = "Ry"
+valor = 21.43
+
+[[esperado]]
+que = "reaccion"
+espectro = "CQC"
+nudo = 1
+componente = "Rx"
+valor = 7.848

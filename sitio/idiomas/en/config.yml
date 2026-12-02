@@ -34,6 +34,7 @@ casos_grupos:
   vigas: Beams
   porticos: Frames
   cerchas: Trusses
+  espacial: Space frames
   libros: Textbook examples
 creditos:
   autor desconocido: unknown author

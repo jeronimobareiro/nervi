@@ -1,0 +1,318 @@
+titulo = "Pórtico espacial de un piso con una columna girada"
+fuente = "Método directo de la rigidez (McGuire, Gallagher y Ziemian, Matrix Structural Analysis, 2.ª ed., ec. 4.34 y 5.16), resuelto aparte con aritmética exacta"
+descripcion = "Planta de 6 × 4 m y 3,5 m de altura, cuatro columnas empotradas (una girada con vector de referencia) y cuatro vigas; cargas uniformes y puntuales en ejes locales y globales, fuerzas y momento nodales."
+unidades = "kN, m"
+tolerancia = 1e-9
+tolerancia_abs = 1e-12
+
+[referencia]
+libro = "McGuire, W., Gallagher, R. H. y Ziemian, R. D., Matrix Structural Analysis"
+edicion = "2.ª"
+seccion = "cap. 4 y 5, barra espacial y transformación de coordenadas"
+datos = "propios"
+derivacion = "derivaciones.py, portico_un_piso()"
+
+[parametros]
+E = 3.0e7
+G = 1.25e7
+
+[modelo]
+dimension = 3
+nudos = [
+    [0, 0, 0], [6, 0, 0], [6, 4, 0], [0, 4, 0],
+    [0, 0, 3.5], [6, 0, 3.5], [6, 4, 3.5], [0, 4, 3.5],
+]
+barras = [
+    # Columnas 0,3 × 0,5 m (Iz con el canto sobre y local).
+    { i = 0, j = 4, E = "E", G = "G", A = 0.15, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    { i = 1, j = 5, E = "E", G = "G", A = 0.15, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    { i = 2, j = 6, E = "E", G = "G", A = 0.15, Iy = 0.001125, Iz = 0.003125, J = 0.0028, referencia = [0.6, 0.8, 0] },
+    { i = 3, j = 7, E = "E", G = "G", A = 0.15, Iy = 0.001125, Iz = 0.003125, J = 0.0028 },
+    # Vigas 0,25 × 0,6 m: 4 y 6 sobre X, 5 y 7 sobre Y.
+    { i = 4, j = 5, E = "E", G = "G", A = 0.15, Iy = 0.00078125, Iz = 0.0045, J = 0.0025 },
+    { i = 5, j = 6, E = "E", G = "G", A = 0.15, Iy = 0.00078125, Iz = 0.0045, J = 0.0025 },
+    { i = 7, j = 6, E = "E", G = "G", A = 0.15, Iy = 0.00078125, Iz = 0.0045, J = 0.0025 },
+    { i = 4, j = 7, E = "E", G = "G", A = 0.15, Iy = 0.00078125, Iz = 0.0045, J = 0.0025 },
+]
+apoyos = [
+    { nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 1, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 2, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 3, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+]
+
+[[cargas]]
+caso = "D+W"
+tipo = "uniforme"
+barra = 4
+qz = -20
+ejes = "global"
+
+[[cargas]]
+caso = "D+W"
+tipo = "puntual"
+barra = 5
+a = 1.5
+py = -40
+
+[[cargas]]
+caso = "D+W"
+tipo = "uniforme"
+barra = 6
+qy = -12
+
+[[cargas]]
+caso = "D+W"
+tipo = "puntual"
+barra = 7
+a = 1
+pz = 25
+
+[[cargas]]
+caso = "D+W"
+tipo = "nodal"
+nudo = 7
+fx = 30
+
+[[cargas]]
+caso = "D+W"
+tipo = "nodal"
+nudo = 5
+fy = -15
+
+[[cargas]]
+caso = "D+W"
+tipo = "nodal"
+nudo = 6
+mz = 10
+
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "ux"
+valor = 0.00141174857498262
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "uy"
+valor = -0.00111929837563278
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "uz"
+valor = -4.15107243445233e-05
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "rx"
+valor = 0.000148558776499982
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "ry"
+valor = -0.000223308545306995
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 6
+componente = "rz"
+valor = 1.67486964612153e-05
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 4
+componente = "ux"
+valor = 0.000666321320055848
+
+[[esperado]]
+caso = "D+W"
+que = "desplazamiento"
+nudo = 7
+componente = "uy"
+valor = -3.13137787413991e-05
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "Rx"
+valor = 6.71685490895488
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "Ry"
+valor = 0.254886259786049
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "Rz"
+valor = 54.7015009504748
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "Mx"
+valor = -0.463428066358406
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "My"
+valor = -2.36246498802651
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 0
+componente = "Mz"
+valor = 4.84114420724618
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 2
+componente = "Rx"
+valor = -20.9974325492605
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 2
+componente = "Ry"
+valor = 2.82314606864722
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 2
+componente = "Mx"
+valor = -9.84044899993696
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 2
+componente = "My"
+valor = -31.9916153195083
+
+[[esperado]]
+caso = "D+W"
+que = "reaccion"
+nudo = 2
+componente = "Mz"
+valor = -0.167486964612153
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "N"
+valor = -53.3709313001014
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "T"
+valor = 0.167486964612153
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "My"
+valor = 31.4975616555688
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "Mz"
+valor = 11.3226099917554
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "Vy"
+valor = -10.3399426746385
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 2
+x = 0
+componente = "Vz"
+valor = -18.4918336805967
+descripcion = "columna girada, base"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 5
+x = 1.5
+componente = "Mz"
+valor = 23.6168083811428
+descripcion = "viga 5 bajo la carga puntual"
+
+[[esperado]]
+caso = "D+W"
+que = "seccion"
+barra = 7
+x = 1
+componente = "My"
+valor = 10.7612704758643
+descripcion = "viga 7 bajo la carga puntual en z local"
+
+[[esperado]]
+caso = "D+W"
+que = "fuerza_extremo"
+barra = 4
+en = "j"
+componente = "Fy"
+valor = 65.4942536524438
+
+[[esperado]]
+caso = "D+W"
+que = "fuerza_extremo"
+barra = 4
+en = "j"
+componente = "Mz"
+valor = -58.5001450002413
+
+[[esperado]]
+caso = "D+W"
+que = "fuerza_extremo"
+barra = 6
+en = "i"
+componente = "Mx"
+valor = -0.709205895071466
+descripcion = "torsor de la viga 6"

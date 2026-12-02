@@ -1,0 +1,123 @@
+titulo = "Parrilla con torsión (McGuire, Gallagher y Ziemian, ejemplo 5.8)"
+fuente = "McGuire, Gallagher y Ziemian, Matrix Structural Analysis, 2.ª ed., 2000, ejemplo 5.8, p. 116-118 (propiedades del ejemplo 4.8, p. 79)"
+descripcion = "Parrilla horizontal en L empotrada en a y c: ab de 5 m sobre X con 3 kN/m, bc de 8 m sobre Y y 5 kN hacia abajo en b. Flexión y torsión."
+unidades = "kN, mm"
+# El libro arma el sistema con coeficientes redondeados (0.00949 en lugar de 0.0094875
+# y sin sumar las rigideces a torsión 7.692 y 14.423 a la diagonal, p. 118). Con su
+# matriz salen exactamente sus números (derivaciones.py, mgz_5_8_redondeo()); la
+# solución exacta difiere entre 0,006 % y 0,10 %.
+tolerancia = 1e-3
+derechos = "Se usan solo los datos y los resultados numéricos, con la cita. El libro lo distribuyen gratis sus autores en el repositorio de Bucknell University."
+consulta = "https://digitalcommons.bucknell.edu/books/7/"
+
+[referencia]
+libro = "McGuire, W., Gallagher, R. H. y Ziemian, R. D., Matrix Structural Analysis"
+edicion = "2.ª"
+seccion = "cap. 5, cargas entre nudos (parrilla)"
+datos = "libro"
+pagina = 116
+ejemplo = "5.8"
+
+[parametros]
+E = 200.0        # 200 000 MPa = 200 kN/mm²
+G = "E/2.6"      # ν = 0,3
+
+[modelo]
+dimension = 3
+nudos = [[0, 0, 0], [5000, 0, 0], [5000, 8000, 0]]
+# Con los ejes por defecto la flexión vertical de una viga usa Iz. Iy (flexión en el
+# plano de la parrilla) no interviene: no hay cargas en ese plano; se toma igual a Iz.
+barras = [
+    { i = 0, j = 1, E = "E", G = "G", A = 4.0e3, Iy = 50.0e6, Iz = 50.0e6, J = 100.0e3 },
+    { i = 1, j = 2, E = "E", G = "G", A = 6.0e3, Iy = 200.0e6, Iz = 200.0e6, J = 300.0e3 },
+]
+apoyos = [
+    { nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+    { nudo = 2, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true },
+]
+
+[[cargas]]
+caso = "q"
+tipo = "uniforme"
+barra = 0
+qz = -0.003      # 3 kN/m
+ejes = "global"
+
+[[cargas]]
+caso = "q"
+tipo = "nodal"
+nudo = 1
+fz = -5
+
+[[esperado]]
+caso = "q"
+que = "desplazamiento"
+nudo = 1
+componente = "uz"
+valor = -22.37
+descripcion = "w_b = -22.37 mm"
+
+[[esperado]]
+caso = "q"
+que = "desplazamiento"
+nudo = 1
+componente = "rx"
+valor = 4.195e-3
+descripcion = "θx_b"
+
+[[esperado]]
+caso = "q"
+que = "desplazamiento"
+nudo = 1
+componente = "ry"
+valor = 5.931e-3
+descripcion = "θy_b"
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 0
+componente = "Rz"
+valor = 14.74
+descripcion = "R_za"
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 0
+componente = "Mx"
+valor = -6.45
+descripcion = "R_mxa = -6.45 kN·mm (torsor de ab)"
+tolerancia = 0.002  # el libro da 3 cifras; exacto -6.4566
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 0
+componente = "My"
+valor = -36.21e3
+descripcion = "R_mya"
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 2
+componente = "Rz"
+valor = 5.25
+descripcion = "R_zc"
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 2
+componente = "Mx"
+valor = -41.94e3
+descripcion = "R_mxc"
+
+[[esperado]]
+caso = "q"
+que = "reaccion"
+nudo = 2
+componente = "My"
+valor = -17.11
+descripcion = "R_myc = -17.11 kN·mm (torsor de bc)"

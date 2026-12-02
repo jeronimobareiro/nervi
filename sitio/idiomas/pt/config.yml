@@ -34,6 +34,7 @@ casos_grupos:
   vigas: Vigas
   porticos: Pórticos
   cerchas: Treliças
+  espacial: Pórtico espacial
   libros: Exemplos de livros
 creditos:
   autor desconocido: autor desconhecido
