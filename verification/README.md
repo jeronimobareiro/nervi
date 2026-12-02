@@ -6,7 +6,7 @@ Para aportar un caso **no hace falta saber Rust ni tocar el motor**: alcanza con
 
 ## Cómo agregar un caso
 
-1. Copiá un caso parecido (por ejemplo `vigas/biempotrada-carga-uniforme.toml`) a la subcarpeta que corresponda (`vigas/`, `porticos/`, `cerchas/`, o una nueva) con un nombre corto en minúsculas y con guiones.
+1. Copiá un caso parecido (por ejemplo `vigas/biempotrada-carga-uniforme.toml`) a la subcarpeta que corresponda (`vigas/`, `porticos/`, `cerchas/`, `espacial/` para el pórtico espacial, o una nueva) con un nombre corto en minúsculas y con guiones.
 2. Cambiá el título, la fuente, el modelo y los valores esperados.
 3. Corré las pruebas: `pytest tests/test_verificacion.py` (después de `maturin develop --release`).
 4. Mandá el PR con su entrada en `docs/bitacora/` (ver `CONTRIBUTING.md`).
@@ -109,8 +109,58 @@ Cualquier número puede escribirse como expresión entre comillas: `+ - * / **`,
 - `extremo` toma el máximo o el mínimo del diagrama de la barra, útil para `M_máx` y flechas máximas.
 - Cada valor esperado puede tener su propia `tolerancia`, `tolerancia_abs` y una `descripcion` que aparece si falla.
 
+## Pórtico espacial
+
+La carpeta [`espacial/`](espacial/) junta los casos del pórtico espacial (`nervi.Modelo3D`, issue [#15](https://github.com/jeronimobareiro/nervi/issues/15)). Llevan la misma tabla `[referencia]` que los ejemplos de libros, y las soluciones a mano están en [`espacial/derivaciones.py`](espacial/derivaciones.py).
+
+| Caso | Fuente | Qué verifica | Diferencia con la fuente |
+|---|---|---|---|
+| `mgz-5-8-parrilla.toml` | McGuire, Gallagher y Ziemian, *Matrix Structural Analysis*, 2.ª ed., ej. 5.8, p. 116-118 | Parrilla en L con flexión y torsión, carga uniforme y puntual | 0,006 % a 0,10 % |
+| `mgz-5-4-cercha-espacial.toml` | Ídem, ej. 5.4, p. 104-106 | Cercha espacial de cuatro bielas | 0,001 % a 0,24 % |
+| `portico-espacial-un-piso.toml` | Datos propios, método directo de la rigidez del mismo libro (ec. 4.34 y 5.16) | Pórtico de un piso con una columna girada por vector de referencia, cargas en ejes locales y globales | menos de 1e-13 |
+| `edificio-tres-pisos-diafragma.toml` | Datos propios, rigidez de piso de Chopra, *Dynamics of Structures*, 4.ª ed., cap. 9 | Edificio de tres pisos con diafragma rígido y planta asimétrica | menos de 1e-14 |
+
+En los dos ejemplos del libro la diferencia sale de que el libro arma el sistema con coeficientes redondeados a 3 o 4 cifras: con su matriz impresa se obtienen exactamente sus resultados (`mgz_5_4_redondeo()` y `mgz_5_8_redondeo()`), y Nervi da la solución exacta. Por eso esos casos usan `tolerancia = 1e-3` (y `3e-3` en el valor más chico de la cercha). El libro lo distribuyen gratis sus autores en [Bucknell University](https://digitalcommons.bucknell.edu/books/7/).
+
+Un caso es espacial cuando `[modelo]` lleva `dimension = 3`:
+
+```toml
+[modelo]
+dimension = 3
+nudos = [[0, 0, 0], [5, 0, 0], [5, 0, 3]]           # [x, y, z], Z vertical
+barras = [
+    { i = 0, j = 1, E = "E", G = "G", A = 0.1, Iy = 1e-3, Iz = 2e-3, J = 5e-4 },
+    { i = 1, j = 2, E = "E", G = "G", A = 0.1, Iy = 1e-3, Iz = 2e-3, J = 5e-4, referencia = [1, 0, 0] },
+    { i = 0, j = 2, biela = true, E = "E", A = 0.01 },  # solo axil
+]
+# Opcional en cada barra: articulada_i, articulada_j, liberaciones (12 valores),
+# brazo_i y brazo_j (largo sobre el eje o vector [x, y, z]).
+apoyos = [{ nudo = 0, ux = true, uy = true, uz = true, rx = true, ry = true, rz = true }]
+resortes = [{ nudo = 2, kx = 1.0e4 }]                # kx, ky, kz, krx, kry, krz
+diafragmas = [{ nudos = [1, 2] }]                    # maestro opcional; si no, se crea uno
+```
+
+Los maestros que se crean solos toman los números que siguen a los nudos declarados, en el orden de los diafragmas (con 16 nudos, el primero es el 16), y así se les pueden aplicar cargas.
+
+| Carga (`tipo`) | Claves |
+|---|---|
+| `nodal` | `nudo`, `fx`, `fy`, `fz`, `mx`, `my`, `mz` (globales) |
+| `uniforme` | `barra`, `qx`, `qy`, `qz`, `ejes` |
+| `puntual` | `barra`, `a`, `px`, `py`, `pz`, `ejes` |
+| `trapezoidal` | `barra`, `q1 = [qx, qy, qz]`, `q2`, `a`, `b`, `ejes` |
+| `desplazamiento_impuesto` | `nudo`, `ux`, `uy`, `uz`, `rx`, `ry`, `rz` |
+
+| `que` | Claves | `componente` |
+|---|---|---|
+| `desplazamiento` | `nudo` o `diafragma` (número del diafragma: su maestro) | `ux`, `uy`, `uz`, `rx`, `ry`, `rz` |
+| `reaccion` | `nudo` | `Rx`, `Ry`, `Rz`, `Mx`, `My`, `Mz` |
+| `seccion` | `barra` y `x`, o `extremo` | `N`, `Vy`, `Vz`, `T`, `My`, `Mz`, `u`, `v`, `w`, `rx` |
+| `fuerza_extremo` | `barra` y `en = "i"` o `"j"` | `Fx`, `Fy`, `Fz`, `Mx`, `My`, `Mz` (locales, sobre la barra) |
+
+Ejes locales, signos y diafragmas siguen [`docs/convenciones.md`](../docs/convenciones.md) §Pórtico espacial. Para que la torsión del modelo sea la de la fuente, fijate qué inercia usa cada plano: con los ejes por defecto, la flexión vertical de una viga usa `Iz`.
+
 ## Cómo se ejecuta
 
-`tests/test_verificacion.py` lee todos los `.toml` de esta carpeta (también en subcarpetas), arma el modelo con la API Python, lo resuelve y compara. Un valor pasa si `|calculado - esperado| ≤ tolerancia·|esperado| + tolerancia_abs`. La misma prueba comprueba que, si se altera un valor esperado, el caso falla.
+`tests/test_verificacion.py` lee todos los `.toml` de esta carpeta (también en subcarpetas), arma el modelo con la API Python (`nervi.Modelo` o, con `dimension = 3`, `nervi.Modelo3D`), lo resuelve y compara. Un valor pasa si `|calculado - esperado| ≤ tolerancia·|esperado| + tolerancia_abs`. La misma prueba comprueba que, si se altera un valor esperado, el caso falla.
 
 En Python 3.10 hace falta el paquete `tomli` (`pip install tomli`); desde 3.11 viene incluido como `tomllib`.

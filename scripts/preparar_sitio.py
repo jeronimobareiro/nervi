@@ -194,6 +194,7 @@ GRUPOS_CASOS = {  # carpeta de verification/ -> título en español
     "vigas": "Vigas",
     "porticos": "Pórticos",
     "cerchas": "Cerchas",
+    "espacial": "Pórtico espacial",
     "libros": "Ejemplos de libros",
 }
 CABECERA_CASOS = ("Caso", "Fuente")
