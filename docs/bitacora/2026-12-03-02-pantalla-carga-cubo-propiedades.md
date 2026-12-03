@@ -40,6 +40,7 @@ Hacer juntas, en un solo PR, las ideas fáciles de la bitácora de ideas: la pan
 
 - `docs/diseno-interfaz.md`: cubo de vistas en §Visor (reemplaza a la brújula circular), distribución de fábrica en §Paneles acoplables y nueva sección §Pantalla de carga.
 - `AGENTS.md` y `.github/pull_request_template.md`: regla de avisos al usuario (P9).
+- `docs/diseno-interfaz.md` §Ventanas de aviso; `docs/iconos.md`: `aviso` e `info` pasan a en uso.
 - `docs/interfaz.md`: patrón P9 y tabla §3.1 de avisos al usuario; registro de la brújula, de la pantalla de carga, del aviso de errores y de Exportar memoria (E2 corregido); la Idea 11 pasa a hecha.
 - `docs/iconos.md` y la lámina `docs/img/iconos-*.png`: los cuatro íconos nuevos.
 - `docs/hoja-de-ruta.md`: tabla de la bitácora de ideas (4, 8, 11 y E2) y #30.
@@ -48,7 +49,9 @@ Hacer juntas, en un solo PR, las ideas fáciles de la bitácora de ideas: la pan
 - README, CONTRIBUTING, AGENTS y el sitio no cambian: no cambia lo que Nervi calcula ni cómo se instala o se trabaja, y el sitio ya describe Ctrl+P como tiene que andar.
 - Bitácora de ideas del proyecto (fuera del repo): estado de las ideas 4, 8 y 11 y del error E2.
 
-- **Avisos al usuario (regla pedida por Jerónimo el 03/12/2026):** todo mecanismo para avisarle algo a la persona se propone primero, se consulta y, con el visto bueno, entra a las reglas. Lo pidió después de aprobar el aviso de error inesperado de E2. Quedó como patrón P9 y tabla §3.1 de `docs/interfaz.md`, en `AGENTS.md` y en la plantilla de PR. El aviso de E2 figura como aprobado. Los demás mecanismos que ya existían (barra de estado con «✕», avisos modales al abrir o guardar, preguntas) figuran como «en uso, a confirmar».
+- **Avisos al usuario (regla pedida por Jerónimo el 03/12/2026):** todo mecanismo para avisarle algo a la persona se propone primero, se consulta y, con el visto bueno, entra a las reglas. Lo pidió después de aprobar el aviso de error inesperado de E2. Quedó como patrón P9 y tabla §3.1 de `docs/interfaz.md`, en `AGENTS.md` y en la plantilla de PR. El aviso de E2 figura como aprobado. Jerónimo revisó uno por uno los demás mecanismos que ya existían (capturas en los dos temas) y aprobó del 1 al 7. Para el 8 pidió que la ayuda de la herramienta, que estaba escrita al pie del panel, pase a un ícono universal de ayuda que la muestra al pasar el mouse (`avisos.IconoAyuda`).
+- **Ventanas de aviso** (aprobado por Jerónimo el 03/12/2026, «las acepto, hacelas»): al revisar los avisos encontré que los botones salían en inglés y los íconos eran los nativos del sistema. Ahora todas las ventanas de aviso salen de `gui.avisos`, con los íconos `aviso`, `info` y `ayuda` del catálogo y los botones en español, y la app carga la traducción de Qt al arrancar.
+- **Convenciones técnicas primero** (regla de Jerónimo, 03/12/2026): la nomenclatura y los colores técnicos de elementos, deformadas y diagramas de esfuerzos están por encima de los colores de Nervi. Quedó como P10 en `docs/interfaz.md`, en `AGENTS.md`, en `diseno-interfaz.md` y en la plantilla de PR. No cambia código en este PR. Revisar los dibujos que ya existen contra esta regla queda pendiente.
 - **DCO:** Jerónimo Bareiro autorizó por escrito en el hilo de este trabajo (03/12/2026, «Sí, firmalos con mi nombre») que los commits de este PR lleven su `Signed-off-by` con su correo `noreply` de GitHub.
 
 ## Pendiente y problemas conocidos
@@ -58,6 +61,8 @@ Hacer juntas, en un solo PR, las ideas fáciles de la bitácora de ideas: la pan
 - La pantalla de carga no se probó en Windows ni en Wayland real (sí en el modo sin pantalla de Qt). El fundido se pinta y no usa la opacidad de la ventana, que Wayland no admite.
 
 ## Para quien siga
+
+- Revisar contra P10 los colores y símbolos que ya dibujan la vista 2D, el visor 3D y la memoria (diagramas, deformada, apoyos).
 
 - La cámara y la orientación están en `camara3d.py` (sin Qt); el cubo solo pide `(acimut, elevación)` con `orientacion_pedida` (clic, encuadra) o `giro_pedido` (órbita, sin encuadrar).
 - Para sumar un paso real a la pantalla de carga, agregalo a `app.PASOS_CARGA`.

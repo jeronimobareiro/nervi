@@ -6,9 +6,9 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
-from . import ajustes, estilo
+from . import ajustes, avisos, estilo
 from .sesion import Sesion, documento_ejemplo
 from .ventana import Ventana, icono
 
@@ -103,13 +103,13 @@ def avisar_errores(parent=None) -> None:
             return
         mostrando = True
         try:
-            caja = QMessageBox(QMessageBox.Warning, "Error inesperado", "", parent=parent)
-            caja.setText(
+            avisos.aviso(
+                parent,
+                "Error inesperado",
                 "Nervi encontró un error y no pudo terminar lo que pediste.\n\n"
-                f"{tipo.__name__}: {valor}"
+                f"{tipo.__name__}: {valor}",
+                detalle="".join(traceback.format_exception(tipo, valor, rastro)),
             )
-            caja.setDetailedText("".join(traceback.format_exception(tipo, valor, rastro)))
-            caja.exec()
         finally:
             mostrando = False
 
@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("Nervi")
     app.setOrganizationName("Nervi")
     app.setWindowIcon(icono())
+    avisos.instalar_traduccion(app)
     estilo.aplicar(app, tema=ajustes.tema())
     argumentos = [a for a in argv[1:] if a != SIN_PANTALLA_CARGA]
     pantalla = None

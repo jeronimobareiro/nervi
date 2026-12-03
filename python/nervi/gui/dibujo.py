@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QVBoxLayout,
@@ -46,6 +47,7 @@ from PySide6.QtWidgets import (
 from ..enganche import TIPOS, Enganche, GeometriaPlanta, cruces, geometria_planta, pano_en, partir
 from ..fisico import ModeloFisico
 from . import ajustes, estilo
+from .avisos import IconoAyuda
 from .navegacion import METROS
 
 #: Herramientas de la planta, con su ícono del catálogo y su nombre.
@@ -829,7 +831,15 @@ class PanelHerramienta(QWidget):
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
         self.lbl_tipo = QLabel(objectName="seccion")
-        capa.addWidget(self.lbl_tipo)
+        # Título del panel con el ícono de ayuda: la ayuda de la herramienta se lee al
+        # pasar el mouse, sin texto escrito (fila 8 de docs/interfaz.md §3.1).
+        cabecera = QHBoxLayout()
+        cabecera.setContentsMargins(0, 0, 0, 0)
+        cabecera.addWidget(self.lbl_tipo)
+        cabecera.addStretch()
+        self.ayuda = IconoAyuda()
+        cabecera.addWidget(self.ayuda)
+        capa.addLayout(cabecera)
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(12)
         self.form.setVerticalSpacing(6)
@@ -847,9 +857,6 @@ class PanelHerramienta(QWidget):
         self.partir = QCheckBox("Partir en cada columna")
         capa.addWidget(self.encadenar)
         capa.addWidget(self.partir)
-        self.lbl_ayuda = QLabel(objectName="tenue")
-        self.lbl_ayuda.setWordWrap(True)
-        capa.addWidget(self.lbl_ayuda)
         capa.addStretch()
         self.setMinimumWidth(240)
         self.seccion.activated.connect(self._elegir_seccion)
@@ -868,7 +875,7 @@ class PanelHerramienta(QWidget):
         o = self.dibujo.opciones
         mf = self.dibujo.estado.modelo()
         self.lbl_tipo.setText(TITULOS_NUEVO[h])
-        self.lbl_ayuda.setText(AYUDAS[h])
+        self.ayuda.ayuda(AYUDAS[h])
         self.seccion.blockSignals(True)
         self.seccion.clear()
         self.seccion.addItem("Automática", None)

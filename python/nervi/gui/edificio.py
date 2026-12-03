@@ -53,7 +53,7 @@ from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..reparto import CASOS, RepartoCargas
-from . import arbol, estilo
+from . import arbol, avisos, estilo
 from .dibujo import DibujoEdificio
 from .navegacion import (
     METROS,
@@ -1758,7 +1758,7 @@ class GestorPlantas(QDialog):
 
     def confirmar(self, n: int) -> bool:
         nombre = self.mf.elemento("pisos", self.elegida)["nombre"]
-        r = QMessageBox.question(
+        r = avisos.pregunta(
             self,
             "Quitar planta",
             f"{nombre} tiene {n} elementos que la usan. Se quitan junto con la planta. ¿Seguir?",

@@ -20,13 +20,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from . import avisos
 from .canal import CanalVentana
 from .sesion import Propuesta, Sesion
 
@@ -154,7 +154,7 @@ class PanelAsistente(QWidget):
         try:
             self.canal.abrir() if conectar else self.canal.cerrar()
         except OSError as e:
-            QMessageBox.warning(self, "Conectar con mi IA", str(e))
+            avisos.aviso(self, "Conectar con mi IA", str(e))
 
     def _actualizar_conexion(self) -> None:
         activo = self.canal.activo
@@ -227,7 +227,7 @@ class PanelAsistente(QWidget):
         try:
             self.sesion.aplicar(id)
         except (ValueError, KeyError) as e:
-            QMessageBox.warning(
+            avisos.aviso(
                 self,
                 "No se aplicó la propuesta",
                 str(e).strip("'") + " Pedile a tu IA que la rehaga.",

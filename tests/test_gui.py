@@ -324,7 +324,7 @@ def test_ningun_error_queda_en_silencio(monkeypatch):
 
     vistos = []
     monkeypatch.setattr(sys, "excepthook", lambda *a: None)
-    monkeypatch.setattr(app.QMessageBox, "exec", lambda caja: vistos.append(caja.text()))
+    monkeypatch.setattr(app.avisos.QMessageBox, "exec", lambda caja: vistos.append(caja.text()))
     app.avisar_errores()
     try:
         raise TypeError("ruta inválida")
@@ -884,10 +884,10 @@ def test_panel_del_asistente(ventana, qtbot, tmp_path, monkeypatch):
 
 
 def test_propuesta_sobre_un_modelo_que_cambio(ventana, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from nervi.gui import avisos as modulo_avisos
 
     avisos = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: avisos.append(a[2]))
+    monkeypatch.setattr(modulo_avisos, "aviso", lambda *a, **k: avisos.append(a[2]))
     s = ventana.sesion
     m = s.copia_modelo()
     m["nudos"][1]["y"] += 0.5
@@ -930,10 +930,10 @@ def test_importar_dxf_con_vista_previa(ventana, tmp_path, qtbot):
 
 
 def test_importar_un_archivo_que_no_es_dxf(ventana, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from nervi.gui import avisos as modulo_avisos
 
     avisos = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: avisos.append(a[2]))
+    monkeypatch.setattr(modulo_avisos, "aviso", lambda *a, **k: avisos.append(a[2]))
     ruta = tmp_path / "plano.dxf"
     ruta.write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
     assert ventana.importar_dxf(ruta) is None
@@ -979,3 +979,29 @@ def test_norma_en_la_barra_de_dimensionamiento(ventana):
     assert s.diseno["normas"]["hormigon"] == "ACI 318-19"
     ventana.ir_a_etapa(etapas.MODELO)
     assert ventana.ctx_norma.isHidden()
+
+
+@pytest.mark.parametrize("clase", ["aviso", "informacion", "pregunta"])
+def test_ventanas_de_aviso_en_espanol_y_con_iconos_del_catalogo(qtbot, clase):
+    """P9 (03/12/2026): botones en español y el ícono del catálogo, no el nativo."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from nervi.gui import avisos
+
+    botones = QMessageBox.Ok | QMessageBox.Cancel | QMessageBox.Discard | QMessageBox.Yes
+    caja = avisos.caja(clase, None, "Título", "Texto", botones, detalle="Detalle")
+    qtbot.addWidget(caja)
+    textos = {b.text() for b in caja.buttons()}
+    assert {"Aceptar", "Cancelar", "Descartar", "Sí"} <= textos
+    assert caja.icon() == QMessageBox.NoIcon and not caja.iconPixmap().isNull()
+
+
+def test_la_ayuda_de_la_herramienta_es_un_icono(ventana, qtbot):
+    """Fila 8 de docs/interfaz.md §3.1 (03/12/2026): la ayuda de la herramienta ya no es
+    un texto escrito en el panel, sino el ícono «?» que la muestra al pasar el mouse."""
+    from nervi.gui import dibujo_calculo
+    from nervi.gui.avisos import IconoAyuda
+
+    ventana.vista.dibujo.elegir("barra")
+    iconos_ayuda = ventana.findChildren(IconoAyuda)
+    assert any(i.toolTip() == dibujo_calculo.AYUDAS["barra"] for i in iconos_ayuda)

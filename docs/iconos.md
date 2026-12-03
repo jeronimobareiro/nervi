@@ -258,7 +258,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 |---|---|---|---|
 | `ok` | Cumple | reservado | Verificaciones que cumplen |
 | `no_cumple` | No cumple | reservado | Verificaciones que no cumplen |
-| `aviso` | Aviso | reservado | Nudo inestable, avisos del cálculo |
-| `info` | Información | reservado | Notas y ayudas |
+| `aviso` | Aviso | en uso | Nudo inestable, avisos del cálculo; ventanas de aviso (`gui.avisos`) |
+| `info` | Información | en uso | Notas y ayudas; ventanas informativas (`gui.avisos`) |
 | `preliminar` | Preliminar | reservado | Módulos experimentales sin revisión |
 | `bloqueado` | Bloqueado | reservado | Elementos fijados, versiones cerradas (#97) |

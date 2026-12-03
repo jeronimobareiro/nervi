@@ -1220,14 +1220,16 @@ _LISTA = (
         "Aviso",
         "Estados",
         '<path d="M12 3.5L21.5 20h-19z"/><path d="M12 10v4.5M12 17.3h.01"/>',
-        "Nudo inestable, avisos del cálculo",
+        "Nudo inestable, avisos del cálculo; ventanas de aviso (gui.avisos)",
+        en_uso=True,
     ),
     _I(
         "info",
         "Información",
         "Estados",
         '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8h.01"/>',
-        "Notas y ayudas",
+        "Notas y ayudas; ventanas informativas (gui.avisos)",
+        en_uso=True,
     ),
     _I(
         "preliminar",

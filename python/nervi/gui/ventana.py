@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 from .. import MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
-from . import ajustes, camara3d, estilo, iconos, marco, paneles, vista3d
+from . import ajustes, avisos, camara3d, estilo, iconos, marco, paneles, vista3d
 from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
@@ -2073,7 +2073,7 @@ class Ventana(QMainWindow):
     def _seguir_si_hay_cambios(self) -> bool:
         if not self.sesion.modificado:
             return True
-        r = QMessageBox.question(
+        r = avisos.pregunta(
             self,
             "Cambios sin guardar",
             "Hay cambios sin guardar. ¿Descartarlos?",
@@ -2128,7 +2128,7 @@ class Ventana(QMainWindow):
         try:
             dialogo = DialogoImportarDXF(self.sesion, ruta, self)
         except (DXFError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo importar el DXF", str(e))
+            avisos.aviso(self, "No se pudo importar el DXF", str(e))
             return None
         dialogo.setAttribute(Qt.WA_DeleteOnClose)
         dialogo.open()
@@ -2141,7 +2141,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.abrir(ruta)
         except (formato.FormatoError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo abrir el proyecto", str(e))
+            avisos.aviso(self, "No se pudo abrir el proyecto", str(e))
             return False
         ajustes.agregar_reciente(self.sesion.ruta)
         self._modo_del_proyecto()
@@ -2152,14 +2152,14 @@ class Ventana(QMainWindow):
                 f"{nombre} {v} → {formato.MODULOS[nombre].version}"
                 for nombre, v in doc.migrado_desde.items()
             )
-            QMessageBox.information(
+            avisos.informacion(
                 self,
                 "Formato actualizado",
                 f"El archivo usaba versiones anteriores del formato ({partes}). Al guardarlo "
                 "se actualiza y se deja una copia .bak.",
             )
         if doc.avisos:
-            QMessageBox.information(self, "Partes del proyecto sin leer", "\n\n".join(doc.avisos))
+            avisos.informacion(self, "Partes del proyecto sin leer", "\n\n".join(doc.avisos))
         return True
 
     def guardar(self) -> bool:
@@ -2177,7 +2177,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.guardar(ruta)
         except (formato.FormatoError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo guardar", str(e))
+            avisos.aviso(self, "No se pudo guardar", str(e))
             return False
         ajustes.agregar_reciente(self.sesion.ruta)
         return True
@@ -2220,7 +2220,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.exportar_resultados(ruta)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "No se pudieron exportar los resultados", str(e))
+            avisos.aviso(self, "No se pudieron exportar los resultados", str(e))
             return False
         self.statusBar().showMessage(f"Resultados guardados en {ruta}", 6000)
         return True
@@ -2239,10 +2239,10 @@ class Ventana(QMainWindow):
         try:
             self.sesion.memoria().guardar_pdf(ruta)
         except ImportError as e:
-            QMessageBox.warning(self, "Falta un componente", str(e))
+            avisos.aviso(self, "Falta un componente", str(e))
             return False
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "No se pudo exportar la memoria", str(e))
+            avisos.aviso(self, "No se pudo exportar la memoria", str(e))
             return False
         self.statusBar().showMessage(f"Memoria de cálculo guardada en {ruta}", 6000)
         return True
@@ -2409,7 +2409,7 @@ class Ventana(QMainWindow):
         try:
             self.canal.abrir() if conectar else self.canal.cerrar()
         except OSError as e:
-            QMessageBox.warning(self, "Conectar con mi IA", str(e))
+            avisos.aviso(self, "Conectar con mi IA", str(e))
         self.statusBar().showMessage(
             "IA conectada: tu app de IA ya puede usar nervi-mcp con este proyecto"
             if self.canal.activo

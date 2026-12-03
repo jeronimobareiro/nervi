@@ -204,6 +204,19 @@ Decidido el 28/11/2026 con muestras en los dos temas (entrada [2026-11-28-08](bi
 ![Cubo de vistas en el tema claro: esquina, frente con flechas, vista libre con una arista resaltada, planta y vista desde abajo](img/brujula-cubo-claro.png)
 - **Vista 3D:** grilla del terreno en el plano del nudo más bajo, cada 1 m en `BORDE` y marcada cada 5 m en `borde_fuerte` (se agranda de a 5 si salen más de 60 líneas); botones de zoom y encuadre arriba a la derecha como en la vista de frente, con *Cargas* en el mismo grupo; la ayuda de navegación abajo a la derecha en `TEXTO_3`. Las etiquetas de valores van sobre `PANEL`, así se leen en los dos temas.
 
+## Convenciones técnicas en los dibujos
+
+Regla de Jerónimo Bareiro del 03/12/2026 ([`interfaz.md`](interfaz.md) P10): en los dibujos de elementos, deformadas y diagramas de esfuerzos mandan la nomenclatura y los colores técnicos de uso común en la ingeniería estructural, aunque no combinen con la paleta de la app. Los tokens de dibujo de `estilo.py` (`estructura`, `positivo`, `negativo`…) se ajustan a esa convención y no al revés.
+
+## Ventanas de aviso
+
+Aprobado por Jerónimo Bareiro el 03/12/2026 (entrada [2026-12-03-02](bitacora/2026-12-03-02-pantalla-carga-cubo-propiedades.md)). Las ventanas modales que avisan algo salen de `gui.avisos` y siguen la tabla de avisos de [`interfaz.md`](interfaz.md) §3.1:
+
+- Ícono del catálogo de 36 px a la izquierda, sin los íconos nativos del sistema: `aviso` en `aviso_texto` para lo que no se pudo hacer y los errores, `info` en `acento` para lo informativo y `ayuda` en `acento` para las preguntas.
+- Botones en español (*Aceptar*, *Cancelar*, *Descartar*, *Sí*, *No*, *Guardar*, *Cerrar*) con el estilo de los botones del tema. *Mostrar detalles…* y los diálogos de archivos se traducen con la traducción de Qt (`qtbase_es`), que se carga al arrancar.
+- El error inesperado lleva el detalle técnico desplegable.
+- **Ícono universal de ayuda** (`avisos.IconoAyuda`): un «?» de 16 px (`ayuda`) en `texto_3`, en `acento` con el mouse encima, junto al título del panel; la ayuda aparece al pasar el mouse, sin clic. Reemplaza al texto de ayuda escrito al pie del panel de cada herramienta.
+
 ## Pantalla de carga
 
 Idea 4, diseño aprobado el 03/12/2026 con la maqueta `gui/pantalla-carga/` de los archivos del proyecto; implementada el mismo día (`gui.pantalla_carga`, entrada [2026-12-03-02](bitacora/2026-12-03-02-pantalla-carga-cubo-propiedades.md)). Toma la línea de la carátula de la memoria.

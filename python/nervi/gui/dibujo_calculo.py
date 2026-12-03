@@ -26,13 +26,22 @@ from collections import Counter
 
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import edicion
 from ..enganche import GeometriaPlanta, IndiceEnganche
 from ..formato import modelo as formato_modelo
 from ..formato.errores import FormatoError
 from . import estilo
+from .avisos import IconoAyuda
 from .dibujo import Dibujo, OpcionesDibujo
 
 #: Herramientas de la vista 2D, con su ícono del catálogo y su nombre.
@@ -346,7 +355,15 @@ class PanelCalculo(QWidget):
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
         self.lbl_tipo = QLabel(objectName="seccion")
-        capa.addWidget(self.lbl_tipo)
+        # Título del panel con el ícono de ayuda: la ayuda de la herramienta se lee al
+        # pasar el mouse, sin texto escrito (fila 8 de docs/interfaz.md §3.1).
+        cabecera = QHBoxLayout()
+        cabecera.setContentsMargins(0, 0, 0, 0)
+        cabecera.addWidget(self.lbl_tipo)
+        cabecera.addStretch()
+        self.ayuda = IconoAyuda()
+        cabecera.addWidget(self.ayuda)
+        capa.addLayout(cabecera)
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(12)
         self.form.setVerticalSpacing(6)
@@ -374,9 +391,6 @@ class PanelCalculo(QWidget):
         for clave in ("E", "A", "I", "fx", "fy", "mz", "qx", "qy"):
             self.form.addRow(clave, self.campos[clave])
         self.form.addRow("Ejes", self.ejes)
-        self.lbl_ayuda = QLabel(objectName="tenue")
-        self.lbl_ayuda.setWordWrap(True)
-        capa.addWidget(self.lbl_ayuda)
         capa.addStretch()
         self.setMinimumWidth(240)
         dibujo.cambiado.connect(self.actualizar)
@@ -403,7 +417,7 @@ class PanelCalculo(QWidget):
         if h == "seleccionar":
             return
         self.lbl_tipo.setText(TITULOS[h])
-        self.lbl_ayuda.setText(AYUDAS[h])
+        self.ayuda.ayuda(AYUDAS[h])
         valores = {**d.propiedades_barra(), **d.carga}
         for clave, texto in self._etiquetas().items():
             campo = self.campos[clave]
