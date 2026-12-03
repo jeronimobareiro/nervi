@@ -30,7 +30,7 @@ Las fases siguientes ya empezaron en paralelo: el pórtico espacial con brazos y
 ## Principios que valen para todas las fases
 
 - **Rendimiento (regla prioritaria).** Todo cálculo que recorra barras, nudos, combinaciones o puntos (análisis, diseño, envolventes, diagramas de interacción) va en Rust y se expone a Python con la misma API; Python queda para la interfaz, la memoria PDF, los ejemplos y los prototipos. Cada migración se mide antes y después con el banco de tiempos (`scripts/medir_diseno.py`) y pasa las mismas pruebas. Plan aprobado el 19/11/2026: fases 0 (banco de tiempos), 1 (columnas en Rust) y 2 (flexión de vigas en Rust) hechas: el pórtico de referencia pasó de 132 s a 2,4 s. Cortante y servicio quedaron en Python porque se midió que no pesan (menos de 1 ms por viga). Las fases 3 y 4 no se hacen por ahora: medido en un pórtico de 750 barras, envolventes y acceso a diagramas pesan 0,1 s de 12 s y el diseño ya usa todos los núcleos; el resto del tiempo es la búsqueda de la armadura óptima de columnas, que queda como está (decisión del 19/11/2026). **Exactitud:** ninguna optimización baja tolerancias ni exactitud; toda migración da exactamente los mismos resultados.
-- **Interfaz.** Un único sistema de diseño ([`diseno-interfaz.md`](diseno-interfaz.md)), con tema claro por defecto y oscuro de la marca; los cambios de diseño se acuerdan con una muestra visual. Los íconos de cada fase ya están reservados en el [catálogo de íconos](iconos.md).
+- **Interfaz.** Un único sistema de diseño ([`diseno-interfaz.md`](diseno-interfaz.md)), con tema claro por defecto y oscuro de la marca; los cambios de diseño se acuerdan con una muestra visual. Cada tarea U se ubica antes según la [guía de interfaz](interfaz.md) (zona, etapa y patrón). Los íconos de cada fase ya están reservados en el [catálogo de íconos](iconos.md).
 - **Documentación al día.** Cada aporte actualiza en el mismo PR el README y sus traducciones, `ESTADO.md`, este plan, el sitio y lo que corresponda ([`CONTRIBUTING.md`](../CONTRIBUTING.md) §Documentación al día).
 
 ## Hitos
@@ -159,6 +159,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
 | U17 | IA: complementos y chat dentro de Nervi (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
 | U18 | Idea 6, partes madera y mixta | Modelo | C16 (mixta); la madera no está en esta hoja de ruta | 2028 o a decidir |
+| U19 | Cargas puntuales, repartidas y lineales en losa del edificio, en la etapa Cargas y en la planta que se ve, nivel por nivel (pedido del 03/12/2026, registrado en la [guía de interfaz](interfaz.md) §2) | Cargas | Cargas sobre elementos del modelo físico, en el `.nrv` y en el modelo generado (Rust); con C4 | feb – mar 2027 |
 
 ### Ideas de la bitácora de ideas
 

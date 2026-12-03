@@ -1,0 +1,164 @@
+# Guía de interfaz
+
+**Regla normativa** desde el 03/12/2026 (entrada [2026-12-03-01](bitacora/2026-12-03-01-guia-de-interfaz.md)), aprobada por el responsable del proyecto con la lámina de abajo. Es el plano de la ventana: dice **dónde** va cada cosa y **cómo se comporta**. Todo aporte que sume o mueva algo en la interfaz se ubica según esta guía y completa su [lista de control](#lista-de-control) en el PR.
+
+Cómo se reparte la documentación de la interfaz:
+
+| Pregunta | Dónde está |
+|---|---|
+| ¿En qué zona y en qué etapa va? ¿Cómo se usa? | Esta guía |
+| ¿Cómo se ve (colores, controles, medidas)? | [`diseno-interfaz.md`](diseno-interfaz.md) y `python/nervi/gui/estilo.py` |
+| ¿Qué ícono lleva? | [`iconos.md`](iconos.md) y `python/nervi/gui/iconos.py` |
+| ¿Dónde está la regla en el código? | `python/nervi/gui/etapas.py` (qué ve cada etapa) y `Ventana._aplicar_etapa` |
+
+Si esta guía y el código no coinciden, manda la guía: o se corrige el código o se cambia la guía en el mismo PR, con muestra visual y acuerdo del responsable del proyecto (ver [Cómo se cambia esta guía](#cómo-se-cambia-esta-guía)).
+
+![Lámina de la guía: las diez zonas de la ventana, qué muestra cada una en cada etapa y los patrones de interacción](img/guia-interfaz-claro.png)
+
+En tema oscuro: [`img/guia-interfaz-oscuro.png`](img/guia-interfaz-oscuro.png). La lámina se genera con `gen.py` en la carpeta del proyecto `nervi/gui/guia-interfaz/`.
+
+## 1. Las diez zonas
+
+La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas; no se crean zonas nuevas sin cambiar esta guía. Las zonas son **lógicas**: un panel acoplable puede moverse a otro borde (o la distribución por defecto puede cambiar, como pide la Idea 11) y sigue siendo la misma zona, con las mismas reglas.
+
+| N.º | Zona | Qué lleva | Regla |
+|---|---|---|---|
+| 1 | **Fila superior** (barra de título) | Logo con el menú Archivo, botones rápidos (Guardar, Abrir, Deshacer, Rehacer), nombre del archivo y tipo de proyecto, etapas, Buscar, Calcular y los botones de la ventana | **Transversal**: igual en todas las etapas. Nada propio de una etapa. No puede subir el ancho mínimo de la ventana (`tests/test_gui_ventana_chica.py`). |
+| 2 | **Barra contextual** | El selector de vista primero; después los controles de la etapa (piso, caso, combinación, diagrama, norma, acciones de la etapa) | Solo controles que cambian **qué se ve** o que lanzan una acción de la etapa. Se declaran por etapa (`etapas.CONTROLES_BARRA`). |
+| 3 | **Barra de dibujo** | Herramientas que crean o cambian el modelo y la lista de enganches | Solo en las etapas que editan (Modelo y Cargas). Una herramienta marcada a la vez; Esc vuelve a Seleccionar. |
+| 4 | **Riel de menús** | Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA; abajo Ayuda y Preferencias | **Transversal**. Un menú muestra solo lo que ya existe ([`diseno-interfaz.md`](diseno-interfaz.md) §Menús y ajustes). |
+| 5 | **Árbol** | Las colecciones de la etapa; el título del panel es el nombre de la etapa (en Modelo, *Edificio* o *Estructura*) | Secciones por etapa (`etapas.SECCIONES_PORTICO`, `filas_cargas`, `filas_calculo`). Elegir una fila elige en toda la ventana (P2). |
+| 6 | **Lienzo** (visor) | Planta, frente o 3D con lo que la etapa dibuja | Los superpuestos van en sus cuatro esquinas fijas: arriba a la izquierda, qué se muestra (*Mostrar*); arriba a la derecha, zoom y encuadre; abajo a la izquierda, la etiqueta del piso o del diagrama; abajo a la derecha, brújula y escala. Nada más flota sobre el dibujo. |
+| 7 | **Propiedades** | Lo elegido, o la herramienta activa (panel de la herramienta) | Edita en Modelo y Cargas; texto de solo lectura en Cálculo y Dimensionamiento. Lo que no entra en una columna de campos va a una ventana emergente (zona 10). |
+| 8 | **Tablas** (panel inferior) | Las listas de la etapa, en pestañas de la etapa | Sin pestañas de primer nivel: la etapa elige cuáles se ven y qué columnas (`etapas.TABLAS_EDIFICIO`, `COLUMNAS_CARGA`). *Agregar* y *Eliminar* solo donde se edita. |
+| 9 | **Barra de estado** | Estado del cálculo, unidades, resumen del modelo, aviso de versión preliminar y el mensaje de la herramienta que espera algo | **Transversal**. Los mensajes son una frase corta que dice qué hacer y cómo salir («Elegí el elemento a editar · Esc cancela»). |
+| 10 | **Ventanas emergentes** | Trabajo largo sobre un elemento o un conjunto: ajustes, gestor de plantas, importar DXF, editor de armado, definición de columna | Cabecera y pie de Preferencias (P3). Cada una pertenece a una etapa, salvo Preferencias y Configuración del proyecto, que son transversales. |
+
+## 2. Qué muestra cada zona en cada etapa
+
+Las etapas son *Modelo › Cargas › Cálculo › Dimensionamiento* y *Memoria* al final (apagada hasta la Fase 4). Solo **Modelo** y **Cargas** editan. Las zonas 1, 4 y 9 son transversales y no figuran.
+
+| Zona | Modelo | Cargas | Cálculo | Dimensionamiento | Memoria |
+|---|---|---|---|---|---|
+| 2 · Barra contextual | Vista (Planta o Frente, 3D), Piso, Plantas con subir y bajar | Vista, Piso, Plantas con subir y bajar, Caso | Vista (3D, Paralela o Perspectiva), Diagrama, Combinación, Valores | Vista, Norma (ícono y desplegable), Editar armado (Idea 12) | Vista previa (Fase 4) |
+| 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro. Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
+| 5 · Árbol | *Edificio*: pisos, ejes, columnas, vigas, losas, muros, materiales y secciones. *Estructura*: nudos, barras, apoyos, secciones | *Cargas*: casos, cargas por piso, losas del piso, combinaciones y variables del proyecto (barras: cargas y combinaciones) | *Cálculo*: estado, combinaciones (eligen el diagrama), casos y modelo de cálculo | *Dimensionamiento*: elementos con su estado cumple o no cumple, secciones | Capítulos |
+| 6 · Lienzo | Planta o frente sin resultados; dibujo y enganche | Planta con zonas tributarias y cargas del caso | 3D con diagramas; *Mostrar* Físico, Analítico o Ambos | Planta o frente con el estado de cada elemento | Páginas |
+| 7 · Propiedades | Geometría del elemento o panel de la herramienta | Solo las cargas (de la planta, la losa, la viga o el muro) | Datos y esfuerzos en la combinación que se ve (lectura) | Resumen del diseño del elemento (lectura); se edita en la ventana de armado | Datos de la carátula |
+| 8 · Tablas | Pisos, ejes, columnas, vigas, losas, muros, materiales y secciones, sin columnas de carga | Pisos y losas con sus cargas; casos, cargas y combinaciones | Por elemento, reacciones, desplazamientos, derivas, modelo de cálculo, revisión y dinámica | Diseño por elemento y verificaciones | — |
+| 10 · Emergentes | Gestor de plantas, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
+
+**Cargas en distintos niveles de un edificio** (pedido del 03/12/2026): se cargan en la etapa Cargas, en la planta que se ve, y se pasa de nivel con Plantas o Re Pág y Av Pág, como al dibujar en Modelo. Hoy el edificio solo tiene cargas de superficie en losas; las puntuales y repartidas sobre vigas, columnas y losas, y las lineales sobre losa, piden sumarlas al modelo físico, al `.nrv` y al modelo de cálculo generado antes de la interfaz (tarea U19 de la [hoja de ruta](hoja-de-ruta.md#línea-interfaz-u)). Hasta entonces quedan registradas acá y no se muestran.
+
+## 3. Patrones de interacción
+
+Cada interacción nueva usa uno de estos patrones. Si ninguno sirve, se propone uno nuevo con muestra visual y se agrega acá.
+
+- **P1 · Primero la herramienta, después el elemento.** Toda acción que actúa sobre un elemento del modelo se lanza desde un ícono. Si ya hay un elemento elegido, actúa sobre él. Si no, la ventana queda esperando: el cursor cambia, la barra de estado dice qué elegir y cómo salir («Elegí el elemento a editar · Esc cancela»), al pasar el mouse se resaltan solo los elementos válidos y un clic en el lienzo, el árbol o la tabla lanza la acción. **Esc** siempre cancela y vuelve a Seleccionar. El editor de armado (Idea 12) es el ejemplo de referencia.
+- **P2 · Una sola elección.** Lo elegido es uno en toda la ventana: el elemento marcado en el lienzo es la fila marcada del árbol y de la tabla, y es lo que muestra Propiedades. Un clic en el vacío elige el piso (edificio) o nada. Cambiar de etapa conserva la elección si el elemento existe en la nueva etapa.
+- **P3 · Ventana emergente.** Para lo que no entra en Propiedades o lleva varios pasos. Cabecera con el título y, si recorre elementos, ◀ elemento ▶; contenido en cajas (`caja_ajustes`) con su título de `seccion`; pie con *Cancelar* (`fantasma`), *Aplicar* y *Aceptar* (`primario`). Trabaja sobre una copia: *Aceptar* aplica todo como **un solo** Ctrl+Z y *Cancelar* lo descarta. No bloquea la lectura del lienzo cuando lo que se edita se ve en él.
+- **P4 · Desplegable con ícono.** Un grupo de opciones que se prenden y apagan, o una lista de valores, va en un desplegable que muestra su valor o su resumen (la lista de enganches dice cuáles están prendidos), con el ícono de cada opción. Tocar una opción no cierra la lista. Esquinas rectas y borde en los cuatro lados.
+- **P5 · Solo ícono.** Los botones de las barras (zonas 1, 2 y 3) no llevan palabras: el nombre y el atajo van en la ayuda emergente y en el nombre accesible (`ventana._solo_icono`). Los íconos salen solo del catálogo. Los desplegables muestran su valor.
+- **P6 · Se edita en dos etapas.** Modelo y Cargas editan; Cálculo y Dimensionamiento son de lectura: un clic elige, Supr no borra y Propiedades es texto. La única edición después del cálculo es la del armado, en su ventana emergente, y marca el diseño como modificado a mano.
+- **P7 · Todo cambio se deshace.** Cada cambio del modelo, del diseño o de los ajustes del proyecto es un paso de Ctrl+Z, y los botones rápidos dicen qué deshacen. Un valor inválido no cambia nada y deja el motivo en un `aviso` junto al campo.
+- **P8 · Cambiar de etapa lleva a la herramienta.** Elegir una herramienta pasa a la etapa que la tiene; Calcular (F5) pasa a Cálculo; Diseñar, a Dimensionamiento. Cada etapa recuerda su vista.
+
+## 4. Registro de herramientas e íconos
+
+Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su etapa y su ícono del catálogo. Un aporte que agrega uno lo suma en el mismo PR; uno que quita uno lo borra. Estado: **hecho** (está en el código), **aprobado** (diseño acordado, falta el código) o **pendiente** (registrado, falta el motor o el diseño).
+
+### Zona 1 · Fila superior (transversal)
+
+| Control | Ícono | Código | Estado |
+|---|---|---|---|
+| Logo y menú Archivo | logo | `Ventana` | hecho |
+| Guardar, Abrir, Deshacer, Rehacer (Idea 3) | `guardar`, `abrir`, `deshacer`, `rehacer` | `Ventana.botones_rapidos` | hecho |
+| Tipo de proyecto, Edificio o Estructura de barras (Idea 10) | — (etiqueta) | — | aprobado |
+| Etapas | `modelo`, `cargas_planta`, `momento_flector`, `armadura`, `memoria` | `etapas.ICONOS` | hecho (Memoria apagada) |
+| Buscar (Ctrl+K) | `buscar` | `Ventana` | hecho |
+| Calcular (F5) | `calcular` | `Ventana` | hecho |
+| Minimizar, Maximizar o Restaurar, Cerrar | `minimizar`, `maximizar`, `restaurar`, `cerrar` | `marco` | hecho |
+
+### Zona 2 · Barra contextual
+
+| Control | Etapa | Ícono | Código | Estado |
+|---|---|---|---|---|
+| Vista: Planta, Frente, 3D | todas | `vista_planta`, `vista_alzado`, `vista_3d` | `Ventana.selector_vista` | hecho |
+| Paralela, Perspectiva | todas, en 3D | `proyeccion_paralela`, `proyeccion_perspectiva` | `Ventana` | hecho |
+| Piso, Plantas, Subir, Bajar | Modelo, Cargas | `plantas`, `subir`, `bajar` | `Ventana.combo_planta`, `ICONO_PLANTAS` | hecho |
+| Caso | Cargas | — (desplegable) | `Ventana.combo_caso` | hecho |
+| Diagrama M, V, N, deformada | Cálculo | `momento_flector`, `cortante`, `axil`, `deformada` | `ICONOS_DIAGRAMA` | hecho |
+| Combinación | Cálculo | — (desplegable) | `Ventana.combo` | hecho |
+| Valores | Cálculo | `valores` | `Ventana.b_valores` | hecho |
+| Norma | Dimensionamiento | `norma` | `Ventana.b_norma`, `combo_norma` | hecho |
+| Dimensionar | Dimensionamiento | `dimensionar` | — | reservado (U7) |
+| Editar armado (Idea 12) | Dimensionamiento | `editar_armado` (nuevo, a sumar al catálogo) | — | aprobado |
+
+### Zona 3 · Barra de dibujo
+
+| Control | Etapa | Ícono | Código | Estado |
+|---|---|---|---|---|
+| Seleccionar | Modelo, Cargas | `seleccionar` | `dibujo.HERRAMIENTAS` | hecho |
+| Eje, Columna, Viga, Losa, Muro | Modelo (edificio) | `ejes`, `columnas`, `vigas`, `losas`, `muros` | `dibujo.HERRAMIENTAS` | hecho |
+| Nudo, Barra, Apoyo | Modelo (barras) | `nudos`, `barras`, `apoyos` | `dibujo_calculo.HERRAMIENTAS_CALCULO` | hecho |
+| Puntual, Repartida | Cargas (barras) | `carga_puntual`, `carga_repartida` | `dibujo_calculo.HERRAMIENTAS_CALCULO` | hecho |
+| Puntual, Repartida, Lineal en losa | Cargas (edificio) | `carga_puntual`, `carga_repartida`, `carga_lineal_losa` | — | pendiente (U19) |
+| Enganches (lista, Idea 2) | Modelo, Cargas | `enganches` y `enganche_*` | `ventana.MenuEnganches`, `dibujo.ENGANCHES` | hecho |
+| Orto (F8) | Modelo, Cargas | `orto` | `ICONOS_ENGANCHE` | hecho |
+| Herramientas M1 a M37 (Idea 5) | Modelo | las del catálogo que se elijan | — | pendiente (U8) |
+| Cotas y medición (Idea 1) | Modelo | `cotas`, `medir` | — | pendiente (U9) |
+
+### Zona 4 · Riel de menús (transversal)
+
+Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y Preferencias, con los íconos de `estilo.ICONOS_MENU`. Hecho.
+
+### Zona 6 · Superpuestos del lienzo
+
+| Control | Esquina | Código | Estado |
+|---|---|---|---|
+| *Mostrar* Edificio, Cálculo, Ambos | arriba a la izquierda, solo 3D del edificio | `gui.vista3d` | hecho (pasa a Físico, Analítico, Ambos con la Idea 10) |
+| Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
+| Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` | hecho (el 3D adopta la etiqueta chica, Idea 9) |
+| Brújula y escala | abajo a la derecha | `gui.brujula` | hecho; cubo de vistas aprobado (Idea 8) |
+
+### Zona 10 · Ventanas emergentes
+
+| Ventana | Etapa | Código | Estado |
+|---|---|---|---|
+| Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
+| Importar DXF | Modelo | `gui.importar` | hecho |
+| Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
+| Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
+| Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
+| Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
+| Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 abierto) |
+
+Los paneles (Árbol, Propiedades, Tablas, Asistente de IA, Consola Python) están en [`diseno-interfaz.md`](diseno-interfaz.md) §Paneles acoplables; la distribución por defecto de la Idea 11 (Propiedades debajo del árbol) está aprobada y no cambia las zonas.
+
+## 5. Dónde va algo nuevo
+
+Antes de escribir código, respondé en orden:
+
+1. **¿En qué etapa se usa?** Si cambia el modelo o las cargas, en Modelo o Cargas. Si muestra resultados, en Cálculo. Si diseña o verifica, en Dimensionamiento. Si sirve en todas (abrir, guardar, buscar, ajustes), es transversal y va en la zona 1, 4 o 9, o en un menú.
+2. **¿Qué es?** Un modo de trabajo sobre el dibujo es una herramienta (zona 3, solo si la etapa edita). Algo que cambia qué se ve, o una acción de la etapa, es un control de la barra contextual (zona 2). Una colección es una sección del árbol (5) y, si se edita en lista, una tabla (8). Los datos de un elemento van en Propiedades (7). Un trabajo largo o con mucha información es una ventana emergente (10).
+3. **¿Qué patrón usa?** Uno de P1 a P8.
+4. **¿Qué ícono lleva?** Uno del catálogo; si falta, se suma al catálogo con su muestra ([`iconos.md`](iconos.md)).
+5. **¿Se declara en `etapas.py`?** Toda herramienta, sección del árbol, tabla, columna o control de la barra contextual que dependa de la etapa se declara ahí y `Ventana._aplicar_etapa` la muestra solo en su etapa.
+
+Si la respuesta no entra en ninguna zona o patrón, no se fuerza: se propone el cambio de la guía con una muestra visual.
+
+## Lista de control
+
+La plantilla de PR ([`.github/pull_request_template.md`](../.github/pull_request_template.md)) la trae en la sección **Interfaz**. Todo PR que toque `python/nervi/gui/` la completa (o escribe «no aplica»):
+
+- [ ] Lo nuevo está en una zona y una etapa de esta guía, y lo sumé al [registro](#4-registro-de-herramientas-e-íconos) (o lo quité, si se fue).
+- [ ] Lo que depende de la etapa está declarado en `etapas.py` y se ve solo en su etapa; solo Modelo y Cargas editan.
+- [ ] Usa un patrón de interacción de la guía (P1 a P8): Esc cancela, una sola elección, cada cambio es un Ctrl+Z.
+- [ ] Los botones de las barras van solo con ícono del catálogo, con nombre y atajo en la ayuda emergente y el nombre accesible.
+- [ ] Toma su estilo de `estilo.py` en los dos temas, sin colores sueltos ni aspecto nativo, y mostré una muestra visual antes si cambia el diseño.
+- [ ] No sube el ancho ni el alto mínimo de la ventana (`tests/test_gui_ventana_chica.py`).
+- [ ] Actualicé esta guía, [`diseno-interfaz.md`](diseno-interfaz.md) y [`iconos.md`](iconos.md) si cambian.
+
+## Cómo se cambia esta guía
+
+Esta guía cambia como la línea de diseño: con una muestra visual en los dos temas (la lámina actualizada o una maqueta), acordada con el responsable del proyecto y en el mismo PR que el código que la usa. Lo acordado se anota con la fecha en la sección que cambia. Los ajustes que solo actualizan el registro (un control nuevo que ya sigue la guía) no necesitan muestra aparte.
