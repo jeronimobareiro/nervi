@@ -174,7 +174,10 @@ La bitácora de ideas es la lista de mejoras que propone el responsable del proy
 | 6 · Columnas de acero, madera y mixtas | Mucho | Depende del motor | Detrás de C9 y C16 (U12, U18) |
 | 1 · Cotas y medición | Medio | Media | Después de U4, feb – mar (U9) |
 | 5 · Modelo robusto, M1 a M37 | Mucho en total | Variable | Por tandas chicas en paralelo, según lo que se elija (U8) |
-| 4 · Pantalla de carga | Poco a medio | Baja hasta que el arranque sea lento | Con la `v0.1.0` o cuando se mida un arranque lento (junto a U14) |
+| 4 · Pantalla de carga | Poco a medio | Baja hasta que el arranque sea lento | Hecha el 03/12/2026, adelantada a pedido del responsable (`gui.pantalla_carga`) |
+| 8 · Brújula como cubo de vistas | Medio | Media | Hecha el 03/12/2026 (`gui.brujula`) |
+| 11 · Propiedades debajo del árbol | Poco | Media | Hecha el 03/12/2026 (distribución de fábrica 2) |
+| E2 · Ctrl+P no exportaba la memoria | Poco | Alta: es un error | Corregido el 03/12/2026 |
 
 ### Dependencias
 
@@ -292,7 +295,7 @@ Desde noviembre de 2026 la interfaz es una **vía paralela**: `nervi.gui` (PySid
 
 | Estado | Issue | Tarea | Tamaño | Área |
 |:-:|---|---|---|---|
-| 🚧  [#30](https://github.com/jeronimobareiro/nervi/issues/30) | Prototipo de visor 3D (en curso: visor único de frente y 3D con giro tipo plato y brújula desde el 28/11/2026; falta mostrar `Modelo3D`) | PA | interfaz |
+| 🚧  [#30](https://github.com/jeronimobareiro/nervi/issues/30) | Prototipo de visor 3D (en curso: visor único de frente y 3D con giro tipo plato y brújula desde el 28/11/2026, cubo de vistas desde el 03/12/2026; falta mostrar `Modelo3D`) | PA | interfaz |
 | ⬜  [#31](https://github.com/jeronimobareiro/nervi/issues/31) | Edición gráfica de modelos | T | interfaz |
 
 ### Fase 6 · Láminas

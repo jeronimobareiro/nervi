@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 from .. import MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
-from . import ajustes, camara3d, estilo, iconos, marco, paneles, vista3d
+from . import ajustes, avisos, camara3d, estilo, iconos, marco, paneles, vista3d
 from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
@@ -226,7 +226,7 @@ class Ventana(QMainWindow):
         self.planta = PlantaEdificio(self.edificio)
         self.vista = Vista2D(self.sesion)
         self.vista.brujula.show()
-        self.vista.brujula.vista_pedida.connect(self._vista_desde_brujula)
+        self._conectar_brujula(self.vista.brujula)
         self.vista.giro_pedido.connect(self._girar_desde_frente)
         self.vista.giro_arrastre.connect(self._seguir_giro)
         self.vista.giro_terminado.connect(self._terminar_giro)
@@ -275,16 +275,21 @@ class Ventana(QMainWindow):
             "consola": crear_panel(self, "consola", "Consola Python", self.consola),
         }
         d = self.paneles
+        # Distribución de fábrica (Idea 11, 02/12/2026): a la izquierda, junto al riel,
+        # una columna con el árbol arriba y Propiedades abajo, apilados (no en pestañas)
+        # y Propiedades con algo más de la mitad del alto; el lienzo a la derecha y las
+        # tablas debajo del lienzo.
         self.addDockWidget(Qt.LeftDockWidgetArea, d["estructura"])
-        self.addDockWidget(Qt.RightDockWidgetArea, d["propiedades"])
         self.addDockWidget(Qt.BottomDockWidgetArea, d["inferior"])
         self.addDockWidget(Qt.LeftDockWidgetArea, d["asistente"])
         self.addDockWidget(Qt.BottomDockWidgetArea, d["consola"])
         self.tabifyDockWidget(d["inferior"], d["consola"])
         d["consola"].hide()
         self.splitDockWidget(d["asistente"], d["estructura"], Qt.Horizontal)
+        self.splitDockWidget(d["estructura"], d["propiedades"], Qt.Vertical)
         d["asistente"].hide()
-        self.resizeDocks([d["estructura"], d["propiedades"]], [240, 290], Qt.Horizontal)
+        self.resizeDocks([d["estructura"]], [290], Qt.Horizontal)
+        self.resizeDocks([d["estructura"], d["propiedades"]], [340, 430], Qt.Vertical)
         self.resizeDocks([d["inferior"]], [250], Qt.Vertical)
         d["asistente"].toggleViewAction().toggled.connect(
             lambda v: self.botones_riel["ia"].setChecked(v)
@@ -435,7 +440,10 @@ class Ventana(QMainWindow):
         a = QAction(texto, self)
         if atajo:
             a.setShortcut(QKeySequence(atajo))
-        a.triggered.connect(funcion)
+        # triggered(bool) pasa el estado de la casilla a quien acepte un argumento: sin
+        # este envoltorio, Ctrl+P llamaba a exportar_memoria(ruta=False) y fallaba en
+        # silencio (error E2), y Ctrl+N creaba un pórtico en vez de un edificio.
+        a.triggered.connect(lambda _marcada=False, f=funcion: f())
         self.addAction(a)
         return a
 
@@ -1581,7 +1589,7 @@ class Ventana(QMainWindow):
                 self.vista3d.ver_resultados = self.vista.ver_resultados
                 self.vista3d.elegir_diagrama(self.vista.diagrama)
                 self.vista3d.perspectiva = self.botones_proyeccion["perspectiva"].isChecked()
-                self.vista3d.vista_pedida.connect(self._vista_desde_brujula)
+                self._conectar_brujula(self.vista3d.brujula)
                 self.vista3d.barra_pulsada.connect(self._barra_del_edificio)
                 self.vista3d.botones_navegacion.actualizar_iconos()
                 self.vista3d.mostrar_edificio(self.modo == "edificio")
@@ -1686,15 +1694,34 @@ class Ventana(QMainWindow):
                 barras = []
         self.vista3d.resaltar(barras)
 
-    def _vista_desde_brujula(self, extremo: str) -> None:
-        """Clic en la brújula: de frente (``-Y``) es la vista plana del pórtico; las
-        demás, y todas en un edificio, la 3D."""
-        if extremo == "-Y" and self.modo != "edificio":
+    def _conectar_brujula(self, b) -> None:
+        """Pedidos del cubo de vistas (Idea 8), en la vista de frente y en la 3D."""
+        b.orientacion_pedida.connect(lambda a, e: self._vista_desde_brujula((a, e)))
+        b.giro_pedido.connect(self._girar_desde_brujula)
+        b.proyeccion_pedida.connect(
+            lambda p: self.elegir_proyeccion("perspectiva" if p else "paralela")
+        )
+
+    def _vista_desde_brujula(self, vista) -> None:
+        """Clic en la brújula: ``(acimut, elevación)`` o un extremo de eje (``"-Y"``…).
+        De frente es la vista plana del pórtico; las demás, y todas en un edificio, la 3D."""
+        if isinstance(vista, str):
+            vista = camara3d.EXTREMOS[vista]
+        acimut, elevacion = vista
+        frente = abs(camara3d._normalizar(acimut)) < 1e-6 and abs(elevacion) < 1e-6
+        if frente and self.modo != "edificio":
             self.mostrar_vista("frente")
             return
         self.mostrar_vista("3d", animar=False)
         if isinstance(self.vista3d, Vista3D):
-            self.vista3d.ir_a(extremo)
+            self.vista3d.ir_a((acimut, elevacion))
+
+    def _girar_desde_brujula(self, acimut: float, elevacion: float) -> None:
+        """Órbita arrastrando el cubo o el anillo: gira sin cambiar el encuadre."""
+        if self.vista_visible() != "3d":
+            self.mostrar_vista("3d", animar=False)
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.orientar(acimut, elevacion)
 
     def _girar_desde_frente(self, pos: QPointF, x: float, y: float) -> None:
         """Arrastre con el botón derecho en la vista de frente: pasa a 3D sin saltos y
@@ -2046,7 +2073,7 @@ class Ventana(QMainWindow):
     def _seguir_si_hay_cambios(self) -> bool:
         if not self.sesion.modificado:
             return True
-        r = QMessageBox.question(
+        r = avisos.pregunta(
             self,
             "Cambios sin guardar",
             "Hay cambios sin guardar. ¿Descartarlos?",
@@ -2101,7 +2128,7 @@ class Ventana(QMainWindow):
         try:
             dialogo = DialogoImportarDXF(self.sesion, ruta, self)
         except (DXFError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo importar el DXF", str(e))
+            avisos.aviso(self, "No se pudo importar el DXF", str(e))
             return None
         dialogo.setAttribute(Qt.WA_DeleteOnClose)
         dialogo.open()
@@ -2114,7 +2141,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.abrir(ruta)
         except (formato.FormatoError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo abrir el proyecto", str(e))
+            avisos.aviso(self, "No se pudo abrir el proyecto", str(e))
             return False
         ajustes.agregar_reciente(self.sesion.ruta)
         self._modo_del_proyecto()
@@ -2125,14 +2152,14 @@ class Ventana(QMainWindow):
                 f"{nombre} {v} → {formato.MODULOS[nombre].version}"
                 for nombre, v in doc.migrado_desde.items()
             )
-            QMessageBox.information(
+            avisos.informacion(
                 self,
                 "Formato actualizado",
                 f"El archivo usaba versiones anteriores del formato ({partes}). Al guardarlo "
                 "se actualiza y se deja una copia .bak.",
             )
         if doc.avisos:
-            QMessageBox.information(self, "Partes del proyecto sin leer", "\n\n".join(doc.avisos))
+            avisos.informacion(self, "Partes del proyecto sin leer", "\n\n".join(doc.avisos))
         return True
 
     def guardar(self) -> bool:
@@ -2150,7 +2177,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.guardar(ruta)
         except (formato.FormatoError, OSError) as e:
-            QMessageBox.warning(self, "No se pudo guardar", str(e))
+            avisos.aviso(self, "No se pudo guardar", str(e))
             return False
         ajustes.agregar_reciente(self.sesion.ruta)
         return True
@@ -2193,7 +2220,7 @@ class Ventana(QMainWindow):
         try:
             self.sesion.exportar_resultados(ruta)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "No se pudieron exportar los resultados", str(e))
+            avisos.aviso(self, "No se pudieron exportar los resultados", str(e))
             return False
         self.statusBar().showMessage(f"Resultados guardados en {ruta}", 6000)
         return True
@@ -2212,10 +2239,10 @@ class Ventana(QMainWindow):
         try:
             self.sesion.memoria().guardar_pdf(ruta)
         except ImportError as e:
-            QMessageBox.warning(self, "Falta un componente", str(e))
+            avisos.aviso(self, "Falta un componente", str(e))
             return False
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "No se pudo exportar la memoria", str(e))
+            avisos.aviso(self, "No se pudo exportar la memoria", str(e))
             return False
         self.statusBar().showMessage(f"Memoria de cálculo guardada en {ruta}", 6000)
         return True
@@ -2382,7 +2409,7 @@ class Ventana(QMainWindow):
         try:
             self.canal.abrir() if conectar else self.canal.cerrar()
         except OSError as e:
-            QMessageBox.warning(self, "Conectar con mi IA", str(e))
+            avisos.aviso(self, "Conectar con mi IA", str(e))
         self.statusBar().showMessage(
             "IA conectada: tu app de IA ya puede usar nervi-mcp con este proyecto"
             if self.canal.activo

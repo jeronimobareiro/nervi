@@ -45,6 +45,8 @@ EXTREMOS = {
     "+Z": (0.0, 90.0),
     "-Z": (0.0, -90.0),
 }
+#: Vista inicial del cubo de vistas (Idea 8): la esquina Arriba · Frente · Derecha.
+VISTA_INICIAL = (45.0, math.degrees(math.asin(1 / math.sqrt(3))))
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,20 @@ class Camara3D:
             "view_angle": ANGULO_PERSPECTIVA,
             "parallel_projection": not self.perspectiva,
         }
+
+
+def orientacion_de(direccion, acimut_actual: float = 0.0) -> tuple[float, float]:
+    """``(acimut, elevación)`` de la cámara que mira desde ``direccion`` (vector del
+    modelo, de la escena hacia quien mira). Mirando derecho desde arriba o desde abajo
+    el acimut no queda definido: se toma ``acimut_actual`` redondeado al cuarto de
+    vuelta más cercano, para que la planta no gire sola."""
+    v = np.asarray(direccion, float)
+    v = v / np.linalg.norm(v)
+    elevacion = math.degrees(math.asin(max(-1.0, min(1.0, float(v[2])))))
+    if math.hypot(v[0], v[1]) < 1e-9:
+        return _normalizar(90.0 * round(_normalizar(acimut_actual) / 90.0)) + 0.0, elevacion
+    # Hacia quien mira: (sen a · cos e, -cos a · cos e, sen e) (ver Camara3D.ejes).
+    return math.degrees(math.atan2(float(v[0]), -float(v[1]) + 0.0)), elevacion
 
 
 def _normalizar(angulo: float) -> float:

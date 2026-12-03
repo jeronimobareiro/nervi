@@ -287,6 +287,52 @@ def test_inspector_con_carga_termica(ventana):
     assert ventana.lbl_sel.text() == f"B{carga['barra']}"
 
 
+def test_ctrl_p_abre_el_dialogo_y_exporta_la_memoria(ventana, tmp_path, monkeypatch, qtbot):
+    """Error E2: Ctrl+P no hacía nada. La acción le pasaba el estado de la casilla
+    (``False``) a ``exportar_memoria`` como ruta, que fallaba sin avisar."""
+    pytest.importorskip("reportlab")
+    from nervi.gui import ventana as modulo
+
+    ruta = tmp_path / "desde-ctrl-p.pdf"
+    pedidos = []
+
+    def dialogo(*args, **kwargs):
+        pedidos.append(args)
+        return str(ruta), "Documentos PDF (*.pdf)"
+
+    monkeypatch.setattr(modulo.QFileDialog, "getSaveFileName", dialogo)
+    assert ventana.a_memoria.shortcut().toString() == "Ctrl+P"
+    ventana.activateWindow()
+    qtbot.keyClick(ventana, Qt.Key_P, Qt.ControlModifier)
+    assert pedidos, "Ctrl+P no abrió el diálogo para guardar"
+    assert ruta.read_bytes().startswith(b"%PDF")
+    # Lo mismo desde el menú.
+    ruta.unlink()
+    ventana.a_memoria.trigger()
+    assert ruta.is_file()
+    # Mismo error: Nuevo edificio (Ctrl+N) recibía False y armaba un pórtico plano.
+    ventana.sesion.modificado = False
+    ventana.a_nuevo.trigger()
+    assert ventana.sesion.es_edificio
+
+
+def test_ningun_error_queda_en_silencio(monkeypatch):
+    """Error E2: una excepción no atrapada en un slot de Qt se muestra en un aviso."""
+    import sys
+
+    from nervi.gui import app
+
+    vistos = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: None)
+    monkeypatch.setattr(app.avisos.QMessageBox, "exec", lambda caja: vistos.append(caja.text()))
+    app.avisar_errores()
+    try:
+        raise TypeError("ruta inválida")
+    except TypeError:
+        sys.excepthook(*sys.exc_info())
+    assert vistos and "TypeError: ruta inválida" in vistos[0]
+
+
 def test_exportar_memoria_de_calculo(ventana, tmp_path):
     pytest.importorskip("reportlab")
     ruta = tmp_path / "memoria.pdf"
@@ -838,10 +884,10 @@ def test_panel_del_asistente(ventana, qtbot, tmp_path, monkeypatch):
 
 
 def test_propuesta_sobre_un_modelo_que_cambio(ventana, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from nervi.gui import avisos as modulo_avisos
 
     avisos = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: avisos.append(a[2]))
+    monkeypatch.setattr(modulo_avisos, "aviso", lambda *a, **k: avisos.append(a[2]))
     s = ventana.sesion
     m = s.copia_modelo()
     m["nudos"][1]["y"] += 0.5
@@ -884,10 +930,10 @@ def test_importar_dxf_con_vista_previa(ventana, tmp_path, qtbot):
 
 
 def test_importar_un_archivo_que_no_es_dxf(ventana, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from nervi.gui import avisos as modulo_avisos
 
     avisos = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: avisos.append(a[2]))
+    monkeypatch.setattr(modulo_avisos, "aviso", lambda *a, **k: avisos.append(a[2]))
     ruta = tmp_path / "plano.dxf"
     ruta.write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
     assert ventana.importar_dxf(ruta) is None
@@ -933,3 +979,29 @@ def test_norma_en_la_barra_de_dimensionamiento(ventana):
     assert s.diseno["normas"]["hormigon"] == "ACI 318-19"
     ventana.ir_a_etapa(etapas.MODELO)
     assert ventana.ctx_norma.isHidden()
+
+
+@pytest.mark.parametrize("clase", ["aviso", "informacion", "pregunta"])
+def test_ventanas_de_aviso_en_espanol_y_con_iconos_del_catalogo(qtbot, clase):
+    """P9 (03/12/2026): botones en español y el ícono del catálogo, no el nativo."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from nervi.gui import avisos
+
+    botones = QMessageBox.Ok | QMessageBox.Cancel | QMessageBox.Discard | QMessageBox.Yes
+    caja = avisos.caja(clase, None, "Título", "Texto", botones, detalle="Detalle")
+    qtbot.addWidget(caja)
+    textos = {b.text() for b in caja.buttons()}
+    assert {"Aceptar", "Cancelar", "Descartar", "Sí"} <= textos
+    assert caja.icon() == QMessageBox.NoIcon and not caja.iconPixmap().isNull()
+
+
+def test_la_ayuda_de_la_herramienta_es_un_icono(ventana, qtbot):
+    """Fila 8 de docs/interfaz.md §3.1 (03/12/2026): la ayuda de la herramienta ya no es
+    un texto escrito en el panel, sino el ícono «?» que la muestra al pasar el mouse."""
+    from nervi.gui import dibujo_calculo
+    from nervi.gui.avisos import IconoAyuda
+
+    ventana.vista.dibujo.elegir("barra")
+    iconos_ayuda = ventana.findChildren(IconoAyuda)
+    assert any(i.toolTip() == dibujo_calculo.AYUDAS["barra"] for i in iconos_ayuda)

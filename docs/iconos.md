@@ -107,6 +107,10 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `seleccionar` | Seleccionar | en uso | Barras Dibujar de la planta y de la vista 2D |
 | `desplazar` | Desplazar | reservado | Visor 3D y planta (#30) |
 | `orbitar` | Orbitar | reservado | Visor 3D (#30) |
+| `vista_inicial` | Vista inicial | en uso | Brújula de vistas: volver a la vista inicial (Idea 8) |
+| `girar_antihorario` | Girar 90° a la izquierda | en uso | Brújula de vistas: girar en planta (Idea 8) |
+| `girar_horario` | Girar 90° a la derecha | en uso | Brújula de vistas: girar en planta (Idea 8) |
+| `mas_opciones` | Más opciones | en uso | Brújula de vistas: menú ⋯ (Idea 8) |
 | `acercar` | Acercar | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `alejar` | Alejar | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `encuadrar` | Encuadrar todo | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
@@ -254,7 +258,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 |---|---|---|---|
 | `ok` | Cumple | reservado | Verificaciones que cumplen |
 | `no_cumple` | No cumple | reservado | Verificaciones que no cumplen |
-| `aviso` | Aviso | reservado | Nudo inestable, avisos del cálculo |
-| `info` | Información | reservado | Notas y ayudas |
+| `aviso` | Aviso | en uso | Nudo inestable, avisos del cálculo; ventanas de aviso (`gui.avisos`) |
+| `info` | Información | en uso | Notas y ayudas; ventanas informativas (`gui.avisos`) |
 | `preliminar` | Preliminar | reservado | Módulos experimentales sin revisión |
 | `bloqueado` | Bloqueado | reservado | Elementos fijados, versiones cerradas (#97) |

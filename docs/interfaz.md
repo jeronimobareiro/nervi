@@ -19,7 +19,7 @@ En tema oscuro: [`img/guia-interfaz-oscuro.png`](img/guia-interfaz-oscuro.png). 
 
 ## 1. Las diez zonas
 
-La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas; no se crean zonas nuevas sin cambiar esta guía. Las zonas son **lógicas**: un panel acoplable puede moverse a otro borde (o la distribución por defecto puede cambiar, como pide la Idea 11) y sigue siendo la misma zona, con las mismas reglas.
+La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas; no se crean zonas nuevas sin cambiar esta guía. Las zonas son **lógicas**: un panel acoplable puede moverse a otro borde (como pasó con la distribución de fábrica de la Idea 11, que puso Propiedades debajo del árbol) y sigue siendo la misma zona, con las mismas reglas.
 
 | N.º | Zona | Qué lleva | Regla |
 |---|---|---|---|
@@ -62,6 +62,25 @@ Cada interacción nueva usa uno de estos patrones. Si ninguno sirve, se propone 
 - **P6 · Se edita en dos etapas.** Modelo y Cargas editan; Cálculo y Dimensionamiento son de lectura: un clic elige, Supr no borra y Propiedades es texto. La única edición después del cálculo es la del armado, en su ventana emergente, y marca el diseño como modificado a mano.
 - **P7 · Todo cambio se deshace.** Cada cambio del modelo, del diseño o de los ajustes del proyecto es un paso de Ctrl+Z, y los botones rápidos dicen qué deshacen. Un valor inválido no cambia nada y deja el motivo en un `aviso` junto al campo.
 - **P8 · Cambiar de etapa lleva a la herramienta.** Elegir una herramienta pasa a la etapa que la tiene; Calcular (F5) pasa a Cálculo; Diseñar, a Dimensionamiento. Cada etapa recuerda su vista.
+- **P9 · Avisos con criterio único** (regla de Jerónimo Bareiro, 03/12/2026). Cómo se le avisa algo a la persona (un error, una confirmación, un pedido) sale de la tabla de [§3.1 Avisos al usuario](#31-avisos-al-usuario). Si un caso nuevo no entra en ninguno de esos mecanismos, o se quiere cambiar uno, primero se muestra la propuesta al responsable del proyecto y se le pregunta si es correcta; con su visto bueno se suma a la tabla con la fecha, en el mismo PR que el código. Así, el próximo error o aviso usa la misma solución que el anterior.
+- **P10 · Las convenciones técnicas van por encima del estilo de Nervi** (regla de Jerónimo Bareiro, 03/12/2026). La nomenclatura y los códigos de colores técnicos para representar elementos, deformadas y diagramas de esfuerzos (por ejemplo, el lado de las fibras traccionadas en el diagrama de momentos, los signos y rótulos N, V y M, la deformada como línea discontinua o los símbolos de apoyos y articulaciones) mandan sobre el diseño y los colores propios de la app. Si una forma de dibujar o de nombrar es universal o de uso común en la ingeniería civil y estructural, se usa aunque no combine con la paleta de `estilo.py`, porque así la interpreta quien la lee. La paleta de Nervi queda para la interfaz: controles, paneles, acentos y lo que no tiene una convención técnica. Si hay duda sobre cuál es la convención, se consulta con el responsable (como en P9) y lo acordado se anota en [`convenciones.md`](convenciones.md) o en [`diseno-interfaz.md`](diseno-interfaz.md).
+
+### 3.1 Avisos al usuario
+
+Los mecanismos para avisarle algo a la persona. Un caso nuevo usa el de su fila. Si no entra en ninguna, se sigue P9: primero la propuesta, después el visto bueno y recién ahí entra a esta tabla. La columna *Estado* dice desde cuándo el mecanismo tiene el visto bueno del responsable; uno que todavía no lo tenga dice «a confirmar».
+
+Toda ventana modal de aviso sale de `gui.avisos` (`aviso`, `informacion`, `pregunta`): ícono del catálogo en los colores del tema (`aviso` en `aviso_texto`, `info` y `ayuda` en `acento`), nunca el ícono nativo del sistema, y botones en español (*Aceptar*, *Cancelar*, *Descartar*, *Sí*, *No*), con la traducción de Qt cargada para *Mostrar detalles…* y los diálogos de archivos. Aprobado el 03/12/2026.
+
+| Caso | Mecanismo | Código | Estado |
+|---|---|---|---|
+| Error inesperado: una excepción que el código no previó (por ejemplo, el error E2) | Ventana de aviso modal *Error inesperado* que dice que no se pudo terminar lo pedido, con el tipo y el mensaje del error y el detalle técnico desplegable para informarlo. Además se escribe en la consola. Ningún fallo queda en silencio. | `gui.app.avisar_errores` (`sys.excepthook`) con `avisos.aviso` | aprobado el 03/12/2026 |
+| Una acción pedida no se pudo hacer por algo previsto: abrir, guardar, importar, exportar o conectar | Ventana de aviso modal con un título que dice qué no se pudo hacer («No se pudo guardar») y el motivo. Si falta un componente instalable, el título es «Falta un componente» y el texto dice cómo instalarlo. | `avisos.aviso` | aprobado el 03/12/2026 |
+| Un paso de dibujo o de edición no se puede hacer (regla del modelo, valor inválido) | Mensaje en la barra de estado (zona 9) que empieza con «✕», durante 6 s, sin cortar el trabajo | `statusBar().showMessage("✕ …", 6000)` | aprobado el 03/12/2026 |
+| Error del cálculo (modelo inválido o inestable) | Mensaje en la barra de estado durante 8 s, más el panel de revisión con el problema y, si es un mecanismo, el nudo marcado en el dibujo | `Ventana._error_calculo` | aprobado el 03/12/2026 |
+| Una acción terminó bien (guardado, exportado, deshecho) | Mensaje en la barra de estado durante 4 a 6 s, con lo que se hizo y dónde | `statusBar().showMessage(…)` | aprobado el 03/12/2026 |
+| Algo del archivo no se leyó entero (partes de una versión más nueva) | Ventana informativa modal con la lista | `avisos.informacion` | aprobado el 03/12/2026 |
+| Hay que decidir antes de seguir (cambios sin guardar, borrar algo con dependencias) | Pregunta modal con los botones de cada salida | `avisos.pregunta` | aprobado el 03/12/2026 |
+| Ayuda de una herramienta o de un control (qué espera y cómo se usa) | Ícono universal de ayuda «?» (`ayuda` del catálogo, 16 px, en `texto_3` y en `acento` con el mouse encima) junto al título del panel, que muestra el texto con solo pasar el mouse, sin clic. No se escribe la ayuda en el panel. La frase en la barra de estado («Elegí… · Esc cancela», zona 9) queda para cuando una herramienta espera que se elija algo en el dibujo (*Editar armado*) | `avisos.IconoAyuda`, `dibujo.AYUDAS` | aprobado el 03/12/2026 (pedido de Jerónimo: más minimalista) |
 
 ## 4. Registro de herramientas e íconos
 
@@ -119,7 +138,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | *Mostrar* Edificio, Cálculo, Ambos | arriba a la izquierda, solo 3D del edificio | `gui.vista3d` | hecho (pasa a Físico, Analítico, Ambos con la Idea 10) |
 | Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
 | Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` | hecho (el 3D adopta la etiqueta chica, Idea 9) |
-| Brújula y escala | abajo a la derecha | `gui.brujula` | hecho; cubo de vistas aprobado (Idea 8) |
+| Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |
 
 ### Zona 10 · Ventanas emergentes
 
@@ -131,9 +150,11 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
 | Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
-| Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 abierto) |
+| Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 corregido el 03/12/2026) |
+| Pantalla de carga al iniciar (Idea 4) | transversal, antes de la ventana | `gui.pantalla_carga` | hecho |
+| Aviso de error inesperado (ningún fallo en silencio) | transversal | `gui.app.avisar_errores` | hecho |
 
-Los paneles (Árbol, Propiedades, Tablas, Asistente de IA, Consola Python) están en [`diseno-interfaz.md`](diseno-interfaz.md) §Paneles acoplables; la distribución por defecto de la Idea 11 (Propiedades debajo del árbol) está aprobada y no cambia las zonas.
+Los paneles (Árbol, Propiedades, Tablas, Asistente de IA, Consola Python) están en [`diseno-interfaz.md`](diseno-interfaz.md) §Paneles acoplables; la distribución de fábrica de la Idea 11 (Propiedades debajo del árbol, a la izquierda) está hecha desde el 03/12/2026 y no cambia las zonas.
 
 ## 5. Dónde va algo nuevo
 
@@ -157,6 +178,8 @@ La plantilla de PR ([`.github/pull_request_template.md`](../.github/pull_request
 - [ ] Los botones de las barras van solo con ícono del catálogo, con nombre y atajo en la ayuda emergente y el nombre accesible.
 - [ ] Toma su estilo de `estilo.py` en los dos temas, sin colores sueltos ni aspecto nativo, y mostré una muestra visual antes si cambia el diseño.
 - [ ] No sube el ancho ni el alto mínimo de la ventana (`tests/test_gui_ventana_chica.py`).
+- [ ] Si dibuja elementos, deformadas o diagramas, sigue la convención técnica de la profesión antes que los colores de Nervi (P10).
+- [ ] Si avisa algo a la persona, usa un mecanismo de [§3.1](#31-avisos-al-usuario). Si es uno nuevo, se lo mostré al responsable antes y lo sumé a la tabla con su visto bueno (P9).
 - [ ] Actualicé esta guía, [`diseno-interfaz.md`](diseno-interfaz.md) y [`iconos.md`](iconos.md) si cambian.
 
 ## Cómo se cambia esta guía

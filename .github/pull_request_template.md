@@ -26,6 +26,8 @@
 - [ ] Los botones de las barras van solo con ícono del catálogo, con nombre y atajo en la ayuda emergente y el nombre accesible.
 - [ ] Toma su estilo de `estilo.py` en los dos temas y, si cambia el diseño, mostré antes una muestra visual.
 - [ ] No sube el mínimo de la ventana (`tests/test_gui_ventana_chica.py`).
+- [ ] Si dibuja elementos, deformadas o diagramas, sigue la convención técnica de la profesión antes que los colores de Nervi (`docs/interfaz.md` P10).
+- [ ] Si avisa algo a la persona, usa un mecanismo de `docs/interfaz.md` §3.1, o el nuevo tiene el visto bueno del responsable y quedó en esa tabla (P9).
 - [ ] Actualicé `docs/interfaz.md`, `docs/diseno-interfaz.md` y `docs/iconos.md` si cambian.
 
 ## Lista de control

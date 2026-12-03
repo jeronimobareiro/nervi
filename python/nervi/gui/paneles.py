@@ -29,7 +29,9 @@ from PySide6.QtWidgets import (
 from . import ajustes, estilo, iconos
 
 #: Versión de la distribución guardada: si cambian los paneles, las viejas no se usan.
-VERSION = 1
+#: 2 (03/12/2026): Propiedades pasa debajo del árbol, a la izquierda (Idea 11); la
+#: distribución que quedó guardada con la versión 1 se reemplaza por la nueva de fábrica.
+VERSION = 2
 CLAVE_GEOMETRIA = "ventana/geometria"
 CLAVE_ESTADO = "ventana/estado"
 GRUPO_DISTRIBUCIONES = "distribuciones"
