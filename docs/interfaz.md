@@ -62,6 +62,22 @@ Cada interacción nueva usa uno de estos patrones. Si ninguno sirve, se propone 
 - **P6 · Se edita en dos etapas.** Modelo y Cargas editan; Cálculo y Dimensionamiento son de lectura: un clic elige, Supr no borra y Propiedades es texto. La única edición después del cálculo es la del armado, en su ventana emergente, y marca el diseño como modificado a mano.
 - **P7 · Todo cambio se deshace.** Cada cambio del modelo, del diseño o de los ajustes del proyecto es un paso de Ctrl+Z, y los botones rápidos dicen qué deshacen. Un valor inválido no cambia nada y deja el motivo en un `aviso` junto al campo.
 - **P8 · Cambiar de etapa lleva a la herramienta.** Elegir una herramienta pasa a la etapa que la tiene; Calcular (F5) pasa a Cálculo; Diseñar, a Dimensionamiento. Cada etapa recuerda su vista.
+- **P9 · Avisos con criterio único** (regla de Jerónimo Bareiro, 03/12/2026). Cómo se le avisa algo a la persona (un error, una confirmación, un pedido) sale de la tabla de [§3.1 Avisos al usuario](#31-avisos-al-usuario). Si un caso nuevo no entra en ninguno de esos mecanismos, o se quiere cambiar uno, primero se muestra la propuesta al responsable del proyecto y se le pregunta si es correcta; con su visto bueno se suma a la tabla con la fecha, en el mismo PR que el código. Así, el próximo error o aviso usa la misma solución que el anterior.
+
+### 3.1 Avisos al usuario
+
+Los mecanismos para avisarle algo a la persona. Un caso nuevo usa el de su fila. Si no entra en ninguna, se sigue P9: primero la propuesta, después el visto bueno y recién ahí entra a esta tabla. La columna *Estado* dice si el mecanismo ya tiene el visto bueno del responsable o si está en uso y espera su confirmación.
+
+| Caso | Mecanismo | Código | Estado |
+|---|---|---|---|
+| Error inesperado: una excepción que el código no previó (por ejemplo, el error E2) | Ventana de aviso modal *Error inesperado* que dice que no se pudo terminar lo pedido, con el tipo y el mensaje del error y el detalle técnico desplegable para informarlo. Además se escribe en la consola. Ningún fallo queda en silencio. | `gui.app.avisar_errores` (`sys.excepthook`) | aprobado el 03/12/2026 |
+| Una acción pedida no se pudo hacer por algo previsto: abrir, guardar, importar, exportar o conectar | Ventana de aviso modal con un título que dice qué no se pudo hacer («No se pudo guardar») y el motivo. Si falta un componente instalable, el título es «Falta un componente» y el texto dice cómo instalarlo. | `QMessageBox.warning` en `ventana`, `asistente` | en uso, a confirmar |
+| Un paso de dibujo o de edición no se puede hacer (regla del modelo, valor inválido) | Mensaje en la barra de estado (zona 9) que empieza con «✕», durante 6 s, sin cortar el trabajo | `statusBar().showMessage("✕ …", 6000)` | en uso, a confirmar |
+| Error del cálculo (modelo inválido o inestable) | Mensaje en la barra de estado durante 8 s, más el panel de revisión con el problema y, si es un mecanismo, el nudo marcado en el dibujo | `Ventana._error_calculo` | en uso, a confirmar |
+| Una acción terminó bien (guardado, exportado, deshecho) | Mensaje en la barra de estado durante 4 a 6 s, con lo que se hizo y dónde | `statusBar().showMessage(…)` | en uso, a confirmar |
+| Algo del archivo no se leyó entero (partes de una versión más nueva) | Ventana informativa modal con la lista | `QMessageBox.information` | en uso, a confirmar |
+| Hay que decidir antes de seguir (cambios sin guardar, borrar algo con dependencias) | Pregunta modal con los botones de cada salida | `QMessageBox.question` | en uso, a confirmar |
+| Una herramienta espera algo de la persona | Frase corta en la barra de estado que dice qué hacer y cómo salir («Elegí… · Esc cancela») | zona 9 | en uso, a confirmar |
 
 ## 4. Registro de herramientas e íconos
 
@@ -159,6 +175,7 @@ La plantilla de PR ([`.github/pull_request_template.md`](../.github/pull_request
 - [ ] Los botones de las barras van solo con ícono del catálogo, con nombre y atajo en la ayuda emergente y el nombre accesible.
 - [ ] Toma su estilo de `estilo.py` en los dos temas, sin colores sueltos ni aspecto nativo, y mostré una muestra visual antes si cambia el diseño.
 - [ ] No sube el ancho ni el alto mínimo de la ventana (`tests/test_gui_ventana_chica.py`).
+- [ ] Si avisa algo a la persona, usa un mecanismo de [§3.1](#31-avisos-al-usuario). Si es uno nuevo, se lo mostré al responsable antes y lo sumé a la tabla con su visto bueno (P9).
 - [ ] Actualicé esta guía, [`diseno-interfaz.md`](diseno-interfaz.md) y [`iconos.md`](iconos.md) si cambian.
 
 ## Cómo se cambia esta guía

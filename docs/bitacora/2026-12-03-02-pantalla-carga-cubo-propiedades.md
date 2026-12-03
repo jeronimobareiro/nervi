@@ -39,7 +39,8 @@ Hacer juntas, en un solo PR, las ideas fáciles de la bitácora de ideas: la pan
 ## Documentación actualizada
 
 - `docs/diseno-interfaz.md`: cubo de vistas en §Visor (reemplaza a la brújula circular), distribución de fábrica en §Paneles acoplables y nueva sección §Pantalla de carga.
-- `docs/interfaz.md`: registro de la brújula, de la pantalla de carga, del aviso de errores y de Exportar memoria (E2 corregido); la Idea 11 pasa a hecha.
+- `AGENTS.md` y `.github/pull_request_template.md`: regla de avisos al usuario (P9).
+- `docs/interfaz.md`: patrón P9 y tabla §3.1 de avisos al usuario; registro de la brújula, de la pantalla de carga, del aviso de errores y de Exportar memoria (E2 corregido); la Idea 11 pasa a hecha.
 - `docs/iconos.md` y la lámina `docs/img/iconos-*.png`: los cuatro íconos nuevos.
 - `docs/hoja-de-ruta.md`: tabla de la bitácora de ideas (4, 8, 11 y E2) y #30.
 - `docs/glosario.md`: cubo de vistas, vista inicial, pantalla de carga y distribución de fábrica.
@@ -47,6 +48,7 @@ Hacer juntas, en un solo PR, las ideas fáciles de la bitácora de ideas: la pan
 - README, CONTRIBUTING, AGENTS y el sitio no cambian: no cambia lo que Nervi calcula ni cómo se instala o se trabaja, y el sitio ya describe Ctrl+P como tiene que andar.
 - Bitácora de ideas del proyecto (fuera del repo): estado de las ideas 4, 8 y 11 y del error E2.
 
+- **Avisos al usuario (regla pedida por Jerónimo el 03/12/2026):** todo mecanismo para avisarle algo a la persona se propone primero, se consulta y, con el visto bueno, entra a las reglas. Lo pidió después de aprobar el aviso de error inesperado de E2. Quedó como patrón P9 y tabla §3.1 de `docs/interfaz.md`, en `AGENTS.md` y en la plantilla de PR. El aviso de E2 figura como aprobado. Los demás mecanismos que ya existían (barra de estado con «✕», avisos modales al abrir o guardar, preguntas) figuran como «en uso, a confirmar».
 - **DCO:** Jerónimo Bareiro autorizó por escrito en el hilo de este trabajo (03/12/2026, «Sí, firmalos con mi nombre») que los commits de este PR lleven su `Signed-off-by` con su correo `noreply` de GitHub.
 
 ## Pendiente y problemas conocidos
