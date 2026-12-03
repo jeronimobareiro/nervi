@@ -2,6 +2,8 @@
 
 Línea de diseño de `nervi.gui`, acordada con el responsable del proyecto el 2026-11-19 (entrada [2026-11-19-03](bitacora/2026-11-19-03-sistema-diseno-interfaz.md)). Todo cambio en la interfaz la sigue y todo control nuevo toma su estilo de este sistema, sin aspecto nativo antiguo. Si hace falta cambiarla, se muestra antes una **muestra visual** (captura o maqueta, en los dos temas), se acuerda con el responsable del proyecto y se documenta acá en el mismo PR.
 
+Este archivo dice **cómo se ve** la interfaz. **Dónde va** cada cosa (zonas de la ventana, qué muestra cada etapa, patrones de interacción y registro de herramientas e íconos) está en la [guía de interfaz](interfaz.md), que es normativa desde el 03/12/2026.
+
 ## Principios
 
 - **Plana, sobria y precisa.** Superficies lisas, bordes finos de 1 px, sin degradados ni sombras dibujadas. Un solo color de acento por tema.
