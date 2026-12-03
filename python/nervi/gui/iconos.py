@@ -298,6 +298,40 @@ _LISTA = (
         "Visor 3D (#30)",
     ),
     _I(
+        "vista_inicial",
+        "Vista inicial",
+        "Vista y navegación",
+        '<path d="M4 11.5L12 4.5l8 7"/><path d="M6.5 9.5V19.5h11V9.5"/>'
+        '<path d="M10.2 19.5v-5h3.6v5"/>',
+        "Brújula de vistas: volver a la vista inicial (Idea 8)",
+        en_uso=True,
+    ),
+    _I(
+        "girar_antihorario",
+        "Girar 90° a la izquierda",
+        "Vista y navegación",
+        '<path d="M6.3 8.2A7.5 7.5 0 1 1 4.5 13"/><path d="M5.6 3.6v4.9h4.9"/>',
+        "Brújula de vistas: girar en planta (Idea 8)",
+        en_uso=True,
+    ),
+    _I(
+        "girar_horario",
+        "Girar 90° a la derecha",
+        "Vista y navegación",
+        '<path d="M17.7 8.2A7.5 7.5 0 1 0 19.5 13"/><path d="M18.4 3.6v4.9h-4.9"/>',
+        "Brújula de vistas: girar en planta (Idea 8)",
+        en_uso=True,
+    ),
+    _I(
+        "mas_opciones",
+        "Más opciones",
+        "Vista y navegación",
+        '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/>'
+        '<circle cx="18.5" cy="12" r="1.2"/>',
+        "Brújula de vistas: menú ⋯ (Idea 8)",
+        en_uso=True,
+    ),
+    _I(
         "acercar",
         "Acercar",
         "Vista y navegación",

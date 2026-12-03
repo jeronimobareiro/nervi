@@ -287,6 +287,52 @@ def test_inspector_con_carga_termica(ventana):
     assert ventana.lbl_sel.text() == f"B{carga['barra']}"
 
 
+def test_ctrl_p_abre_el_dialogo_y_exporta_la_memoria(ventana, tmp_path, monkeypatch, qtbot):
+    """Error E2: Ctrl+P no hacía nada. La acción le pasaba el estado de la casilla
+    (``False``) a ``exportar_memoria`` como ruta, que fallaba sin avisar."""
+    pytest.importorskip("reportlab")
+    from nervi.gui import ventana as modulo
+
+    ruta = tmp_path / "desde-ctrl-p.pdf"
+    pedidos = []
+
+    def dialogo(*args, **kwargs):
+        pedidos.append(args)
+        return str(ruta), "Documentos PDF (*.pdf)"
+
+    monkeypatch.setattr(modulo.QFileDialog, "getSaveFileName", dialogo)
+    assert ventana.a_memoria.shortcut().toString() == "Ctrl+P"
+    ventana.activateWindow()
+    qtbot.keyClick(ventana, Qt.Key_P, Qt.ControlModifier)
+    assert pedidos, "Ctrl+P no abrió el diálogo para guardar"
+    assert ruta.read_bytes().startswith(b"%PDF")
+    # Lo mismo desde el menú.
+    ruta.unlink()
+    ventana.a_memoria.trigger()
+    assert ruta.is_file()
+    # Mismo error: Nuevo edificio (Ctrl+N) recibía False y armaba un pórtico plano.
+    ventana.sesion.modificado = False
+    ventana.a_nuevo.trigger()
+    assert ventana.sesion.es_edificio
+
+
+def test_ningun_error_queda_en_silencio(monkeypatch):
+    """Error E2: una excepción no atrapada en un slot de Qt se muestra en un aviso."""
+    import sys
+
+    from nervi.gui import app
+
+    vistos = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: None)
+    monkeypatch.setattr(app.QMessageBox, "exec", lambda caja: vistos.append(caja.text()))
+    app.avisar_errores()
+    try:
+        raise TypeError("ruta inválida")
+    except TypeError:
+        sys.excepthook(*sys.exc_info())
+    assert vistos and "TypeError: ruta inválida" in vistos[0]
+
+
 def test_exportar_memoria_de_calculo(ventana, tmp_path):
     pytest.importorskip("reportlab")
     ruta = tmp_path / "memoria.pdf"

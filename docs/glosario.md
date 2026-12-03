@@ -213,6 +213,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | cámara (`camara3d`) / acimut / elevación | camera / azimuth / elevation | câmera / azimute / elevação | камера / азимут / угол возвышения |
 | girar (giro tipo plato) / centro de giro | orbit (turntable) / orbit pivot | girar (giro tipo prato) / centro de giro | вращать (поворотный стол) / центр вращения |
 | brújula de vistas (`brujula`) | view compass | bússola de vistas | компас видов |
+| cubo de vistas / zona (cara, arista, esquina) / anillo | view cube / zone (face, edge, corner) / ring | cubo de vistas / zona (face, aresta, canto) / anel | куб видов / зона (грань, ребро, угол) / кольцо |
+| vista inicial / girar en planta | home view / rotate in plan | vista inicial / girar em planta | исходный вид / поворот в плане |
+| pantalla de carga (`pantalla_carga`) | splash screen | tela de carregamento | заставка при запуске |
+| distribución de fábrica | default layout | distribuição padrão | раскладка по умолчанию |
 | proyección paralela / perspectiva | parallel / perspective projection | projeção paralela / perspectiva | параллельная / перспективная проекция |
 | encuadrar / capturar | fit the view / render to an image | enquadrar / capturar | вписать вид / сохранить снимок |
 | prueba | test | teste | тест |

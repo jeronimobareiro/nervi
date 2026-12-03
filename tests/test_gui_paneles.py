@@ -42,7 +42,13 @@ def test_paneles_de_fabrica(qtbot):
     v = _ventana(qtbot)
     d = v.paneles
     assert v.dockWidgetArea(d["estructura"]) == Qt.LeftDockWidgetArea
-    assert v.dockWidgetArea(d["propiedades"]) == Qt.RightDockWidgetArea
+    # Idea 11: Propiedades debajo del árbol, a la izquierda, apilados y no en pestañas,
+    # con algo más de la mitad del alto.
+    assert v.dockWidgetArea(d["propiedades"]) == Qt.LeftDockWidgetArea
+    assert not v.tabifiedDockWidgets(d["propiedades"])
+    arbol, props = d["estructura"].geometry(), d["propiedades"].geometry()
+    assert props.top() > arbol.bottom() and abs(props.left() - arbol.left()) <= 1
+    assert 0.5 < props.height() / (props.height() + arbol.height()) < 0.65
     assert v.dockWidgetArea(d["inferior"]) == Qt.BottomDockWidgetArea
     assert not d["asistente"].isVisible()
     assert d["estructura"].isVisible() and d["inferior"].isVisible()
@@ -85,14 +91,29 @@ def test_asistente_es_un_panel(qtbot):
 def test_la_distribucion_se_recuerda_al_volver_a_abrir(qtbot):
     v = _ventana(qtbot)
     v.paneles["estructura"].close()
-    v.addDockWidget(Qt.LeftDockWidgetArea, v.paneles["propiedades"])
+    v.addDockWidget(Qt.RightDockWidgetArea, v.paneles["propiedades"])
     _cerrar(v)
     w = _ventana(qtbot)
     assert not w.paneles["estructura"].isVisible()
-    assert w.dockWidgetArea(w.paneles["propiedades"]) == Qt.LeftDockWidgetArea
+    assert w.dockWidgetArea(w.paneles["propiedades"]) == Qt.RightDockWidgetArea
     w.restablecer_distribucion()
     assert w.paneles["estructura"].isVisible()
-    assert w.dockWidgetArea(w.paneles["propiedades"]) == Qt.RightDockWidgetArea
+    assert w.dockWidgetArea(w.paneles["propiedades"]) == Qt.LeftDockWidgetArea
+    _cerrar(w)
+
+
+def test_la_distribucion_vieja_no_se_usa(qtbot):
+    """Idea 11: quien tenía guardada la distribución de antes (versión 1, Propiedades a
+    la derecha) abre con la nueva de fábrica."""
+    from nervi.gui import ajustes
+
+    v = _ventana(qtbot)
+    v.addDockWidget(Qt.RightDockWidgetArea, v.paneles["propiedades"])
+    ajustes.configuracion().setValue(paneles.CLAVE_ESTADO, v.saveState(1))
+    v.sesion.modificado = False
+    v.hide()
+    w = _ventana(qtbot)
+    assert w.dockWidgetArea(w.paneles["propiedades"]) == Qt.LeftDockWidgetArea
     _cerrar(w)
 
 

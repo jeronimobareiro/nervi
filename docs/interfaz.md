@@ -19,7 +19,7 @@ En tema oscuro: [`img/guia-interfaz-oscuro.png`](img/guia-interfaz-oscuro.png). 
 
 ## 1. Las diez zonas
 
-La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas; no se crean zonas nuevas sin cambiar esta guía. Las zonas son **lógicas**: un panel acoplable puede moverse a otro borde (o la distribución por defecto puede cambiar, como pide la Idea 11) y sigue siendo la misma zona, con las mismas reglas.
+La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas; no se crean zonas nuevas sin cambiar esta guía. Las zonas son **lógicas**: un panel acoplable puede moverse a otro borde (como pasó con la distribución de fábrica de la Idea 11, que puso Propiedades debajo del árbol) y sigue siendo la misma zona, con las mismas reglas.
 
 | N.º | Zona | Qué lleva | Regla |
 |---|---|---|---|
@@ -119,7 +119,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | *Mostrar* Edificio, Cálculo, Ambos | arriba a la izquierda, solo 3D del edificio | `gui.vista3d` | hecho (pasa a Físico, Analítico, Ambos con la Idea 10) |
 | Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
 | Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` | hecho (el 3D adopta la etiqueta chica, Idea 9) |
-| Brújula y escala | abajo a la derecha | `gui.brujula` | hecho; cubo de vistas aprobado (Idea 8) |
+| Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |
 
 ### Zona 10 · Ventanas emergentes
 
@@ -131,9 +131,11 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
 | Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
-| Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 abierto) |
+| Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 corregido el 03/12/2026) |
+| Pantalla de carga al iniciar (Idea 4) | transversal, antes de la ventana | `gui.pantalla_carga` | hecho |
+| Aviso de error inesperado (ningún fallo en silencio) | transversal | `gui.app.avisar_errores` | hecho |
 
-Los paneles (Árbol, Propiedades, Tablas, Asistente de IA, Consola Python) están en [`diseno-interfaz.md`](diseno-interfaz.md) §Paneles acoplables; la distribución por defecto de la Idea 11 (Propiedades debajo del árbol) está aprobada y no cambia las zonas.
+Los paneles (Árbol, Propiedades, Tablas, Asistente de IA, Consola Python) están en [`diseno-interfaz.md`](diseno-interfaz.md) §Paneles acoplables; la distribución de fábrica de la Idea 11 (Propiedades debajo del árbol, a la izquierda) está hecha desde el 03/12/2026 y no cambia las zonas.
 
 ## 5. Dónde va algo nuevo
 

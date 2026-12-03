@@ -226,7 +226,7 @@ class Ventana(QMainWindow):
         self.planta = PlantaEdificio(self.edificio)
         self.vista = Vista2D(self.sesion)
         self.vista.brujula.show()
-        self.vista.brujula.vista_pedida.connect(self._vista_desde_brujula)
+        self._conectar_brujula(self.vista.brujula)
         self.vista.giro_pedido.connect(self._girar_desde_frente)
         self.vista.giro_arrastre.connect(self._seguir_giro)
         self.vista.giro_terminado.connect(self._terminar_giro)
@@ -275,16 +275,21 @@ class Ventana(QMainWindow):
             "consola": crear_panel(self, "consola", "Consola Python", self.consola),
         }
         d = self.paneles
+        # Distribución de fábrica (Idea 11, 02/12/2026): a la izquierda, junto al riel,
+        # una columna con el árbol arriba y Propiedades abajo, apilados (no en pestañas)
+        # y Propiedades con algo más de la mitad del alto; el lienzo a la derecha y las
+        # tablas debajo del lienzo.
         self.addDockWidget(Qt.LeftDockWidgetArea, d["estructura"])
-        self.addDockWidget(Qt.RightDockWidgetArea, d["propiedades"])
         self.addDockWidget(Qt.BottomDockWidgetArea, d["inferior"])
         self.addDockWidget(Qt.LeftDockWidgetArea, d["asistente"])
         self.addDockWidget(Qt.BottomDockWidgetArea, d["consola"])
         self.tabifyDockWidget(d["inferior"], d["consola"])
         d["consola"].hide()
         self.splitDockWidget(d["asistente"], d["estructura"], Qt.Horizontal)
+        self.splitDockWidget(d["estructura"], d["propiedades"], Qt.Vertical)
         d["asistente"].hide()
-        self.resizeDocks([d["estructura"], d["propiedades"]], [240, 290], Qt.Horizontal)
+        self.resizeDocks([d["estructura"]], [290], Qt.Horizontal)
+        self.resizeDocks([d["estructura"], d["propiedades"]], [340, 430], Qt.Vertical)
         self.resizeDocks([d["inferior"]], [250], Qt.Vertical)
         d["asistente"].toggleViewAction().toggled.connect(
             lambda v: self.botones_riel["ia"].setChecked(v)
@@ -435,7 +440,10 @@ class Ventana(QMainWindow):
         a = QAction(texto, self)
         if atajo:
             a.setShortcut(QKeySequence(atajo))
-        a.triggered.connect(funcion)
+        # triggered(bool) pasa el estado de la casilla a quien acepte un argumento: sin
+        # este envoltorio, Ctrl+P llamaba a exportar_memoria(ruta=False) y fallaba en
+        # silencio (error E2), y Ctrl+N creaba un pórtico en vez de un edificio.
+        a.triggered.connect(lambda _marcada=False, f=funcion: f())
         self.addAction(a)
         return a
 
@@ -1581,7 +1589,7 @@ class Ventana(QMainWindow):
                 self.vista3d.ver_resultados = self.vista.ver_resultados
                 self.vista3d.elegir_diagrama(self.vista.diagrama)
                 self.vista3d.perspectiva = self.botones_proyeccion["perspectiva"].isChecked()
-                self.vista3d.vista_pedida.connect(self._vista_desde_brujula)
+                self._conectar_brujula(self.vista3d.brujula)
                 self.vista3d.barra_pulsada.connect(self._barra_del_edificio)
                 self.vista3d.botones_navegacion.actualizar_iconos()
                 self.vista3d.mostrar_edificio(self.modo == "edificio")
@@ -1686,15 +1694,34 @@ class Ventana(QMainWindow):
                 barras = []
         self.vista3d.resaltar(barras)
 
-    def _vista_desde_brujula(self, extremo: str) -> None:
-        """Clic en la brújula: de frente (``-Y``) es la vista plana del pórtico; las
-        demás, y todas en un edificio, la 3D."""
-        if extremo == "-Y" and self.modo != "edificio":
+    def _conectar_brujula(self, b) -> None:
+        """Pedidos del cubo de vistas (Idea 8), en la vista de frente y en la 3D."""
+        b.orientacion_pedida.connect(lambda a, e: self._vista_desde_brujula((a, e)))
+        b.giro_pedido.connect(self._girar_desde_brujula)
+        b.proyeccion_pedida.connect(
+            lambda p: self.elegir_proyeccion("perspectiva" if p else "paralela")
+        )
+
+    def _vista_desde_brujula(self, vista) -> None:
+        """Clic en la brújula: ``(acimut, elevación)`` o un extremo de eje (``"-Y"``…).
+        De frente es la vista plana del pórtico; las demás, y todas en un edificio, la 3D."""
+        if isinstance(vista, str):
+            vista = camara3d.EXTREMOS[vista]
+        acimut, elevacion = vista
+        frente = abs(camara3d._normalizar(acimut)) < 1e-6 and abs(elevacion) < 1e-6
+        if frente and self.modo != "edificio":
             self.mostrar_vista("frente")
             return
         self.mostrar_vista("3d", animar=False)
         if isinstance(self.vista3d, Vista3D):
-            self.vista3d.ir_a(extremo)
+            self.vista3d.ir_a((acimut, elevacion))
+
+    def _girar_desde_brujula(self, acimut: float, elevacion: float) -> None:
+        """Órbita arrastrando el cubo o el anillo: gira sin cambiar el encuadre."""
+        if self.vista_visible() != "3d":
+            self.mostrar_vista("3d", animar=False)
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.orientar(acimut, elevacion)
 
     def _girar_desde_frente(self, pos: QPointF, x: float, y: float) -> None:
         """Arrastre con el botón derecho en la vista de frente: pasa a 3D sin saltos y

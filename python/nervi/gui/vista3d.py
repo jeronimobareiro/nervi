@@ -469,8 +469,6 @@ class Vista3D(QWidget):
     """
 
     diagrama_cambiado = Signal(str)
-    #: La brújula pidió una vista: ``"+Z"``, ``"-Y"``… (la ventana decide si pasa a frente).
-    vista_pedida = Signal(str)
     #: Clic en el edificio: la barra del modelo de cálculo (``None``: en el vacío).
     barra_pulsada = Signal(object)
 
@@ -521,8 +519,9 @@ class Vista3D(QWidget):
         self.b_cargas.setToolTip("Mostrar las cargas de la combinación")
         self.b_cargas.toggled.connect(self._cargas)
         self.botones_navegacion.findChild(QWidget, "grupo").layout().addWidget(self.b_cargas)
+        # Cubo de vistas (Idea 8): la ventana atiende sus pedidos (y decide si un clic
+        # en el Frente de un pórtico vuelve a la vista plana).
         self.brujula = Brujula(self)
-        self.brujula.vista_pedida.connect(self.vista_pedida)
         # Mostrar: Edificio · Cálculo · Ambos, solo con el edificio.
         self.grupo_mostrar = QWidget(self)
         m = QHBoxLayout(self.grupo_mostrar)
@@ -750,6 +749,15 @@ class Vista3D(QWidget):
         if isinstance(vista, str) and vista in camara3d.EXTREMOS:
             vista = camara3d.EXTREMOS[vista]
         self.animar_a(self.encuadre(vista))
+
+    def orientar(self, acimut: float, elevacion: float) -> None:
+        """Gira la cámara a ``(acimut, elevación)`` sin cambiar el zoom, alrededor del
+        centro del modelo (la órbita del cubo de vistas)."""
+        if self.camara is None:
+            return
+        self.detener_animacion()
+        pivote = self.escena.centro if self.escena is not None and self.escena.nudos else None
+        self.poner(self.camara.orientar(acimut, elevacion, pivote))
 
     def encuadrar(self, vista=None) -> None:
         """Muestra todo el modelo; sin ``vista``, desde la orientación actual."""

@@ -388,25 +388,58 @@ def test_vista2d_arrastre_derecho_emite_giro_y_clic_cancela(qtbot):
     assert fines == [True]
 
 
-def test_brujula_pide_la_vista_del_eje(ventana_3d):
+def test_cubo_de_vistas_pide_la_vista_de_la_zona(ventana_3d):
     from PySide6.QtCore import QPointF
 
     from nervi.gui import brujula
 
     v = ventana_3d
     b = v.vista.brujula
-    centro = QPointF(brujula.LADO / 2, brujula.LADO / 2)
-    puntos = {clave: q for _p, clave, q in brujula.extremos(b.camara, centro)}
-    # De frente, +Z queda arriba del centro y +X a la derecha.
-    assert puntos["+Z"].y() < centro.y() and puntos["+X"].x() > centro.x()
-    assert b.extremo_en(puntos["+Z"]) == "+Z"
-    assert b.extremo_en(centro + QPointF(0, brujula.LADO)) is None
-    b.vista_pedida.emit("+Z")  # en planta: pasa a la vista 3D desde arriba
+    # De frente solo se ve la cara Frente: su centro es la zona (0, -1, 0).
+    assert brujula.zona_actual(b.camara) == (0, -1, 0)
+    assert b.elemento_en(b.centro()) == ("zona", (0, -1, 0))
+    arriba = b.centro() - QPointF(0, b.mitad * 0.8)
+    assert b.elemento_en(arriba) == ("zona", (0, -1, 1))  # arista Arriba · Frente
+    b._accion(("flecha", "arriba"))  # cara vecina de arriba: la planta, en 3D
     w = v.vista3d
     assert v.vista_visible() == "3d"
     assert w.camara.elevacion == pytest.approx(90.0)
-    w.brujula.vista_pedida.emit("-Y")  # de frente: vuelve a la vista plana
+    w.brujula.ir_a_zona((0, -1, 0))  # de frente: vuelve a la vista plana
     assert v.vista_visible() == "frente" and v.vistas.currentWidget() is v.vista
+
+
+def test_cubo_de_vistas_orbita_y_gira_en_planta(ventana_3d, qtbot, monkeypatch):
+    from PySide6.QtCore import QPointF, Qt
+
+    from nervi.gui import brujula
+
+    v = ventana_3d
+    v.mostrar_vista("3d")
+    w = v.vista3d
+    b = w.brujula
+    monkeypatch.setattr(w, "DURACION_MS", 0)
+    b._accion(("boton", "inicio"))
+    a0, e0 = brujula.Brujula.vista_inicial()
+    assert (w.camara.acimut, w.camara.elevacion) == pytest.approx((a0, e0))
+    assert brujula.nombre_zona(brujula.zona_actual(w.camara)) == (
+        "Esquina Arriba · Frente · Derecha"
+    )
+    escala = w.camara.escala
+    # Arrastrar el cubo gira sin cambiar el zoom.
+    c = b.centro()
+    qtbot.mousePress(b, Qt.LeftButton, pos=c.toPoint())
+    qtbot.mouseMove(b, pos=(c + QPointF(20, 10)).toPoint())
+    qtbot.mouseRelease(b, Qt.LeftButton, pos=(c + QPointF(20, 10)).toPoint())
+    assert w.camara.acimut == pytest.approx(a0 - 20 * brujula.GRADOS_POR_PIXEL)
+    assert w.camara.elevacion == pytest.approx(e0 + 10 * brujula.GRADOS_POR_PIXEL)
+    assert w.camara.escala == pytest.approx(escala)
+    # ↺ gira 90° en planta con la misma elevación; el Este arriba deja el acimut en -90°.
+    e = w.camara.elevacion
+    b._accion(("boton", "girar_izq"))
+    assert w.camara.elevacion == pytest.approx(e)
+    b._accion(("cardinal", "E"))
+    assert w.camara.acimut == pytest.approx(-90.0)
+    assert b._cardinales()["E"].y() < b.centro().y() - b.radio + 1
 
 
 def test_rueda_acerca_hacia_el_cursor_y_f_encuadra(ventana_3d, qtbot):
