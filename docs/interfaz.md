@@ -77,7 +77,7 @@ Los mecanismos para avisarle algo a la persona. Un caso nuevo usa el de su fila.
 | Una acción terminó bien (guardado, exportado, deshecho) | Mensaje en la barra de estado durante 4 a 6 s, con lo que se hizo y dónde | `statusBar().showMessage(…)` | en uso, a confirmar |
 | Algo del archivo no se leyó entero (partes de una versión más nueva) | Ventana informativa modal con la lista | `QMessageBox.information` | en uso, a confirmar |
 | Hay que decidir antes de seguir (cambios sin guardar, borrar algo con dependencias) | Pregunta modal con los botones de cada salida | `QMessageBox.question` | en uso, a confirmar |
-| Una herramienta espera algo de la persona | Frase corta en la barra de estado que dice qué hacer y cómo salir («Elegí… · Esc cancela») | zona 9 | en uso, a confirmar |
+| Una herramienta espera algo de la persona | Texto de ayuda tenue al pie del panel de la herramienta, en Propiedades («Clic en cada punto…»). La frase en la barra de estado («Elegí… · Esc cancela», zona 9) está prevista para *Editar armado* | `dibujo.AYUDAS` | en uso, a confirmar |
 
 ## 4. Registro de herramientas e íconos
 
