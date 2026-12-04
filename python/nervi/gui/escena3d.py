@@ -32,6 +32,12 @@ ALTURA_DIAGRAMA = 0.16
 ALTURA_DEFORMADA = 0.10
 #: largo de la flecha de la carga más grande, como fracción del tamaño del modelo
 LARGO_CARGA = 0.12
+#: separación de las ordenadas (rayado) de los diagramas, en metros (Idea 9, estilo A)
+PASO_ORDENADAS = 0.5
+#: Estilos del visor (Idea 9, decidida el 02/12/2026). Cada barra se dibuja según su
+#: estado: las no dimensionadas en A y las ya dimensionadas en B. Hoy se dibuja todo en
+#: A; B espera a que la etapa Dimensionamiento diga qué barras están dimensionadas.
+ESTILOS = {"A": "Técnico lineal", "B": "Sólido CAD"}
 
 
 @dataclass
@@ -68,6 +74,8 @@ class Flecha:
     valor: float
     #: carga distribuida (fuerza por unidad de longitud) o concentrada
     distribuida: bool = False
+    #: barra de la carga distribuida (para unir sus flechas y rotularla)
+    barra: int | None = None
 
 
 @dataclass
@@ -98,6 +106,16 @@ class Escena:
     rellenos: list[Relleno] = field(default_factory=list)
     etiquetas: list[Etiqueta] = field(default_factory=list)
     deformada: list[np.ndarray] = field(default_factory=list)
+    #: ordenadas del diagrama (rayado del eje al borde): ``(n, 2, 3)``
+    ordenadas: np.ndarray = field(default_factory=lambda: np.zeros((0, 2, 3)))
+    #: signo del valor de cada ordenada (``1`` o ``-1``)
+    signo_ordenadas: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int8))
+    #: unidades de los rótulos: ``{"f": "kN", "l": "m"}``
+    unidades: dict[str, str] = field(default_factory=dict)
+    #: ejes de proyecto (edificio): nombre y extremos ``(2, 3)`` a la altura del terreno
+    ejes_proyecto: list[tuple[str, np.ndarray]] = field(default_factory=list)
+    #: barras ya dimensionadas, que irán en el estilo B (:data:`ESTILOS`); hoy vacío
+    dimensionadas: set[int] = field(default_factory=set)
     #: valor del diagrama por unidad de longitud dibujada
     escala_diagrama: float = 0.0
     #: factor de amplificación de la deformada
@@ -221,18 +239,20 @@ def cargas(escena: Escena, modelo: dict, nombre: str) -> list[Flecha]:
         c["id"]: factores[c["nombre"]] for c in modelo.get("casos", []) if c["nombre"] in factores
     }
     barras = {b.id: b for b in escena.barras}
-    crudas: list[tuple[np.ndarray, np.ndarray, bool]] = []  # (punto, vector, distribuida)
+    # (punto, vector, distribuida, barra de la distribuida)
+    crudas: list[tuple[np.ndarray, np.ndarray, bool, int | None]] = []
     for c in modelo.get("cargas_nodales", []):
         f = por_id.get(c["caso"])
         if f is None or c["nudo"] not in escena.nudos:
             continue
         v = _vector_global(modelo, c.get("fx", 0.0), c.get("fy", 0.0)) * f
-        crudas.append((escena.nudos[c["nudo"]], v, False))
+        crudas.append((escena.nudos[c["nudo"]], v, False, None))
     for c in modelo.get("cargas_barra", []):
         f = por_id.get(c["caso"])
         b = barras.get(c["barra"])
         if f is None or b is None or c["tipo"] in ("termica", "momento"):
             continue
+        bid = b.id
 
         def vector(qx: float, qy: float, b=b, c=c, f=f) -> np.ndarray:
             if c["ejes"] == "local":
@@ -243,7 +263,7 @@ def cargas(escena: Escena, modelo: dict, nombre: str) -> list[Flecha]:
         if c["tipo"] == "puntual":
             a = c.get("a", 0.0)
             crudas.append(
-                (b.p_i + b.ejes[0] * a, vector(c.get("px", 0.0), c.get("py", 0.0)), False)
+                (b.p_i + b.ejes[0] * a, vector(c.get("px", 0.0), c.get("py", 0.0)), False, None)
             )
             continue
         if c["tipo"] == "uniforme":
@@ -257,42 +277,89 @@ def cargas(escena: Escena, modelo: dict, nombre: str) -> list[Flecha]:
         for s in np.linspace(0.0, 1.0, n):
             qx = q1[0] + (q2[0] - q1[0]) * s
             qy = q1[1] + (q2[1] - q1[1]) * s
-            crudas.append((b.p_i + b.ejes[0] * (a + (fin - a) * s), vector(qx, qy), True))
+            crudas.append((b.p_i + b.ejes[0] * (a + (fin - a) * s), vector(qx, qy), True, bid))
     # Cargas en el mismo punto (por ejemplo D y L en la misma viga) se suman en una flecha.
+    # Las distribuidas de dos barras que llegan al mismo nudo quedan aparte (cada una
+    # es parte del rótulo de su barra).
     suma: dict[tuple, list] = {}
-    for punto, v, distribuida in crudas:
-        clave = (*np.round(punto / escena.tamano, 9), distribuida)
+    for punto, v, distribuida, bid in crudas:
+        clave = (*np.round(punto / escena.tamano, 9), distribuida, bid)
         if clave in suma:
             suma[clave][1] = suma[clave][1] + v
         else:
-            suma[clave] = [punto, v, distribuida]
+            suma[clave] = [punto, v, distribuida, bid]
     flechas = []
-    for punto, v, distribuida in suma.values():
+    for punto, v, distribuida, bid in suma.values():
         valor = float(np.linalg.norm(v))
         if valor > 1e-12:
-            flechas.append(Flecha(punto, v / valor, valor, distribuida))
+            flechas.append(Flecha(punto, v / valor, valor, distribuida, bid))
     return flechas
 
 
-def diagrama(escena: Escena, resultado, clave: str, valores: bool = True) -> None:
+def _paso(longitud: str) -> float:
+    """:data:`PASO_ORDENADAS` en la unidad de longitud del modelo."""
+    from ..reparto import A_METROS
+
+    return PASO_ORDENADAS / A_METROS.get(longitud, 1.0)
+
+
+def ordenadas(
+    escena: Escena,
+    eje: np.ndarray,
+    borde: np.ndarray,
+    valores: np.ndarray,
+    barra: np.ndarray,
+    x: np.ndarray,
+    paso: float,
+) -> None:
+    """Guarda en ``escena`` el rayado del diagrama: segmentos ``(n, 2, 3)`` del eje al
+    borde en las estaciones de cada barra separadas al menos ``paso`` (cada tantas
+    estaciones como haga falta), sin los de valor nulo, y el signo de cada uno.
+    ``barra`` y ``x`` dicen de qué barra es cada estación y su abscisa; las estaciones de
+    una barra van juntas y en orden. Todo con ``numpy``, sin un bucle por barra."""
+    if len(eje) == 0:
+        escena.ordenadas = np.zeros((0, 2, 3))
+        escena.signo_ordenadas = np.zeros(0, dtype=np.int8)
+        return
+    barra = np.asarray(barra)
+    x = np.asarray(x, dtype=float)
+    inicio = np.r_[0, np.flatnonzero(np.diff(barra)) + 1]
+    n = np.diff(np.r_[inicio, len(barra)])
+    largo = x[np.r_[inicio[1:] - 1, len(x) - 1]] - x[inicio]
+    dx = largo / np.maximum(n - 1, 1)
+    cada = np.maximum(1, np.ceil(paso / np.maximum(dx, 1e-12) - 1e-9)).astype(np.int64)
+    k = np.arange(len(barra)) - np.repeat(inicio, n)
+    valores = np.asarray(valores, dtype=float)
+    usar = (k % np.repeat(cada, n) == 0) & (valores != 0)
+    escena.ordenadas = np.stack([eje[usar], borde[usar]], axis=1)
+    escena.signo_ordenadas = np.where(valores[usar] > 0, 1, -1).astype(np.int8)
+
+
+def diagrama(
+    escena: Escena, resultado, clave: str, valores: bool = True, paso: float = PASO_ORDENADAS
+) -> None:
     """Agrega a ``escena`` el diagrama ``clave`` (``N``, ``V`` o ``M``) del
-    resultado, con la misma escala para todas las barras."""
+    resultado, con la misma escala para todas las barras y sus ordenadas cada ``paso``
+    (en la unidad del modelo)."""
     barras = [b for b in escena.barras if b.indice is not None]
     maximo = max(
         (float(np.abs(resultado.diagrama(b.indice)[clave]).max()) for b in barras), default=0.0
     )
     escena.rellenos, escena.etiquetas = [], []
+    ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
     if maximo <= 1e-12:
         escena.escala_diagrama = 0.0
         return
     largo = ALTURA_DIAGRAMA * escena.tamano / maximo
     escena.escala_diagrama = largo
     lado = LADO[clave]
+    rayas: list[tuple] = []
     for b in barras:
         d = resultado.diagrama(b.indice)
         xs = d["x"] / max(float(d["x"][-1]), 1e-12) * b.largo
         vals = np.asarray(d[clave], dtype=float)
         eje = b.p_i + np.outer(xs, b.ejes[0])
+        rayas.append((eje, eje + np.outer(lado * vals * largo, b.ejes[1]), vals, xs, b.id))
         for signo in (1, -1):
             parte = np.where(signo * vals > 0, vals, 0.0)
             if not np.any(parte):
@@ -306,6 +373,16 @@ def diagrama(escena: Escena, resultado, clave: str, valores: bool = True) -> Non
                     continue
                 punto = eje[idx] + b.ejes[1] * (lado * v * largo)
                 escena.etiquetas.append(Etiqueta(punto, v))
+    if rayas:
+        ordenadas(
+            escena,
+            np.concatenate([r[0] for r in rayas]),
+            np.concatenate([r[1] for r in rayas]),
+            np.concatenate([r[2] for r in rayas]),
+            np.concatenate([np.full(len(r[3]), r[4]) for r in rayas]),
+            np.concatenate([r[3] for r in rayas]),
+            paso,
+        )
 
 
 def deformada(escena: Escena, resultado) -> None:
@@ -346,13 +423,15 @@ def armar(
     """Escena completa: geometría, cargas de ``nombre`` y, si hay resultado,
     el diagrama ``clave`` o la deformada (``"D"``)."""
     escena = geometria(modelo, indices if resultado is not None else None)
+    u = modelo.get("unidades", {})
+    escena.unidades = {"f": u.get("fuerza", ""), "l": u.get("longitud", "")}
     if nombre:
         escena.cargas = cargas(escena, modelo, nombre)
     if resultado is not None:
         if clave == "D":
             deformada(escena, resultado)
         elif clave in LADO:
-            diagrama(escena, resultado, clave, valores)
+            diagrama(escena, resultado, clave, valores, _paso(u.get("longitud", "m")))
     return escena
 
 
@@ -475,6 +554,13 @@ def edificio(mc, mf=None, resultados=None, mostrar: str = "ambos") -> Escena:
                 escena.diafragmas.append(np.vstack([centro, coords[n]]))
     if mf is not None and mostrar in ("edificio", "ambos"):
         escena.cajas, escena.losas = piezas_edificio(mf)
+    if mf is not None and n_fisicos:
+        z = float(todos[:, 2].min())
+        escena.ejes_proyecto = [
+            (str(e["nombre"]), np.array([[*e["p1"], z], [*e["p2"], z]], dtype=float))
+            for e in mf.lista("ejes")
+        ]
+    escena.unidades = {"f": "kN", "l": mc.longitud}
     return escena
 
 
@@ -502,6 +588,8 @@ def diagrama_edificio(escena: Escena, mc, resultado, clave: str, valores: bool =
     :data:`ESFUERZO_3D`) de todas las barras del edificio, con una sola escala. Arma
     todas las estaciones juntas con ``numpy`` (sin un bucle por barra)."""
     escena.rellenos, escena.etiquetas = [], []
+    paso = _paso(mc.longitud)
+    ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
     d, eje, ejes = _estaciones(escena, mc, resultado)
     vals = np.asarray(d[ESFUERZO_3D[clave]], dtype=float)
     maximo = float(np.abs(vals).max()) if vals.size else 0.0
@@ -513,6 +601,9 @@ def diagrama_edificio(escena: Escena, mc, resultado, clave: str, valores: bool =
     lado = LADO[clave]
     barra = np.asarray(d["barra"], dtype=np.int64)
     cortes = _por_barra(barra)
+    ordenadas(
+        escena, eje, eje + (lado * vals * largo)[:, None] * ejes[:, 1], vals, barra, d["x"], paso
+    )
     for signo in (1, -1):
         parte = np.where(signo * vals > 0, vals, 0.0)
         borde = eje + (lado * parte * largo)[:, None] * ejes[:, 1]

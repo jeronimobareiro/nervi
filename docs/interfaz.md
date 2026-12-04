@@ -31,7 +31,7 @@ La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas
 | 6 | **Lienzo** (visor) | Planta, frente o 3D con lo que la etapa dibuja | Los superpuestos van en sus cuatro esquinas fijas: arriba a la izquierda, qué se muestra (*Mostrar*); arriba a la derecha, zoom y encuadre; abajo a la izquierda, la etiqueta del piso o del diagrama; abajo a la derecha, brújula y escala. Nada más flota sobre el dibujo. |
 | 7 | **Propiedades** | Lo elegido, o la herramienta activa (panel de la herramienta) | Edita en Modelo y Cargas; texto de solo lectura en Cálculo y Dimensionamiento. Lo que no entra en una columna de campos va a una ventana emergente (zona 10). |
 | 8 | **Tablas** (panel inferior) | Las listas de la etapa, en pestañas de la etapa | Sin pestañas de primer nivel: la etapa elige cuáles se ven y qué columnas (`etapas.TABLAS_EDIFICIO`, `COLUMNAS_CARGA`). *Agregar* y *Eliminar* solo donde se edita. |
-| 9 | **Barra de estado** | Estado del cálculo, unidades, resumen del modelo, aviso de versión preliminar y el mensaje de la herramienta que espera algo | **Transversal**. Los mensajes son una frase corta que dice qué hacer y cómo salir («Elegí el elemento a editar · Esc cancela»). |
+| 9 | **Barra de estado** | Estado del cálculo, unidades, resumen del modelo, aviso de versión preliminar, el mensaje de la herramienta que espera algo y, por 8 s al pasar a 3D, cómo se maneja el visor (Idea 9, aprobado el 04/12/2026) | **Transversal**. Los mensajes son una frase corta que dice qué hacer y cómo salir («Elegí el elemento a editar · Esc cancela»). |
 | 10 | **Ventanas emergentes** | Trabajo largo sobre un elemento o un conjunto: ajustes, gestor de plantas, importar DXF, editor de armado, definición de columna | Cabecera y pie de Preferencias (P3). Cada una pertenece a una etapa, salvo Preferencias y Configuración del proyecto, que son transversales. |
 
 ## 2. Qué muestra cada zona en cada etapa
@@ -81,6 +81,7 @@ Toda ventana modal de aviso sale de `gui.avisos` (`aviso`, `informacion`, `pregu
 | Algo del archivo no se leyó entero (partes de una versión más nueva) | Ventana informativa modal con la lista | `avisos.informacion` | aprobado el 03/12/2026 |
 | Hay que decidir antes de seguir (cambios sin guardar, borrar algo con dependencias) | Pregunta modal con los botones de cada salida | `avisos.pregunta` | aprobado el 03/12/2026 |
 | Ayuda de una herramienta o de un control (qué espera y cómo se usa) | Ícono universal de ayuda «?» (`ayuda` del catálogo, 16 px, en `texto_3` y en `acento` con el mouse encima) junto al título del panel, que muestra el texto con solo pasar el mouse, sin clic. No se escribe la ayuda en el panel. La frase en la barra de estado («Elegí… · Esc cancela», zona 9) queda para cuando una herramienta espera que se elija algo en el dibujo (*Editar armado*) | `avisos.IconoAyuda`, `dibujo.AYUDAS` | aprobado el 03/12/2026 (pedido de Jerónimo: más minimalista) |
+| Cómo se maneja una vista al entrar en ella (ayuda de navegación del 3D) | Mensaje en la barra de estado (zona 9) durante 8 s; nunca un texto fijo sobre el dibujo (zona 6) | `statusBar().showMessage(Vista3D.AYUDA, 8000)` en `Ventana.mostrar_vista` | aprobado el 04/12/2026 |
 
 ## 4. Registro de herramientas e íconos
 
@@ -137,7 +138,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 |---|---|---|---|
 | *Mostrar* Edificio, Cálculo, Ambos | arriba a la izquierda, solo 3D del edificio | `gui.vista3d` | hecho (pasa a Físico, Analítico, Ambos con la Idea 10) |
 | Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
-| Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` | hecho (el 3D adopta la etiqueta chica, Idea 9) |
+| Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` (`QLabel#etiqueta_lienzo`) | hecho (el 3D usa la etiqueta chica desde la Idea 9, 04/12/2026) |
 | Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |
 
 ### Zona 10 · Ventanas emergentes
