@@ -24,6 +24,7 @@ from nervi.gui import (
     estilo,
     etapas,
     iconos,
+    revision,
     ventana,
 )
 from nervi.gui.navegacion import BotonesNavegacion
@@ -91,6 +92,8 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         # Capa de normas: barra de Dimensionamiento y Configuración, apartado Normas.
         "norma",
         *ajustes.ICONOS_FAMILIA.values(),
+        # Revisión de geometría (Idea 5, M32 y M33).
+        *revision.ICONOS,
     } == (en_uso)
 
 

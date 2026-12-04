@@ -41,12 +41,12 @@ Las etapas son *Modelo › Cargas › Cálculo › Dimensionamiento* y *Memoria*
 | Zona | Modelo | Cargas | Cálculo | Dimensionamiento | Memoria |
 |---|---|---|---|---|---|
 | 2 · Barra contextual | Vista (Planta o Frente, 3D), Piso, Plantas con subir y bajar | Vista, Piso, Plantas con subir y bajar, Caso | Vista (3D, Paralela o Perspectiva), Diagrama, Combinación, Valores | Vista, Norma (ícono y desplegable), Editar armado (Idea 12) | Vista previa (Fase 4) |
-| 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro. Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
+| 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro; aparte, Grilla de ejes, Vigas automáticas y Losas automáticas (Idea 5). Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
 | 5 · Árbol | *Edificio*: pisos, ejes, columnas, vigas, losas, muros, materiales y secciones. *Estructura*: nudos, barras, apoyos, secciones | *Cargas*: casos, cargas por piso, losas del piso, combinaciones y variables del proyecto (barras: cargas y combinaciones) | *Cálculo*: estado, combinaciones (eligen el diagrama), casos y modelo de cálculo | *Dimensionamiento*: elementos con su estado cumple o no cumple, secciones | Capítulos |
 | 6 · Lienzo | Planta o frente sin resultados; dibujo y enganche | Planta con zonas tributarias y cargas del caso | 3D con diagramas; *Mostrar* Físico, Analítico o Ambos | Planta o frente con el estado de cada elemento | Páginas |
 | 7 · Propiedades | Geometría del elemento o panel de la herramienta | Solo las cargas (de la planta, la losa, la viga o el muro) | Datos y esfuerzos en la combinación que se ve (lectura) | Resumen del diseño del elemento (lectura); se edita en la ventana de armado | Datos de la carátula |
-| 8 · Tablas | Pisos, ejes, columnas, vigas, losas, muros, materiales y secciones, sin columnas de carga | Pisos y losas con sus cargas; casos, cargas y combinaciones | Por elemento, reacciones, desplazamientos, derivas, modelo de cálculo, revisión y dinámica | Diseño por elemento y verificaciones | — |
-| 10 · Emergentes | Gestor de plantas, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
+| 8 · Tablas | Pisos, ejes, columnas, vigas, losas, muros, materiales y secciones, sin columnas de carga; *Revisión de geometría* (edificio, Idea 5) | Pisos y losas con sus cargas; casos, cargas y combinaciones | Por elemento, reacciones, desplazamientos, derivas, modelo de cálculo, revisión y dinámica | Diseño por elemento y verificaciones | — |
+| 10 · Emergentes | Gestor de plantas, Grilla de ejes, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
 
 **Cargas en distintos niveles de un edificio** (pedido del 03/12/2026): se cargan en la etapa Cargas, en la planta que se ve, y se pasa de nivel con Plantas o Re Pág y Av Pág, como al dibujar en Modelo. Hoy el edificio solo tiene cargas de superficie en losas; las puntuales y repartidas sobre vigas, columnas y losas, y las lineales sobre losa, piden sumarlas al modelo físico, al `.nrv` y al modelo de cálculo generado antes de la interfaz (tarea U19 de la [hoja de ruta](hoja-de-ruta.md#línea-interfaz-u)). Hasta entonces quedan registradas acá y no se muestran.
 
@@ -80,6 +80,7 @@ Toda ventana modal de aviso sale de `gui.avisos` (`aviso`, `informacion`, `pregu
 | Una acción terminó bien (guardado, exportado, deshecho) | Mensaje en la barra de estado durante 4 a 6 s, con lo que se hizo y dónde | `statusBar().showMessage(…)` | aprobado el 03/12/2026 |
 | Algo del archivo no se leyó entero (partes de una versión más nueva) | Ventana informativa modal con la lista | `avisos.informacion` | aprobado el 03/12/2026 |
 | Hay que decidir antes de seguir (cambios sin guardar, borrar algo con dependencias) | Pregunta modal con los botones de cada salida | `avisos.pregunta` | aprobado el 03/12/2026 |
+| Problemas de geometría del modelo físico (nudos cercanos, elementos superpuestos o muy cortos, columnas sin apoyo, losas sin cerrar): son avisos, no errores | Pestaña *Revisión de geometría (N)* en las tablas de Modelo, una fila por problema con el ícono `aviso` en `aviso_texto`, los elementos y el detalle; *Ver* (`encuadrar`) va al piso, elige el elemento, marca el punto en la planta con un círculo punteado en `aviso_texto` y lo acerca. No interrumpe ni abre ventanas | `gui.revision.PanelRevision`, `EstadoEdificio.marcar` | aprobado el 04/12/2026 (muestra de la Idea 5) |
 | Ayuda de una herramienta o de un control (qué espera y cómo se usa) | Ícono universal de ayuda «?» (`ayuda` del catálogo, 16 px, en `texto_3` y en `acento` con el mouse encima) junto al título del panel, que muestra el texto con solo pasar el mouse, sin clic. No se escribe la ayuda en el panel. La frase en la barra de estado («Elegí… · Esc cancela», zona 9) queda para cuando una herramienta espera que se elija algo en el dibujo (*Editar armado*) | `avisos.IconoAyuda`, `dibujo.AYUDAS` | aprobado el 03/12/2026 (pedido de Jerónimo: más minimalista) |
 | Cómo se maneja una vista al entrar en ella (ayuda de navegación del 3D) | Mensaje en la barra de estado (zona 9) durante 8 s; nunca un texto fijo sobre el dibujo (zona 6) | `statusBar().showMessage(Vista3D.AYUDA, 8000)` en `Ventana.mostrar_vista` | aprobado el 04/12/2026 |
 
@@ -125,7 +126,9 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 | Puntual, Repartida, Lineal en losa | Cargas (edificio) | `carga_puntual`, `carga_repartida`, `carga_lineal_losa` | — | pendiente (U19) |
 | Enganches (lista, Idea 2) | Modelo, Cargas | `enganches` y `enganche_*` | `ventana.MenuEnganches`, `dibujo.ENGANCHES` | hecho |
 | Orto (F8) | Modelo, Cargas | `orto` | `ICONOS_ENGANCHE` | hecho |
-| Herramientas M1 a M37 (Idea 5) | Modelo | las del catálogo que se elijan | — | pendiente (U8) |
+| Grilla de ejes (Idea 5, M14): abre su ventana emergente con vista previa en la planta | Modelo (edificio) | `grilla_ejes` | `dibujo.HERRAMIENTAS`, `gui.generacion.DialogoGrilla` | hecho |
+| Vigas automáticas y Losas automáticas (Idea 5, M15 y M16): vista previa punteada en la planta y *Agregar N* en el panel de la herramienta (o Enter), un solo Ctrl+Z | Modelo (edificio) | `vigas_auto`, `losas_auto` | `dibujo.HERRAMIENTAS`, `DibujoEdificio.agregar_automaticos` | hecho |
+| Resto del Modelo esencial (Idea 5: M1 a M5, M26, M36, M37) | Modelo | `mover`, `copiar`, `medir`, `filtro`, `planta_tipo`, `reemplazar` | — | aprobado en muestra (04/12/2026), en tandas (U8) |
 | Cotas y medición (Idea 1) | Modelo | `cotas`, `medir` | — | pendiente (U9) |
 
 ### Zona 4 · Riel de menús (transversal)
@@ -141,6 +144,13 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` (`QLabel#etiqueta_lienzo`) | hecho (el 3D usa la etiqueta chica desde la Idea 9, 04/12/2026) |
 | Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |
 
+### Zona 8 · Tablas
+
+| Control | Etapa | Ícono | Código | Estado |
+|---|---|---|---|---|
+| Pestaña *Revisión de geometría (N)* (Idea 5, M32): problemas con *Ver* por fila | Modelo (edificio) | `aviso`, `encuadrar` | `gui.revision.PanelRevision`, `etapas.TABLAS_EDIFICIO` | hecho |
+| *Tolerancia* y *Fusionar N nudos cercanos* (Idea 5, M33), en la esquina de la barra de pestañas mientras se ve la revisión; un solo Ctrl+Z | Modelo (edificio) | `fusionar` | `gui.revision.EsquinaRevision` | hecho |
+
 ### Zona 10 · Ventanas emergentes
 
 | Ventana | Etapa | Código | Estado |
@@ -148,6 +158,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
 | Importar DXF | Modelo | `gui.importar` | hecho |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
+| Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
 | Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |

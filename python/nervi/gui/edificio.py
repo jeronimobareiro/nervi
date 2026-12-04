@@ -168,6 +168,9 @@ class EstadoEdificio(QObject):
         self.cargas_visibles = False
         #: Caso que se muestra: uno de ``nervi.reparto.CASOS`` o ``"total"``.
         self.caso = "total"
+        #: Punto de la planta marcado por *Ver* de la revisión de geometría: ``(piso,
+        #: (x, y))``. Se borra al cambiar el modelo.
+        self.marca: tuple[int | None, tuple[float, float]] | None = None
         self._reparto: RepartoCargas | None = None
         sesion.fisico_cambiado.connect(self._revisar)
         self._revisar()
@@ -207,6 +210,7 @@ class EstadoEdificio(QObject):
     def _revisar(self) -> None:
         """Después de un cambio, el piso y el elemento elegidos tienen que seguir existiendo."""
         self._reparto = None
+        self.marca = None
         mf = self.modelo()
         pisos = [p["id"] for p in mf.pisos_ordenados()]
         if self.piso not in pisos:
@@ -240,6 +244,11 @@ class EstadoEdificio(QObject):
         if self.piso not in orden:
             return False
         return 0 <= orden.index(self.piso) + pasos < len(orden)
+
+    def marcar(self, punto: tuple[float, float] | None) -> None:
+        """Marca ``punto`` en la planta del piso que se ve (``None`` la quita)."""
+        self.marca = None if punto is None else (self.piso, (float(punto[0]), float(punto[1])))
+        self.cambiado.emit()
 
     def elegir(self, lista: str | None, id: int | None = None) -> None:
         nueva = (lista, id) if lista is not None and id is not None else None
@@ -340,6 +349,10 @@ def _dentro(p, poligono) -> bool:
     return dentro
 
 
+#: Radio en píxeles del círculo que marca un problema de la revisión de geometría.
+RADIO_MARCA = 22
+
+
 class PlantaEdificio(Navegable, QWidget):
     """Planta del piso elegido. Los colores salen de :mod:`estilo` al dibujar.
 
@@ -429,9 +442,20 @@ class PlantaEdificio(Navegable, QWidget):
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido)
+        self._marca(p, t, piso)
         self._leyenda(p, mf, piso, en)
         self.dibujo.pintar(p, t)
         dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
+
+    def _marca(self, p: QPainter, t: _Transformacion, piso: int | None) -> None:
+        """Círculo punteado en el punto que marcó *Ver* de la revisión de geometría."""
+        marca = self.estado.marca
+        if marca is None or marca[0] not in (None, piso):
+            return
+        c = t.a_pantalla(*marca[1])
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(estilo.AVISO_TEXTO), 2, Qt.DotLine))
+        p.drawEllipse(c, RADIO_MARCA, RADIO_MARCA)
 
     def _ejes(self, p: QPainter, t: _Transformacion, mf: ModeloFisico) -> None:
         for e in mf.lista("ejes"):
@@ -1113,13 +1137,27 @@ class TablasEdificio(QTabWidget):
     ORDEN = ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales", "secciones")
 
     def __init__(self, estado: EstadoEdificio) -> None:
+        from .revision import PanelRevision, titulo
+
         super().__init__()
         self.editores = {lista: EditorFisico(estado, lista) for lista in self.ORDEN}
         for lista in self.ORDEN:
             self.addTab(self.editores[lista], TITULOS[lista])
+        #: Revisión de geometría (M32 y M33): la última pestaña, solo en Modelo.
+        self.revision = PanelRevision(estado)
+        self.addTab(self.revision, titulo(None))
+        self.revision.contado.connect(
+            lambda n: self.setTabText(self.indexOf(self.revision), titulo(n))
+        )
+        self.setCornerWidget(self.revision.esquina, Qt.TopRightCorner)
+        self.revision.esquina.hide()
+        self.currentChanged.connect(self._pagina_cambiada)
+
+    def _pagina_cambiada(self) -> None:
+        self.revision.esquina.setVisible(self.currentWidget() is self.revision)
 
     def mostrar(self, lista: str) -> None:
-        self.setCurrentWidget(self.editores[lista])
+        self.setCurrentWidget(self.revision if lista == "revision" else self.editores[lista])
 
     def poner_etapa(self, cargas: bool) -> None:
         """Modelo (``cargas`` falso): todas las tablas, sin las columnas de cargas.
@@ -1127,6 +1165,7 @@ class TablasEdificio(QTabWidget):
         from .etapas import CARGAS, COLUMNAS_CARGA, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
 
         visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
+        self.setTabVisible(self.indexOf(self.revision), "revision" in visibles)
         for k, lista in enumerate(self.ORDEN):
             self.setTabVisible(k, lista in visibles)
             vista = self.editores[lista].tabla

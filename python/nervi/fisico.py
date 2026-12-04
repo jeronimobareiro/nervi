@@ -159,6 +159,50 @@ class ModeloFisico:
 
         return generar(self, peso_propio=peso_propio, tol=tol)
 
+    # --- Generación automática (Idea 5: M14, M15 y M16) ------------------------------
+    def agregar_grilla(
+        self,
+        separaciones_x: Sequence[float],
+        separaciones_y: Sequence[float],
+        **opciones,
+    ) -> list[int]:
+        """Grilla de ejes en un paso (M14): ver :func:`nervi.generacion.agregar_grilla`."""
+        from .generacion import agregar_grilla
+
+        return agregar_grilla(self, separaciones_x, separaciones_y, **opciones)
+
+    def vigas_automaticas(
+        self, piso: int, seccion: int, material: int, *, tol: float | None = None
+    ) -> list[int]:
+        """Vigas sobre los ejes entre columnas (M15): ver
+        :func:`nervi.generacion.vigas_automaticas`."""
+        from .generacion import vigas_automaticas
+
+        return vigas_automaticas(self, piso, seccion, material, tol=tol)
+
+    def losas_automaticas(
+        self, piso: int, espesor: float, material: int, *, tol: float | None = None
+    ) -> list[int]:
+        """Losas en los paños cerrados sin losa (M16): ver
+        :func:`nervi.generacion.losas_automaticas`."""
+        from .generacion import losas_automaticas
+
+        return losas_automaticas(self, piso, espesor, material, tol=tol)
+
+    # --- Control de calidad (Idea 5: M32 y M33) --------------------------------------
+    def revisar_geometria(self, tolerancia: float | None = None, largo_minimo: float | None = None):
+        """Problemas de geometría (M32): ver :func:`nervi.revision_geometria.revisar`."""
+        from .revision_geometria import revisar
+
+        return revisar(self, tolerancia, largo_minimo)
+
+    def fusionar_nudos(self, tolerancia: float | None = None) -> dict[str, int]:
+        """Fusionar nudos cercanos (M33): ver
+        :func:`nervi.revision_geometria.fusionar_nudos`."""
+        from .revision_geometria import fusionar_nudos
+
+        return fusionar_nudos(self, tolerancia)
+
     def __len__(self) -> int:
         """Cantidad de elementos estructurales (columnas, vigas, losas y muros)."""
         return sum(len(self._datos[k]) for k in ("columnas", "vigas", "losas", "muros"))

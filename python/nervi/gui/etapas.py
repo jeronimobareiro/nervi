@@ -43,7 +43,17 @@ SECCIONES_PORTICO = {
 CONTROLES_BARRA = {DIMENSIONAMIENTO: ("norma",)}
 #: Tablas del edificio en cada etapa que se edita.
 TABLAS_EDIFICIO = {
-    MODELO: ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales", "secciones"),
+    MODELO: (
+        "pisos",
+        "ejes",
+        "columnas",
+        "vigas",
+        "losas",
+        "muros",
+        "materiales",
+        "secciones",
+        "revision",  # Revisión de geometría (M32, M33)
+    ),
     CARGAS: ("pisos", "losas"),
 }
 #: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas.

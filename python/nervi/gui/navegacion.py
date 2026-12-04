@@ -31,6 +31,8 @@ from . import estilo, iconos
 FACTOR_RUEDA = 1.2
 #: Límites del zoom respecto del encuadre automático.
 ZOOM_MIN, ZOOM_MAX = 1 / 200, 2000.0
+#: Cuánto acerca :meth:`Navegable.centrar` respecto del encuadre (ir a un problema).
+ACERCAR_PUNTO = 3.0
 #: Separación mínima en píxeles entre líneas finas de la grilla.
 SEPARACION_GRILLA = 14
 #: Metros por unidad de longitud del modelo.
@@ -270,6 +272,17 @@ class Navegable:
 
     def encuadrar(self) -> None:
         self.camara.encuadrar()
+        self.update()
+
+    def centrar(self, x: float, y: float, acercar: float = ACERCAR_PUNTO) -> None:
+        """Lleva el punto ``(x, y)`` del modelo al centro, con la escala del encuadre por
+        ``acercar`` (o la actual, si ya está más cerca), dentro de los límites del zoom."""
+        ajuste = self.ajuste()
+        if ajuste is None:
+            return
+        v = self.camara.resolver(ajuste)
+        escala = min(max(v.escala, ajuste.escala * acercar), ajuste.escala * ZOOM_MAX)
+        self.camara.vista = Vista(escala, x, y)
         self.update()
 
     # -- eventos (la clase los llama desde los suyos) ---------------------------------

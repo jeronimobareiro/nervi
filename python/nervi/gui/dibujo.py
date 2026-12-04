@@ -40,12 +40,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..enganche import TIPOS, Enganche, GeometriaPlanta, cruces, geometria_planta, pano_en, partir
 from ..fisico import ModeloFisico
+from ..generacion import contornos_losas, tramos_vigas
 from . import ajustes, estilo
 from .avisos import IconoAyuda
 from .navegacion import METROS
@@ -58,7 +60,16 @@ HERRAMIENTAS = {
     "vigas": ("vigas", "Viga"),
     "losas": ("losas", "Losa"),
     "muros": ("muros", "Muro"),
+    # Generación automática (Idea 5, Modelo esencial): no se dibujan con el mouse.
+    "grilla_ejes": ("grilla_ejes", "Grilla de ejes"),
+    "vigas_auto": ("vigas_auto", "Vigas automáticas"),
+    "losas_auto": ("losas_auto", "Losas automáticas"),
 }
+#: Herramientas de generación automática: muestran lo que agregarían y lo agregan
+#: con un botón (o Enter), sin enganche ni clics en la planta.
+AUTOMATICAS = ("grilla_ejes", "vigas_auto", "losas_auto")
+#: Lista del modelo cuyas opciones (sección, espesor) usa cada herramienta.
+LISTA_DE = {"vigas_auto": "vigas", "losas_auto": "losas"}
 #: Enganches que se prenden y apagan desde la barra, con su nombre. Todos menos Orto
 #: van en la lista desplegable *Enganches* (Idea 2, U3); Orto queda como botón (F8).
 ENGANCHES = {
@@ -513,9 +524,15 @@ class DibujoEdificio(Dibujo):
         self.estado = estado
         self._ventana: QPointF | None = None  # inicio de la ventana de columnas
         self._pano: list[Punto] | None = None  # paño bajo el cursor (herramienta Losa)
+        #: Vista previa de la generación automática: tramos de viga o contornos de losa
+        #: (``None``: hay que calcularla) y ejes de la grilla en edición.
+        self._previa: list | None = None
+        self.ejes_previos: list[tuple[str, Punto, Punto]] = []
         estado.cambiado.connect(self._invalidar)
 
     def _al_elegir(self, herramienta: str) -> None:
+        self._previa = None
+        self.ejes_previos = []
         if herramienta != "seleccionar":
             self.estado.elegir(None)
 
@@ -526,6 +543,73 @@ class DibujoEdificio(Dibujo):
     def _invalidar(self) -> None:
         super()._invalidar()
         self._pano = None
+        self._previa = None
+
+    # -- generación automática (Idea 5: M14, M15, M16) ---------------------------------
+    @property
+    def automatica(self) -> bool:
+        return self.herramienta in AUTOMATICAS
+
+    def previa(self) -> list:
+        """Lo que agregaría la herramienta automática activa en el piso que se ve:
+        tramos ``(p1, p2)`` de viga o contornos de losa. Vacía en otra herramienta."""
+        if self.herramienta not in ("vigas_auto", "losas_auto") or self.estado.piso is None:
+            return []
+        if self._previa is None:
+            mf = self.estado.modelo()
+            if self.herramienta == "vigas_auto":
+                self._previa = tramos_vigas(mf, self.estado.piso, tol=self._tol(mf))
+            else:
+                self._previa = contornos_losas(mf, self.estado.piso, tol=self._tol(mf))
+        return self._previa
+
+    def agregar_automaticos(self) -> bool:
+        """Agrega lo de la vista previa (un solo Ctrl+Z) y vuelve a Seleccionar."""
+        h, piso = self.herramienta, self.estado.piso
+        if h not in ("vigas_auto", "losas_auto"):
+            return False
+        if piso is None:
+            self.estado.mensaje.emit("Agregá un piso antes de generar")
+            return False
+        if not self.previa():
+            self.estado.mensaje.emit(
+                "No hay vigas para agregar: ya hay viga entre todas las columnas de cada eje"
+                if h == "vigas_auto"
+                else "No hay losas para agregar: todos los paños cerrados ya tienen losa"
+            )
+            return False
+
+        def cambio(mf: ModeloFisico) -> None:
+            if h == "vigas_auto":
+                mf.vigas_automaticas(
+                    piso, self._seccion(mf, "vigas"), self._material(mf), tol=self._tol(mf)
+                )
+            else:
+                mf.losas_automaticas(
+                    piso, self.opciones.espesor_losa, self._material(mf), tol=self._tol(mf)
+                )
+
+        texto = "Vigas automáticas" if h == "vigas_auto" else "Losas automáticas"
+        if self.estado.aplicar(cambio, texto):
+            self.elegir("seleccionar")
+            return True
+        return False
+
+    def mostrar_ejes(self, ejes: list[tuple[str, Punto, Punto]]) -> None:
+        """Vista previa de la grilla de ejes que se está armando (ventana emergente)."""
+        self.ejes_previos = list(ejes)
+        self.lienzo.update()
+
+    def mover(self, pos: QPointF) -> None:
+        if self.automatica:
+            return  # sin enganche: no se elige ningún punto
+        super().mover(pos)
+
+    def tecla(self, evento) -> bool:
+        if self.automatica and evento.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.agregar_automaticos()
+            return True
+        return super().tecla(evento)
 
     def _armar_geometria(self) -> GeometriaPlanta:
         return geometria_planta(
@@ -548,6 +632,8 @@ class DibujoEdificio(Dibujo):
         super().salir()
 
     def presionar(self, pos: QPointF) -> None:
+        if self.automatica:
+            return
         if self.herramienta == "columnas":
             self.fijar_camara()
             self.mover(pos)
@@ -575,6 +661,7 @@ class DibujoEdificio(Dibujo):
 
     def _pintar_debajo(self, p: QPainter, t) -> None:
         acento = QColor(estilo.ACENTO)
+        self._pintar_previa(p, t, acento)
         if self._pano is not None:
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.12)
@@ -587,6 +674,27 @@ class DibujoEdificio(Dibujo):
             relleno.setAlphaF(0.08)
             p.setBrush(relleno)
             p.drawRect(QRectF(self._ventana, self.cursor).normalized())
+
+    def _pintar_previa(self, p: QPainter, t, acento: QColor) -> None:
+        """Lo que agregaría la generación automática, punteado en el acento."""
+        if self.herramienta == "vigas_auto":
+            p.setPen(QPen(acento, 4, Qt.DashLine, Qt.FlatCap))
+            for a, b in self.previa():
+                p.drawLine(t.a_pantalla(*a), t.a_pantalla(*b))
+        elif self.herramienta == "losas_auto":
+            relleno = QColor(estilo.ACENTO)
+            relleno.setAlphaF(0.12)
+            p.setPen(QPen(acento, 1.5, Qt.DashLine))
+            p.setBrush(relleno)
+            for c in self.previa():
+                p.drawPolygon(QPolygonF([t.a_pantalla(*q) for q in c]))
+        elif self.herramienta == "grilla_ejes":
+            p.setPen(QPen(acento, 1.4, Qt.DashDotLine))
+            p.setBrush(Qt.NoBrush)
+            for nombre, a, b in self.ejes_previos:
+                qa, qb = t.a_pantalla(*a), t.a_pantalla(*b)
+                p.drawLine(qa, qb)
+                _etiqueta(p, qb + QPointF(6, -10), nombre)
 
     def _apoyos(self, mf: ModeloFisico) -> list[tuple[Punto, Punto]]:
         en = mf.en_piso(self.estado.piso)
@@ -807,6 +915,9 @@ TITULOS_NUEVO = {
     "vigas": "NUEVA VIGA",
     "losas": "NUEVA LOSA",
     "muros": "NUEVO MURO",
+    "grilla_ejes": "GRILLA DE EJES",
+    "vigas_auto": "VIGAS AUTOMÁTICAS",
+    "losas_auto": "LOSAS AUTOMÁTICAS",
 }
 AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
@@ -818,6 +929,14 @@ AYUDAS = {
     "losas": "Clic dentro de un paño cerrado por vigas y muros. Fuera de un paño, "
     "clic en cada vértice y en el primero (o Enter) para cerrar.",
     "muros": "Clic en cada punto; van del piso de abajo a este. Esc o clic derecho terminan.",
+    "grilla_ejes": "Cantidad, separaciones y nombres de los ejes en la ventana emergente; "
+    "la planta muestra los ejes nuevos. Aceptar los agrega con un solo Ctrl+Z.",
+    "vigas_auto": "Una viga sobre cada eje entre columnas seguidas del piso, donde falta. "
+    "La planta muestra las vigas nuevas punteadas; Agregar (o Enter) las agrega con un "
+    "solo Ctrl+Z. Esc cancela.",
+    "losas_auto": "Una losa en cada paño cerrado por vigas y muros que no tiene losa. La "
+    "planta muestra las losas nuevas; Agregar (o Enter) las agrega con un solo Ctrl+Z. "
+    "Esc cancela.",
 }
 
 
@@ -857,6 +976,10 @@ class PanelHerramienta(QWidget):
         self.partir = QCheckBox("Partir en cada columna")
         capa.addWidget(self.encadenar)
         capa.addWidget(self.partir)
+        # Generación automática: cuántos se agregan y el botón que los agrega.
+        self.agregar = QPushButton(objectName="primario")
+        self.agregar.clicked.connect(dibujo.agregar_automaticos)
+        capa.addWidget(self.agregar)
         capa.addStretch()
         self.setMinimumWidth(240)
         self.seccion.activated.connect(self._elegir_seccion)
@@ -872,6 +995,7 @@ class PanelHerramienta(QWidget):
         h = self.dibujo.herramienta
         if h == "seleccionar":
             return
+        lista = LISTA_DE.get(h, h)
         o = self.dibujo.opciones
         mf = self.dibujo.estado.modelo()
         self.lbl_tipo.setText(TITULOS_NUEVO[h])
@@ -881,7 +1005,7 @@ class PanelHerramienta(QWidget):
         self.seccion.addItem("Automática", None)
         for s in mf.lista("secciones"):
             self.seccion.addItem(s["nombre"], s["id"])
-        self.seccion.setCurrentIndex(max(self.seccion.findData(o.seccion.get(h)), 0))
+        self.seccion.setCurrentIndex(max(self.seccion.findData(o.seccion.get(lista)), 0))
         self.seccion.blockSignals(False)
         self.material.blockSignals(True)
         self.material.clear()
@@ -891,24 +1015,31 @@ class PanelHerramienta(QWidget):
         self.material.setCurrentIndex(max(self.material.findData(o.material), 0))
         self.material.blockSignals(False)
         self.espesor.blockSignals(True)
-        self.espesor.setValue(o.espesor_losa if h == "losas" else o.espesor_muro)
+        self.espesor.setValue(o.espesor_losa if lista == "losas" else o.espesor_muro)
         self.espesor.blockSignals(False)
-        self.form.setRowVisible(self.seccion, h in ("vigas", "columnas"))
-        self.form.setRowVisible(self.material, h != "ejes")
-        self.form.setRowVisible(self.espesor, h in ("losas", "muros"))
+        self.form.setRowVisible(self.seccion, lista in ("vigas", "columnas"))
+        self.form.setRowVisible(self.material, h not in ("ejes", "grilla_ejes"))
+        self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
+        n = len(self.dibujo.previa())
+        self.agregar.setVisible(h in ("vigas_auto", "losas_auto"))
+        self.agregar.setEnabled(n > 0)
+        self.agregar.setText(
+            f"Agregar {n} {'viga' if lista == 'vigas' else 'losa'}{'' if n == 1 else 's'}"
+        )
         self.encadenar.setVisible(h in ("vigas", "muros"))
         self.encadenar.setChecked(o.encadenar)
         self.partir.setVisible(h == "vigas")
         self.partir.setChecked(o.partir_en_columnas)
 
     def _elegir_seccion(self, i: int) -> None:
-        self.dibujo.opciones.seccion[self.dibujo.herramienta] = self.seccion.itemData(i)
+        h = self.dibujo.herramienta
+        self.dibujo.opciones.seccion[LISTA_DE.get(h, h)] = self.seccion.itemData(i)
 
     def _elegir_material(self, i: int) -> None:
         self.dibujo.opciones.material = self.material.itemData(i)
 
     def _elegir_espesor(self, v: float) -> None:
-        if self.dibujo.herramienta == "losas":
+        if LISTA_DE.get(self.dibujo.herramienta, self.dibujo.herramienta) == "losas":
             self.dibujo.opciones.espesor_losa = v
         else:
             self.dibujo.opciones.espesor_muro = v

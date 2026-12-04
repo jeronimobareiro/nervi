@@ -172,6 +172,15 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `pilote` | Pilotes | reservado | Fundaciones profundas (#88) |
 | `tanque` | Tanque | reservado | Tanques (#89) |
 | `contencion` | Muro de contención | reservado | Muros de contención (#89) |
+| `grilla_ejes` | Grilla de ejes | en uso | Barra de dibujo del edificio: grilla de ejes en un paso (Idea 5, M14) |
+| `vigas_auto` | Vigas automáticas | en uso | Barra de dibujo del edificio: vigas sobre los ejes entre columnas (Idea 5, M15) |
+| `losas_auto` | Losas automáticas | en uso | Barra de dibujo del edificio: losas en los paños cerrados (Idea 5, M16) |
+| `mover` | Mover | reservado | Mover con punto base y destino (Idea 5, M4) |
+| `filtro` | Elegir por filtro | reservado | Elegir por tipo, sección, material o piso (Idea 5, M2) |
+| `revision_geometria` | Revisión de geometría | reservado | Revisión de geometría del modelo (Idea 5, M32) |
+| `fusionar` | Fusionar nudos | en uso | Pestaña *Revisión de geometría*: *Fusionar N nudos cercanos* (Idea 5, M33) |
+| `planta_tipo` | Planta tipo | reservado | Plantas tipo vinculadas (Idea 5, M36) |
+| `reemplazar` | Reemplazar en todo el modelo | reservado | Reemplazar una sección o material en todo el modelo (Idea 5, M37) |
 
 ### Cargas
 

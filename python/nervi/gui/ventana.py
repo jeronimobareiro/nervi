@@ -1013,6 +1013,8 @@ class Ventana(QMainWindow):
             )
             grupo_h.addButton(b)
             botones_h[clave] = b
+            if clave == "grilla_ejes":
+                g.addSpacing(10)  # generación automática (Idea 5), aparte del dibujo
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(6)
@@ -1086,6 +1088,26 @@ class Ventana(QMainWindow):
         else:
             self.planta.dibujo.elegir(clave)
             self.planta.setFocus()
+            if clave == "grilla_ejes":
+                self.abrir_grilla()
+
+    def abrir_grilla(self):
+        """Ventana emergente *Grilla de ejes* (Idea 5, M14), no modal: la planta muestra
+        los ejes nuevos mientras se escribe. Al cerrarla se vuelve a Seleccionar."""
+        from .generacion import DialogoGrilla
+
+        dibujo = self.planta.dibujo
+        if dibujo.herramienta != "grilla_ejes":
+            self.elegir_herramienta("grilla_ejes")
+            return self._grilla
+        dialogo = DialogoGrilla(dibujo, self)
+        dialogo.setAttribute(Qt.WA_DeleteOnClose)
+        dialogo.finished.connect(
+            lambda _: dibujo.elegir("seleccionar") if dibujo.herramienta == "grilla_ejes" else None
+        )
+        dialogo.show()
+        self._grilla = dialogo
+        return dialogo
 
     def alternar_orto(self) -> None:
         """F8: Orto del lienzo del modo que se ve."""
@@ -1202,6 +1224,7 @@ class Ventana(QMainWindow):
         # Geometría y Cargas del edificio: las tablas del modelo físico.
         self.tablas_edificio = TablasEdificio(self.edificio)
         self.tablas_edificio.setDocumentMode(True)
+        self.tablas_edificio.revision.ver.connect(self.ver_en_planta)
         tabs.addTab(self.tablas_edificio, "Edificio")
 
         # Cálculo junta el análisis y sus resultados: en el pórtico, Reacciones, Fuerzas
@@ -1838,6 +1861,13 @@ class Ventana(QMainWindow):
             self.ir_a_etapa(MODELO)
         self.tablas_edificio.mostrar(lista)
 
+    def ver_en_planta(self, x: float, y: float) -> None:
+        """Muestra la planta del edificio centrada y acercada en ``(x, y)`` (Ver de la
+        revisión de geometría)."""
+        if self.vistas.currentWidget() is not self.planta:
+            self.mostrar_vista("planta", animar=False)
+        self.planta.centrar(x, y)
+
     def _actualizar_edificio(self) -> None:
         """Árbol, selector de planta, ▲▼ y barra de estado del modo Edificio."""
         est = self.edificio
@@ -2377,6 +2407,7 @@ class Ventana(QMainWindow):
         self._actualizar_explorador()
         self._actualizar_resultados()
         self._actualizar_propiedades()
+        self.tablas_edificio.revision.repintar()
         self.vista.update()
         if self.botones_ventana is not None:
             self.botones_ventana.actualizar_iconos()
