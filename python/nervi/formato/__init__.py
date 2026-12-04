@@ -7,9 +7,10 @@ proyecto tiene datos de diseño (módulo ``diseno``, versión 3), el de
 ``dinamica.json`` si tiene datos de análisis modal y espectral (módulo ``dinamica``,
 versión 1), el de ``proyecto.json`` si tiene datos para la carátula (módulo
 ``proyecto``, versión 1), el de ``fisico.json`` si tiene modelo físico (módulo
-``fisico``, versión 1) y los miembros del ZIP que este programa no
-interpreta, que se conservan al volver a guardar. Cada módulo tiene su propia
-versión y sus migraciones (``docs/formato-nrv.md`` §3.1 y §6).
+``fisico``, versión 3), el de ``edificio.json`` si tiene combinaciones o datos
+modales propios del edificio (módulo ``edificio``, versión 1) y los miembros del
+ZIP que este programa no interpreta, que se conservan al volver a guardar. Cada
+módulo tiene su propia versión y sus migraciones (``docs/formato-nrv.md`` §3.1 y §6).
 
 >>> from nervi import formato
 >>> doc = formato.Documento.nuevo()
@@ -17,7 +18,7 @@ versión y sus migraciones (``docs/formato-nrv.md`` §3.1 y §6).
 'portico_2d'
 """
 
-from . import dinamica, diseno, fisico, historial, proyecto
+from . import dinamica, diseno, edificio, fisico, historial, proyecto
 from .contenedor import (
     MIMETYPE,
     MODULOS,
@@ -40,6 +41,7 @@ __all__ = [
     "desde_modelo",
     "dinamica",
     "diseno",
+    "edificio",
     "fisico",
     "guardar",
     "historial",

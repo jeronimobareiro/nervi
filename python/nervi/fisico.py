@@ -234,9 +234,19 @@ class ModeloFisico:
         *,
         nombre: str | None = None,
         angulo: float | None = None,
+        apoyo: str | None = None,
+        resortes: Sequence[float] | None = None,
+        articulada_base: bool = False,
+        articulada_cabeza: bool = False,
     ) -> int:
         """Columna en ``punto`` (planta) entre los pisos ``desde`` y ``hasta``.
-        ``angulo``: giro de la sección en planta, en grados, antihorario desde X."""
+        ``angulo``: giro de la sección en planta, en grados, antihorario desde X.
+
+        ``apoyo`` es el vínculo con la fundación si la columna arranca en la base:
+        ``"empotrado"`` (por omisión), ``"articulado"`` o ``"elastico"`` con
+        ``resortes`` ``[kx, ky, kz, krx, kry, krz]`` (kN/m y kN·m/rad, ejes
+        globales). ``articulada_base`` y ``articulada_cabeza`` liberan los dos
+        momentos de flexión en ese extremo de la columna (el torsor pasa)."""
         return self._agregar(
             "columnas",
             {
@@ -247,6 +257,10 @@ class ModeloFisico:
                 "seccion": seccion,
                 "material": material,
                 "angulo": angulo,
+                "apoyo": apoyo,
+                "resortes": None if resortes is None else [float(k) for k in resortes],
+                "articulada_base": articulada_base or None,
+                "articulada_cabeza": articulada_cabeza or None,
             },
         )
 
@@ -259,9 +273,12 @@ class ModeloFisico:
         material: int,
         *,
         nombre: str | None = None,
+        articulada_p1: bool = False,
+        articulada_p2: bool = False,
     ) -> int:
         """Viga del ``piso`` entre ``p1`` y ``p2`` (planta), con la cara superior en
-        el nivel del piso."""
+        el nivel del piso. ``articulada_p1`` y ``articulada_p2`` liberan los dos
+        momentos de flexión en ese extremo, en la cara del apoyo (el torsor pasa)."""
         return self._agregar(
             "vigas",
             {
@@ -271,6 +288,8 @@ class ModeloFisico:
                 "p2": _punto(p2),
                 "seccion": seccion,
                 "material": material,
+                "articulada_p1": articulada_p1 or None,
+                "articulada_p2": articulada_p2 or None,
             },
         )
 
@@ -313,9 +332,12 @@ class ModeloFisico:
         material: int,
         *,
         nombre: str | None = None,
+        apoyo: str | None = None,
+        resortes: Sequence[float] | None = None,
     ) -> int:
         """Muro sobre el eje ``p1``-``p2`` (planta) entre los pisos ``desde`` y
-        ``hasta``, de ``espesor`` en mm."""
+        ``hasta``, de ``espesor`` en mm. ``apoyo`` y ``resortes``: el vínculo con la
+        fundación, como en :meth:`agregar_columna`."""
         return self._agregar(
             "muros",
             {
@@ -326,6 +348,8 @@ class ModeloFisico:
                 "hasta": hasta,
                 "espesor": espesor,
                 "material": material,
+                "apoyo": apoyo,
+                "resortes": None if resortes is None else [float(k) for k in resortes],
             },
         )
 

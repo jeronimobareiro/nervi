@@ -56,6 +56,14 @@ def fisico_1_a_2(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def fisico_2_a_3(datos: Datos) -> Datos:
+    """``fisico`` 2 → 3: la versión 3 solo suma claves opcionales (``apoyo`` y
+    ``resortes`` de columnas y muros, articulaciones en los extremos de vigas y
+    columnas). Sin ellas, columnas y muros siguen empotrados en la base y las barras
+    continuas, como en la versión 2: el ``fisico.json`` no cambia."""
+    return dict(datos)
+
+
 #: módulo -> versión de origen -> función que lleva a la versión siguiente.
 MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "modelo": {},
@@ -63,7 +71,8 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "dinamica": {},
     "proyecto": {},
     "historial": {},
-    "fisico": {1: fisico_1_a_2},
+    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3},
+    "edificio": {},
 }
 
 

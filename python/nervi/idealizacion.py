@@ -32,6 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import _core
+from .formato import fisico as _fisico_fmt
 from .modelo3d import Modelo3D, ResultadoCaso3D
 from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA
 from .secciones import circular, rectangular
@@ -63,6 +64,24 @@ def combinaciones(norma: str = "ASCE 7-16") -> dict[str, dict[str, float]]:
         warnings.simplefilter("ignore", _comb.ModuloExperimentalWarning)
         combs = _comb.generar({c: c for c in CASOS}, norma=norma)
     return _comb.como_diccionario(combs)
+
+
+def masa_por_defecto(norma: str = "ASCE 7-16") -> dict[str, float]:
+    """Factores de los casos del edificio que se convierten en masa para el análisis
+    modal, según la norma de cargas ``norma`` (con ASCE 7-16, §12.7.2: toda la
+    permanente ``D``; la parte de ``L`` la agrega quien proyecta).
+
+    >>> masa_por_defecto()
+    {'D': 1.0}
+    """
+    from . import normas
+
+    modulo = normas.obtener("cargas", norma).cargar()
+    return dict(getattr(modulo, "FACTORES_MASA", {"D": 1.0}))
+
+
+#: Aceleración de la gravedad estándar, m/s² (CGPM 1901; la que usa ASCE 7).
+GRAVEDAD = 9.80665
 
 
 def __getattr__(nombre: str):
@@ -152,6 +171,38 @@ class ModeloCalculo:
     @property
     def n_barras(self) -> int:
         return len(self.origenes)
+
+    def resolver(
+        self,
+        combinaciones: dict[str, dict[str, float]] | None = None,
+        n_estaciones: int = 11,
+    ):
+        """Resuelve los casos ``D`` y ``L`` y las ``combinaciones`` (``{nombre:
+        {caso: factor}}``; por omisión las de :func:`combinaciones`) en Rust, en una
+        sola llamada. Los resultados de una combinación se piden con
+        ``res[nombre]`` como los de un caso y sus diagramas son exactos
+        (:meth:`nervi.Modelo3D.resolver`)."""
+        if combinaciones is None:
+            combinaciones = globals()["combinaciones"]()
+        return self.modelo.resolver(n_estaciones, combinaciones=combinaciones)
+
+    def modal(
+        self,
+        masa: dict[str, float] | None = None,
+        n_modos: int = 12,
+        metodo: str = "automatico",
+    ):
+        """Análisis modal del edificio: la masa sale de las cargas verticales de los
+        casos con los factores ``masa`` (por omisión :func:`masa_por_defecto`),
+        ``m = Fz · factor / g``, y en cada piso con diafragma queda concentrada en
+        su nudo maestro con su inercia de rotación (:meth:`nervi.Modelo3D.modal`).
+        Devuelve :class:`nervi.dinamica.ResultadosModal3D`; las masas quedan en
+        kN·s²/(unidad de longitud) y los periodos en s."""
+        if masa is None:
+            masa = masa_por_defecto()
+        n_modos = min(int(n_modos), max(1, 6 * len(self.nudos)))
+        self.modelo.masa_desde_casos(masa, gravedad=GRAVEDAD / A_METROS[self.longitud])
+        return self.modelo.modal(n_modos, metodo=metodo)
 
     def barras_de(self, lista: str, id: int) -> list[int]:
         """Barras en que se idealizó un elemento, en el orden de su eje (vacía si no
@@ -378,14 +429,48 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                 # h sobre y local: la dirección girada 90° de la del ancho b.
                 a = math.radians(el.get("angulo") or 0.0)
                 ref = (-math.sin(a), math.cos(a), 0.0)
+            lib = None
+            claves = _fisico_fmt.ARTICULACIONES[lista]
+            if el.get(claves[0]) or el.get(claves[1]):
+                if lista == "columnas":
+                    largo = nivel[el["hasta"]] - nivel[el["desde"]]
+                else:
+                    largo = math.dist(el["p1"], el["p2"])
+                # Solo en los extremos del elemento físico, no donde se partió.
+                en_i = bool(el.get(claves[0])) and float(fila[4]) <= tol
+                en_j = bool(el.get(claves[1])) and float(fila[5]) >= largo - tol
+                if en_i or en_j:
+                    lib = [False] * 12
+                    lib[4] = lib[5] = en_i
+                    lib[10] = lib[11] = en_j
             k = m.agregar_barra(
-                i, j, E, G, seccion=sec, referencia=ref, brazo_i=bi or None, brazo_j=bj or None
+                i,
+                j,
+                E,
+                G,
+                seccion=sec,
+                referencia=ref,
+                liberaciones=lib,
+                brazo_i=bi or None,
+                brazo_j=bj or None,
             )
         if peso_propio and lista != "vigas":
             m.carga_uniforme("D", k, qz=-pesos[lista, el["id"]], ejes="global")
         origenes.append(OrigenBarra(lista, el["id"], float(fila[4]), float(fila[5]), bi, bj))
-    for n in s["apoyos"]:
-        m.apoyar(int(n))
+    # Vínculo con la fundación: el del elemento que arranca en cada apoyo.
+    # Resortes de kN/m y kN·m/rad a kN/(unidad) y kN·(unidad)/rad.
+    escala_k = (a_m, a_m, a_m, 1.0 / a_m, 1.0 / a_m, 1.0 / a_m)
+    apoyos: list[int] = []
+    for n, (tipo, origen) in zip(s["apoyos"].tolist(), s["origen_apoyos"].tolist(), strict=True):
+        el = filas_de[TIPOS[int(tipo)]][int(origen)]
+        vinculo = el.get("apoyo", "empotrado")
+        if vinculo == "empotrado":
+            m.apoyar(int(n))
+        elif vinculo == "articulado":
+            m.apoyar(int(n), rx=False, ry=False, rz=False)
+        else:
+            m.resorte(int(n), *(k * f for k, f in zip(el["resortes"], escala_k, strict=True)))
+        apoyos.append(int(n))
     maestros = {}
     for k_nivel, del_piso in s["diafragmas"]:
         maestros[pisos[k_nivel]] = m.diafragma(list(del_piso))
@@ -420,7 +505,7 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         m,
         origenes,
         nudos,
-        [int(n) for n in s["apoyos"]],
+        apoyos,
         maestros,
         {p: nivel[p] for p in pisos},
         avisos,

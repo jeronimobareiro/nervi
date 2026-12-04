@@ -37,3 +37,10 @@ ARTICULOS = {
 def combinaciones(grupos: dict[str, list[str]], opciones: dict) -> Iterator[Combinacion]:
     """Combinaciones de resistencia de §2.3.1 y §2.3.6 y las de servicio."""
     return combinaciones_con(grupos, opciones, ARTICULOS, _REF)
+
+
+#: Masa para el análisis modal del edificio, como factores de sus casos: el peso
+#: sísmico efectivo de ASCE 7-16 §12.7.2 incluye toda la carga permanente ``D``; la
+#: parte de la sobrecarga que se suma (25 % en áreas de depósito, tabiques, equipos)
+#: depende del destino y la elige quien proyecta.
+FACTORES_MASA = {"D": 1.0}
