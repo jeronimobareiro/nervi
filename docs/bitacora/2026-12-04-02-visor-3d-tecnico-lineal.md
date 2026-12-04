@@ -41,6 +41,10 @@ Aplicar la Idea 9 de la bitácora de ideas: que el 3D deje de verse "de caricatu
 - `docs/glosario.md`: ordenadas, trazo discontinuo y eje de proyecto.
 - README, sitio y `CONTRIBUTING.md` no cambian: lo que el usuario puede hacer es lo mismo, solo cambia cómo se ve.
 
+## Firma (DCO)
+
+- Jerónimo Bareiro autorizó por escrito en el hilo del proyecto, el 04/12/2026, que se agregue su firma a los commits de este trabajo («Firmalo por mi»). Se usó su correo `noreply` de GitHub, el mismo de sus firmas anteriores.
+
 ## Pendiente y problemas conocidos
 
 - Estilo B · Sólido CAD para las barras ya dimensionadas: cuando la etapa Dimensionamiento diga qué barras están dimensionadas (C5/U7), `Escena.dimensionadas` las marca y `dibujar` las extruye con su sección.
