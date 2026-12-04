@@ -87,7 +87,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `imprimir` | Imprimir | reservado | Memoria y láminas (#28, #95) |
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
-| `copiar` | Copiar | reservado | Edición gráfica, copiar plantas (#31, #73) |
+| `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73) |
 | `borrar` | Borrar | reservado | Tablas y edición gráfica (#31) |
 | `agregar` | Agregar | reservado | Tablas y listas |
 | `quitar` | Quitar | reservado | Tablas y listas |
@@ -175,8 +175,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `grilla_ejes` | Grilla de ejes | en uso | Barra de dibujo del edificio: grilla de ejes en un paso (Idea 5, M14) |
 | `vigas_auto` | Vigas automáticas | en uso | Barra de dibujo del edificio: vigas sobre los ejes entre columnas (Idea 5, M15) |
 | `losas_auto` | Losas automáticas | en uso | Barra de dibujo del edificio: losas en los paños cerrados (Idea 5, M16) |
-| `mover` | Mover | reservado | Mover con punto base y destino (Idea 5, M4) |
-| `filtro` | Elegir por filtro | reservado | Elegir por tipo, sección, material o piso (Idea 5, M2) |
+| `mover` | Mover | en uso | Barra de dibujo del edificio: mover lo elegido con punto base y destino (Idea 5, M4) |
+| `filtro` | Elegir por filtro | en uso | Propiedades: elegir por tipo, sección, material o piso (Idea 5, M2) |
 | `revision_geometria` | Revisión de geometría | reservado | Revisión de geometría del modelo (Idea 5, M32) |
 | `fusionar` | Fusionar nudos | en uso | Pestaña *Revisión de geometría*: *Fusionar N nudos cercanos* (Idea 5, M33) |
 | `planta_tipo` | Planta tipo | reservado | Plantas tipo vinculadas (Idea 5, M36) |
