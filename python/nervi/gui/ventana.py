@@ -1013,6 +1013,8 @@ class Ventana(QMainWindow):
             )
             grupo_h.addButton(b)
             botones_h[clave] = b
+            if clave == "grilla_ejes":
+                g.addSpacing(10)  # generación automática (Idea 5), aparte del dibujo
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(6)
@@ -1086,6 +1088,26 @@ class Ventana(QMainWindow):
         else:
             self.planta.dibujo.elegir(clave)
             self.planta.setFocus()
+            if clave == "grilla_ejes":
+                self.abrir_grilla()
+
+    def abrir_grilla(self):
+        """Ventana emergente *Grilla de ejes* (Idea 5, M14), no modal: la planta muestra
+        los ejes nuevos mientras se escribe. Al cerrarla se vuelve a Seleccionar."""
+        from .generacion import DialogoGrilla
+
+        dibujo = self.planta.dibujo
+        if dibujo.herramienta != "grilla_ejes":
+            self.elegir_herramienta("grilla_ejes")
+            return self._grilla
+        dialogo = DialogoGrilla(dibujo, self)
+        dialogo.setAttribute(Qt.WA_DeleteOnClose)
+        dialogo.finished.connect(
+            lambda _: dibujo.elegir("seleccionar") if dibujo.herramienta == "grilla_ejes" else None
+        )
+        dialogo.show()
+        self._grilla = dialogo
+        return dialogo
 
     def alternar_orto(self) -> None:
         """F8: Orto del lienzo del modo que se ve."""

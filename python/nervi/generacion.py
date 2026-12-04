@@ -105,6 +105,102 @@ def agregar_grilla(
     ``nombres_x`` o ``nombres_y`` den los suyos. Los verticales van de abajo hacia
     arriba y los horizontales de izquierda a derecha (la burbuja en ``p2``).
     Devuelve los ``id`` de los ejes nuevos, primero los verticales."""
+    ejes = ejes_grilla(
+        mf,
+        separaciones_x,
+        separaciones_y,
+        origen=origen,
+        vuelo=vuelo,
+        nombres_x=nombres_x,
+        nombres_y=nombres_y,
+    )
+
+    def cambio(m) -> list[int]:
+        return [m.agregar_eje(n, a, b) for n, a, b in ejes]
+
+    return _en_bloque(mf, cambio)
+
+
+def vigas_automaticas(
+    mf,
+    piso: int,
+    seccion: int,
+    material: int,
+    *,
+    tol: float | None = None,
+) -> list[int]:
+    """Agrega las vigas del ``piso`` sobre los ejes, entre columnas (M15).
+
+    Toma las columnas que llegan al piso desde abajo o que salen de él hacia arriba
+    y, en cada eje de replanteo, pone una viga entre cada par de columnas
+    consecutivas que caen sobre él, salvo donde ya hay una viga del piso sobre ese
+    eje. Devuelve los ``id`` de las vigas nuevas, en el orden de los ejes."""
+    tramos = tramos_vigas(mf, piso, tol=tol)
+
+    def cambio(m) -> list[int]:
+        return [m.agregar_viga(piso, a, b, seccion, material) for a, b in tramos]
+
+    return _en_bloque(mf, cambio)
+
+
+def losas_automaticas(
+    mf,
+    piso: int,
+    espesor: float,
+    material: int,
+    *,
+    tol: float | None = None,
+) -> list[int]:
+    """Agrega una losa de ``espesor`` (mm) en cada paño del ``piso`` cerrado por sus
+    vigas y por los muros que llegan a él, salvo en los que ya tienen losa (M16).
+
+    Los contornos son los mismos que da la herramienta *Losa* con un clic adentro
+    del paño (:func:`nervi.enganche.pano_en`). Devuelve los ``id`` de las losas
+    nuevas, de abajo hacia arriba y de izquierda a derecha."""
+    contornos = contornos_losas(mf, piso, tol=tol)
+
+    def cambio(m) -> list[int]:
+        return [m.agregar_losa(piso, c, espesor, material) for c in contornos]
+
+    return _en_bloque(mf, cambio)
+
+
+def tramos_vigas(mf, piso: int, *, tol: float | None = None) -> list[tuple]:
+    """Los tramos ``(p1, p2)`` que agregaría :func:`vigas_automaticas` (vista previa)."""
+    mf.nivel(piso)  # KeyError si el piso no existe
+    tol = tolerancia(mf) if tol is None else float(tol)
+    columnas = [
+        tuple(c["punto"]) for c in _lista(mf, "columnas") if piso in (c["desde"], c["hasta"])
+    ]
+    ejes = [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "ejes")]
+    existentes = [
+        (tuple(v["p1"]), tuple(v["p2"])) for v in _lista(mf, "vigas") if v["piso"] == piso
+    ]
+    return vigas_entre_columnas(ejes, columnas, existentes, tol)
+
+
+def contornos_losas(mf, piso: int, *, tol: float | None = None) -> list[list[tuple]]:
+    """Los contornos que agregaría :func:`losas_automaticas` (vista previa)."""
+    mf.nivel(piso)  # KeyError si el piso no existe
+    tol = tolerancia(mf) if tol is None else float(tol)
+    apoyos = [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "vigas") if e["piso"] == piso]
+    apoyos += [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "muros") if e["hasta"] == piso]
+    ocupados = [losa["contorno"] for losa in _lista(mf, "losas") if losa["piso"] == piso]
+    return panos_libres(apoyos, ocupados, tol)
+
+
+def ejes_grilla(
+    mf,
+    separaciones_x: Sequence[float],
+    separaciones_y: Sequence[float],
+    *,
+    origen: Sequence[float] = (0.0, 0.0),
+    vuelo: float = 1.0,
+    nombres_x: Sequence[str] | None = None,
+    nombres_y: Sequence[str] | None = None,
+) -> list[tuple[str, tuple, tuple]]:
+    """Los ejes ``(nombre, p1, p2)`` que agregaría :func:`agregar_grilla` (vista
+    previa), primero los verticales. Lanza ``ValueError`` como ella."""
     sx = [float(s) for s in separaciones_x]
     sy = [float(s) for s in separaciones_y]
     if any(not s > 0.0 for s in (*sx, *sy)):
@@ -137,68 +233,6 @@ def agregar_grilla(
     ny = nombres(nombres_y, _numeros(), len(ys))
     ya, yb = ys[0] - vuelo, ys[-1] + vuelo
     xa, xb = xs[0] - vuelo, xs[-1] + vuelo
-
-    def cambio(m) -> list[int]:
-        ids = [m.agregar_eje(n, (x, ya), (x, yb)) for n, x in zip(nx, xs, strict=True)]
-        ids += [m.agregar_eje(n, (xa, y), (xb, y)) for n, y in zip(ny, ys, strict=True)]
-        return ids
-
-    return _en_bloque(mf, cambio)
-
-
-def vigas_automaticas(
-    mf,
-    piso: int,
-    seccion: int,
-    material: int,
-    *,
-    tol: float | None = None,
-) -> list[int]:
-    """Agrega las vigas del ``piso`` sobre los ejes, entre columnas (M15).
-
-    Toma las columnas que llegan al piso desde abajo o que salen de él hacia arriba
-    y, en cada eje de replanteo, pone una viga entre cada par de columnas
-    consecutivas que caen sobre él, salvo donde ya hay una viga del piso sobre ese
-    eje. Devuelve los ``id`` de las vigas nuevas, en el orden de los ejes."""
-    mf.nivel(piso)  # KeyError si el piso no existe
-    tol = tolerancia(mf) if tol is None else float(tol)
-    columnas = [
-        tuple(c["punto"]) for c in _lista(mf, "columnas") if piso in (c["desde"], c["hasta"])
+    return [(n, (x, ya), (x, yb)) for n, x in zip(nx, xs, strict=True)] + [
+        (n, (xa, y), (xb, y)) for n, y in zip(ny, ys, strict=True)
     ]
-    ejes = [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "ejes")]
-    existentes = [
-        (tuple(v["p1"]), tuple(v["p2"])) for v in _lista(mf, "vigas") if v["piso"] == piso
-    ]
-    tramos = vigas_entre_columnas(ejes, columnas, existentes, tol)
-
-    def cambio(m) -> list[int]:
-        return [m.agregar_viga(piso, a, b, seccion, material) for a, b in tramos]
-
-    return _en_bloque(mf, cambio)
-
-
-def losas_automaticas(
-    mf,
-    piso: int,
-    espesor: float,
-    material: int,
-    *,
-    tol: float | None = None,
-) -> list[int]:
-    """Agrega una losa de ``espesor`` (mm) en cada paño del ``piso`` cerrado por sus
-    vigas y por los muros que llegan a él, salvo en los que ya tienen losa (M16).
-
-    Los contornos son los mismos que da la herramienta *Losa* con un clic adentro
-    del paño (:func:`nervi.enganche.pano_en`). Devuelve los ``id`` de las losas
-    nuevas, de abajo hacia arriba y de izquierda a derecha."""
-    mf.nivel(piso)  # KeyError si el piso no existe
-    tol = tolerancia(mf) if tol is None else float(tol)
-    apoyos = [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "vigas") if e["piso"] == piso]
-    apoyos += [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "muros") if e["hasta"] == piso]
-    ocupados = [losa["contorno"] for losa in _lista(mf, "losas") if losa["piso"] == piso]
-    contornos = panos_libres(apoyos, ocupados, tol)
-
-    def cambio(m) -> list[int]:
-        return [m.agregar_losa(piso, c, espesor, material) for c in contornos]
-
-    return _en_bloque(mf, cambio)

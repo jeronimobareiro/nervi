@@ -757,6 +757,82 @@ _LISTA = (
         '<path d="M8 3h3v14h7v3H4v-3h4z"/><path d="M14 9l4-4M14 13.5l6.5-6.5M17.5 14l3-3"/>',
         "Muros de contención (#89)",
     ),
+    _I(
+        "grilla_ejes",
+        "Grilla de ejes",
+        "Modelo físico",
+        '<circle cx="8" cy="4.5" r="2"/><circle cx="16" cy="4.5" r="2"/>'
+        '<path d="M8 6.5v14M16 6.5v14M3.5 11h17M3.5 17h17" stroke-dasharray="2.6 1.9"/>',
+        "Barra de dibujo del edificio: grilla de ejes en un paso (Idea 5, M14)",
+        en_uso=True,
+    ),
+    _I(
+        "vigas_auto",
+        "Vigas automáticas",
+        "Modelo físico",
+        '<rect x="2.5" y="13" width="4" height="7" rx=".6"/>'
+        '<rect x="17.5" y="13" width="4" height="7" rx=".6"/><path d="M6.5 14.5h11M6.5 17.5h11"/>'
+        '<path d="M12 2.5l1.1 2.9 2.9 1.1-2.9 1.1L12 10.5l-1.1-2.9L8 6.5l2.9-1.1z"/>',
+        "Barra de dibujo del edificio: vigas sobre los ejes entre columnas (Idea 5, M15)",
+        en_uso=True,
+    ),
+    _I(
+        "losas_auto",
+        "Losas automáticas",
+        "Modelo físico",
+        '<path d="M2.5 20.5l3-7h16l-3 7z"/><path d="M8 20.5l2-4.5M13.5 20.5l2-4.5"/>'
+        '<path d="M12 2.5l1.1 2.9 2.9 1.1-2.9 1.1L12 10.5l-1.1-2.9L8 6.5l2.9-1.1z"/>',
+        "Barra de dibujo del edificio: losas en los paños cerrados (Idea 5, M16)",
+        en_uso=True,
+    ),
+    _I(
+        "mover",
+        "Mover",
+        "Modelo físico",
+        '<path d="M12 3v18M3 12h18"/>'
+        '<path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+        "Mover con punto base y destino (Idea 5, M4)",
+    ),
+    _I(
+        "filtro",
+        "Elegir por filtro",
+        "Modelo físico",
+        '<path d="M3.5 4.5h17l-6.5 8v6l-4 2v-8z"/>',
+        "Elegir por tipo, sección, material o piso (Idea 5, M2)",
+    ),
+    _I(
+        "revision_geometria",
+        "Revisión de geometría",
+        "Modelo físico",
+        '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.2 15.2L20.5 20.5"/>'
+        '<path d="M7.6 10.6l2 2 3.4-4"/>',
+        "Revisión de geometría del modelo (Idea 5, M32)",
+    ),
+    _I(
+        "fusionar",
+        "Fusionar nudos",
+        "Modelo físico",
+        '<circle cx="5" cy="5.5" r="2"/><circle cx="5" cy="18.5" r="2"/>'
+        '<path d="M6.8 6.8l6.4 4M6.8 17.2l6.4-4"/><circle cx="17.5" cy="12" r="3.2"/>',
+        "Fusionar nudos cercanos con tolerancia (Idea 5, M33)",
+    ),
+    _I(
+        "planta_tipo",
+        "Planta tipo",
+        "Modelo físico",
+        '<path d="M3.5 5.5h12M3.5 12h12M3.5 18.5h12"/><path d="M18.5 5.5h2v13h-2"/>',
+        "Plantas tipo vinculadas (Idea 5, M36)",
+    ),
+    _I(
+        "reemplazar",
+        "Reemplazar en todo el modelo",
+        "Modelo físico",
+        '<rect x="3" y="3.5" width="7" height="7" rx="1"/>'
+        '<rect x="14" y="13.5" width="7" height="7" rx="1"/>'
+        '<path d="M13 6.5h4a1.5 1.5 0 0 1 1.5 1.5v3M16.5 9.5l2 2 2-2"/>'
+        '<path d="M11 17.5H7a1.5 1.5 0 0 1-1.5-1.5v-3M7.5 14.5l-2-2-2 2"/>',
+        "Reemplazar una sección o material en todo el modelo (Idea 5, M37)",
+    ),
     # --- Cargas ---
     _I(
         "cargas",

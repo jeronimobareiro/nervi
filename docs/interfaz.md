@@ -41,12 +41,12 @@ Las etapas son *Modelo › Cargas › Cálculo › Dimensionamiento* y *Memoria*
 | Zona | Modelo | Cargas | Cálculo | Dimensionamiento | Memoria |
 |---|---|---|---|---|---|
 | 2 · Barra contextual | Vista (Planta o Frente, 3D), Piso, Plantas con subir y bajar | Vista, Piso, Plantas con subir y bajar, Caso | Vista (3D, Paralela o Perspectiva), Diagrama, Combinación, Valores | Vista, Norma (ícono y desplegable), Editar armado (Idea 12) | Vista previa (Fase 4) |
-| 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro. Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
+| 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro; aparte, Grilla de ejes, Vigas automáticas y Losas automáticas (Idea 5). Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
 | 5 · Árbol | *Edificio*: pisos, ejes, columnas, vigas, losas, muros, materiales y secciones. *Estructura*: nudos, barras, apoyos, secciones | *Cargas*: casos, cargas por piso, losas del piso, combinaciones y variables del proyecto (barras: cargas y combinaciones) | *Cálculo*: estado, combinaciones (eligen el diagrama), casos y modelo de cálculo | *Dimensionamiento*: elementos con su estado cumple o no cumple, secciones | Capítulos |
 | 6 · Lienzo | Planta o frente sin resultados; dibujo y enganche | Planta con zonas tributarias y cargas del caso | 3D con diagramas; *Mostrar* Físico, Analítico o Ambos | Planta o frente con el estado de cada elemento | Páginas |
 | 7 · Propiedades | Geometría del elemento o panel de la herramienta | Solo las cargas (de la planta, la losa, la viga o el muro) | Datos y esfuerzos en la combinación que se ve (lectura) | Resumen del diseño del elemento (lectura); se edita en la ventana de armado | Datos de la carátula |
 | 8 · Tablas | Pisos, ejes, columnas, vigas, losas, muros, materiales y secciones, sin columnas de carga | Pisos y losas con sus cargas; casos, cargas y combinaciones | Por elemento, reacciones, desplazamientos, derivas, modelo de cálculo, revisión y dinámica | Diseño por elemento y verificaciones | — |
-| 10 · Emergentes | Gestor de plantas, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
+| 10 · Emergentes | Gestor de plantas, Grilla de ejes, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
 
 **Cargas en distintos niveles de un edificio** (pedido del 03/12/2026): se cargan en la etapa Cargas, en la planta que se ve, y se pasa de nivel con Plantas o Re Pág y Av Pág, como al dibujar en Modelo. Hoy el edificio solo tiene cargas de superficie en losas; las puntuales y repartidas sobre vigas, columnas y losas, y las lineales sobre losa, piden sumarlas al modelo físico, al `.nrv` y al modelo de cálculo generado antes de la interfaz (tarea U19 de la [hoja de ruta](hoja-de-ruta.md#línea-interfaz-u)). Hasta entonces quedan registradas acá y no se muestran.
 
@@ -124,7 +124,9 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 | Puntual, Repartida, Lineal en losa | Cargas (edificio) | `carga_puntual`, `carga_repartida`, `carga_lineal_losa` | — | pendiente (U19) |
 | Enganches (lista, Idea 2) | Modelo, Cargas | `enganches` y `enganche_*` | `ventana.MenuEnganches`, `dibujo.ENGANCHES` | hecho |
 | Orto (F8) | Modelo, Cargas | `orto` | `ICONOS_ENGANCHE` | hecho |
-| Herramientas M1 a M37 (Idea 5) | Modelo | las del catálogo que se elijan | — | pendiente (U8) |
+| Grilla de ejes (Idea 5, M14): abre su ventana emergente con vista previa en la planta | Modelo (edificio) | `grilla_ejes` | `dibujo.HERRAMIENTAS`, `gui.generacion.DialogoGrilla` | hecho |
+| Vigas automáticas y Losas automáticas (Idea 5, M15 y M16): vista previa punteada en la planta y *Agregar N* en el panel de la herramienta (o Enter), un solo Ctrl+Z | Modelo (edificio) | `vigas_auto`, `losas_auto` | `dibujo.HERRAMIENTAS`, `DibujoEdificio.agregar_automaticos` | hecho |
+| Resto del Modelo esencial (Idea 5: M1 a M5, M26, M32, M33, M36, M37) | Modelo | `mover`, `copiar`, `medir`, `filtro`, `revision_geometria`, `fusionar`, `planta_tipo`, `reemplazar` | — | aprobado en muestra (04/12/2026), en tandas (U8) |
 | Cotas y medición (Idea 1) | Modelo | `cotas`, `medir` | — | pendiente (U9) |
 
 ### Zona 4 · Riel de menús (transversal)
@@ -147,6 +149,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
 | Importar DXF | Modelo | `gui.importar` | hecho |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
+| Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
 | Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
