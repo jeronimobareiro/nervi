@@ -200,6 +200,7 @@ _LISTA = (
         '<path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5A1.5 1.5 0 0 0 3.5 5v9'
         'A1.5 1.5 0 0 0 5 15.5h3.5"/>',
         "Edición gráfica, copiar plantas (#31, #73)",
+        en_uso=True,
     ),
     _I(
         "borrar",
@@ -792,6 +793,7 @@ _LISTA = (
         '<path d="M12 3v18M3 12h18"/>'
         '<path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
         "Mover con punto base y destino (Idea 5, M4)",
+        en_uso=True,
     ),
     _I(
         "filtro",
@@ -799,6 +801,7 @@ _LISTA = (
         "Modelo físico",
         '<path d="M3.5 4.5h17l-6.5 8v6l-4 2v-8z"/>',
         "Elegir por tipo, sección, material o piso (Idea 5, M2)",
+        en_uso=True,
     ),
     _I(
         "revision_geometria",

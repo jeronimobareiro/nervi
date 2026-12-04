@@ -64,10 +64,17 @@ HERRAMIENTAS = {
     "grilla_ejes": ("grilla_ejes", "Grilla de ejes"),
     "vigas_auto": ("vigas_auto", "Vigas automáticas"),
     "losas_auto": ("losas_auto", "Losas automáticas"),
+    # Editar lo elegido (Idea 5, M4 y M5): punto base y destino.
+    "mover": ("mover", "Mover"),
+    "copiar": ("copiar", "Copiar"),
 }
 #: Herramientas de generación automática: muestran lo que agregarían y lo agregan
 #: con un botón (o Enter), sin enganche ni clics en la planta.
 AUTOMATICAS = ("grilla_ejes", "vigas_auto", "losas_auto")
+#: Herramientas que actúan sobre lo elegido con un punto base y un destino.
+TRANSFORMAR = ("mover", "copiar")
+#: Listas que se mueven y se copian.
+MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes")
 #: Lista del modelo cuyas opciones (sección, espesor) usa cada herramienta.
 LISTA_DE = {"vigas_auto": "vigas", "losas_auto": "losas"}
 #: Enganches que se prenden y apagan desde la barra, con su nombre. Todos menos Orto
@@ -277,6 +284,8 @@ class Dibujo(QObject):
         self.herramienta = herramienta
         self.cancelar()
         self._al_elegir(herramienta)
+        if self.herramienta != herramienta:
+            return  # _al_elegir eligió otra (por ejemplo, Mover sin nada elegido)
         self.lienzo.setCursor(Qt.ArrowCursor if herramienta == "seleccionar" else Qt.CrossCursor)
         self.cambiado.emit()
         self.lienzo.update()
@@ -528,12 +537,22 @@ class DibujoEdificio(Dibujo):
         #: (``None``: hay que calcularla) y ejes de la grilla en edición.
         self._previa: list | None = None
         self.ejes_previos: list[tuple[str, Punto, Punto]] = []
+        #: Elementos que mueve o copia la herramienta Mover o Copiar (M4, M5).
+        self.origen: list[tuple[str, int]] = []
         estado.cambiado.connect(self._invalidar)
 
     def _al_elegir(self, herramienta: str) -> None:
         self._previa = None
         self.ejes_previos = []
-        if herramienta != "seleccionar":
+        self.origen = []
+        if herramienta in TRANSFORMAR:
+            # P1: actúa sobre lo elegido; sin nada elegido, se avisa y se vuelve.
+            self.origen = [e for e in self.estado.elegidos if e[0] in MOVIBLES]
+            if not self.origen:
+                accion = "mover" if herramienta == "mover" else "copiar"
+                self.estado.mensaje.emit(f"Elegí primero los elementos a {accion}")
+                self.elegir("seleccionar")
+        elif herramienta != "seleccionar":
             self.estado.elegir(None)
 
     def cancelar(self) -> None:
@@ -662,6 +681,7 @@ class DibujoEdificio(Dibujo):
     def _pintar_debajo(self, p: QPainter, t) -> None:
         acento = QColor(estilo.ACENTO)
         self._pintar_previa(p, t, acento)
+        self._pintar_transformar(p, t, acento)
         if self._pano is not None:
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.12)
@@ -717,7 +737,12 @@ class DibujoEdificio(Dibujo):
         if self.estado.piso is None:
             self.estado.mensaje.emit("Agregá un piso antes de dibujar")
             return
-        if h == "columnas":
+        if h in TRANSFORMAR:
+            if not self.puntos:
+                self.puntos.append(p)  # punto base
+            elif not _cerca(p, self.puntos[0]):
+                self._transformar(p[0] - self.puntos[0][0], p[1] - self.puntos[0][1])
+        elif h == "columnas":
             self._crear_columnas([p])
         elif h == "losas":
             if not self.puntos:
@@ -745,6 +770,66 @@ class DibujoEdificio(Dibujo):
                 elif ok:
                     self.puntos = [p]
         self.planta.update()
+
+    def _transformar(self, dx: float, dy: float) -> bool:
+        """Mueve (y vuelve a Seleccionar con lo movido elegido) o copia (y sigue, desde
+        el mismo punto base, para hacer más copias) lo elegido en ``(dx, dy)``."""
+        origen = list(self.origen)
+        n = len(origen)
+        if self.herramienta == "mover":
+            texto = "Mover elemento" if n == 1 else f"Mover {n} elementos"
+            if not self.estado.aplicar(lambda mf: mf.mover(origen, dx, dy), texto):
+                return False
+            self.elegir("seleccionar")
+            self.estado.elegir_varios(origen)
+            return True
+        texto = "Copiar elemento" if n == 1 else f"Copiar {n} elementos"
+        if not self.estado.aplicar(lambda mf: mf.copiar(origen, dx, dy), texto):
+            return False
+        self.estado.elegir_varios(origen)  # sigue copiando lo mismo
+        self.origen = origen
+        return True
+
+    def formas_origen(self, mf: ModeloFisico) -> list[tuple[list[Punto], bool]]:
+        """La forma en planta de cada elemento de :attr:`origen` y si es cerrada."""
+        from ..seleccion import lado_columna
+
+        secciones = {x["id"]: x for x in mf.lista("secciones")}
+        formas: list[tuple[list[Punto], bool]] = []
+        for lista, id in self.origen:
+            try:
+                el = mf.elemento(lista, id)
+            except KeyError:
+                continue
+            if lista == "columnas":
+                x, y = el["punto"]
+                m = lado_columna(secciones[el["seccion"]], mf.longitud)
+                formas.append(
+                    ([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m)], True)
+                )
+            elif lista == "losas":
+                formas.append(([tuple(q) for q in el["contorno"]], True))
+            else:
+                formas.append(([tuple(el["p1"]), tuple(el["p2"])], False))
+        return formas
+
+    def _pintar_transformar(self, p: QPainter, t, acento: QColor) -> None:
+        """Lo elegido en el lugar al que iría, a trazos en el acento (Mover y Copiar)."""
+        if self.herramienta not in TRANSFORMAR or not self.puntos or self.cursor is None:
+            return
+        destino = self.enganche.punto if self.enganche is not None else t.a_modelo(self.cursor)
+        dx, dy = destino[0] - self.puntos[0][0], destino[1] - self.puntos[0][1]
+        relleno = QColor(estilo.ACENTO)
+        relleno.setAlphaF(0.12)
+        for forma, cerrada in self.formas_origen(self.estado.modelo()):
+            pts = [t.a_pantalla(x + dx, y + dy) for x, y in forma]
+            if cerrada:
+                p.setPen(QPen(acento, 1.5, Qt.DashLine))
+                p.setBrush(relleno)
+                p.drawPolygon(QPolygonF(pts))
+            else:
+                p.setPen(QPen(acento, 3, Qt.DashLine, Qt.FlatCap))
+                p.drawLine(pts[0], pts[1])
 
     def _cerca_en_pantalla(self, a: Punto, b: Punto) -> bool:
         t = self.planta.transformacion()
@@ -918,6 +1003,8 @@ TITULOS_NUEVO = {
     "grilla_ejes": "GRILLA DE EJES",
     "vigas_auto": "VIGAS AUTOMÁTICAS",
     "losas_auto": "LOSAS AUTOMÁTICAS",
+    "mover": "MOVER",
+    "copiar": "COPIAR",
 }
 AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
@@ -937,6 +1024,10 @@ AYUDAS = {
     "losas_auto": "Una losa en cada paño cerrado por vigas y muros que no tiene losa. La "
     "planta muestra las losas nuevas; Agregar (o Enter) las agrega con un solo Ctrl+Z. "
     "Esc cancela.",
+    "mover": "Mueve lo elegido: clic en el punto base y en el destino, o escribí la "
+    "distancia y Enter. Engancha como al dibujar; un solo Ctrl+Z. Esc cancela.",
+    "copiar": "Copia lo elegido: clic en el punto base y en cada destino (una copia por "
+    "clic, desde el mismo punto base). Cada copia se deshace con Ctrl+Z; Esc termina.",
 }
 
 
@@ -972,6 +1063,8 @@ class PanelHerramienta(QWidget):
         self.form.addRow("Sección", self.seccion)
         self.form.addRow("Material", self.material)
         self.form.addRow("Espesor", self.espesor)
+        self.lbl_cuenta = QLabel(objectName="tenue")
+        capa.addWidget(self.lbl_cuenta)
         self.encadenar = QCheckBox("Encadenar tramos")
         self.partir = QCheckBox("Partir en cada columna")
         capa.addWidget(self.encadenar)
@@ -1018,8 +1111,12 @@ class PanelHerramienta(QWidget):
         self.espesor.setValue(o.espesor_losa if lista == "losas" else o.espesor_muro)
         self.espesor.blockSignals(False)
         self.form.setRowVisible(self.seccion, lista in ("vigas", "columnas"))
-        self.form.setRowVisible(self.material, h not in ("ejes", "grilla_ejes"))
+        self.form.setRowVisible(self.material, h not in ("ejes", "grilla_ejes", *TRANSFORMAR))
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
+        n_origen = len(self.dibujo.origen)
+        self.lbl_cuenta.setVisible(h in TRANSFORMAR)
+        plural = "" if n_origen == 1 else "s"
+        self.lbl_cuenta.setText(f"{n_origen} elemento{plural} elegido{plural}")
         n = len(self.dibujo.previa())
         self.agregar.setVisible(h in ("vigas_auto", "losas_auto"))
         self.agregar.setEnabled(n > 0)
