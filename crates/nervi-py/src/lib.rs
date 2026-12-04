@@ -1049,6 +1049,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enganche::pano_en, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::cruces, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::partir, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::panos, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::panos_libres, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::vigas_entre_columnas, m)?)?;
     m.add(
         "VERSION_CONTRATO_IDEALIZACION",
         idealizacion::VERSION_CONTRATO_IDEALIZACION,

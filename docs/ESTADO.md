@@ -1,6 +1,6 @@
 # Estado actual del proyecto
 
-_Última actualización: 2026-12-04 · entrada [2026-12-04-01](bitacora/2026-12-04-01-modelo-generado-completo.md)_
+_Última actualización: 2026-12-04 · entrada [2026-12-04-02](bitacora/2026-12-04-02-generacion-automatica.md)_
 
 Este archivo es la foto de hoy. Se **reescribe** en cada aporte; la historia está en [`bitacora/`](bitacora/).
 
@@ -66,9 +66,11 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 - Controles en el CI: certificado de origen (DCO, `Signed-off-by` obligatorio desde la entrada 07) y licencias de dependencias (`cargo-deny`, `deny.toml`).
 - Sitio web público en https://jeronimobareiro.github.io/nervi/ (MkDocs + GitHub Pages, publicado solo desde `main`), en español, inglés (`/en/`), portugués (`/pt/`) y ruso (`/ru/`) con selector de idioma; el resto de la documentación se muestra en español con un aviso. Página "Casos verificados" generada desde `verification/`, vista previa al compartir (Open Graph) y Seguridad, Gobierno y Código de conducta traducidos (el resto de la documentación técnica sigue en español). La portada muestra la interfaz actual en tema claro y nocturno, y la hoja de ruta marca con íconos el estado de cada hito y tarea (✅ hecho, 🧪 experimental, 🚧 en desarrollo, ⬜ pendiente) y sus fechas tentativas siguen lo ya hecho. Páginas: portada, por qué Nervi (homenaje a Pier Luigi Nervi con fotos libres de Commons), descargar, primeros pasos, documentación técnica, hoja de ruta, participar y bitácora. No publica `ESTADO.md` ni `AGENTS.md`, y el armado falla si aparece el nombre anterior del proyecto.
 - Hoja de ruta para colaborar: issues en GitHub (#2 a #102) con etiquetas de fase, tamaño (`buen-primer-aporte`, `proyecto-academico`, `tesis-posible`) y área; el flujo "Organizar hoja de ruta" crea los hitos y asigna los issues. Corrió bien al integrar la visión ampliada (24/11/2026): los hitos de las fases 1 a 12 existen y todos los issues abiertos tienen el suyo.
+- **Generación automática del edificio** (Idea 5, *Modelo esencial*, tanda 1; entrada 2026-12-04-02, sin interfaz todavía): `ModeloFisico.agregar_grilla` arma la grilla de ejes en un paso con cantidad, separaciones y nombres (M14); `vigas_automaticas` pone una viga sobre cada eje entre columnas consecutivas del piso donde falta (M15) y `losas_automaticas` una losa en cada paño cerrado por vigas y muros que no tiene losa (M16), con los mismos contornos que la herramienta *Losa* con un clic. Todo o nada: si algo no es válido, el modelo no cambia. La geometría va en Rust (`nervi_core::planta`: `panos`, `panos_libres`, `vigas_entre_columnas`); 3280 vigas y 1600 losas en menos de 0,1 s cada una (`scripts/medir_generacion.py`). El edificio de referencia del #73 armado así da el mismo modelo de cálculo que armado a mano.
 
 ## En curso o bloqueado
 
+- **Idea 5, Modelo esencial** (U8): tanda 1 (M14, M15, M16 en el motor) hecha; la interfaz de esas herramientas espera la aprobación de la muestra visual (`nervi/gui/modelo-esencial/` en los archivos del proyecto). Siguen M32 y M33 (revisión de geometría y fusionar nudos, en Rust), M1 a M5, M26, M36 y M37. M30 espera C13.
 - **Instaladores**: el workflow de publicación ya genera el `.exe` de Windows y el AppImage de Linux (la descarga de `appimagetool` se arregló en la entrada 2026-11-10-05). Falta probarlos en equipos reales antes de la primera etiqueta `v0.1.0`; desde la entrada 2026-11-17-03 incluyen el visor 3D, y el workflow comprueba que esté dentro del ejecutable. El formato `.nrv` (contenedor 1, módulo `modelo` 1) se congela con esa etiqueta.
 - Firma de código de los instaladores: pendiente (SignPath Foundation o certificado).
 - **Memoria de cálculo** (#28): falta la revisión de formato por un docente o profesional, la figura de cargas y comprobar que el instalador la incluya. El capítulo de diseño de vigas y columnas ya está (entrada 2026-11-17-07) y el de análisis dinámico también (entrada 2026-11-19-02). La carátula nueva (logo de Nervi, patrón de isotipos, recuadro de datos) y la hoja de normativa de referencia también (misma entrada).
@@ -94,7 +96,7 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 
 ## Decisiones abiertas (las toma el usuario)
 
-- Herramientas de la etapa Modelo que entran (Idea 5, M1 a M37) y si la madera entra en la hoja de ruta (Idea 6); ver el cronograma en `hoja-de-ruta.md`.
+- Si la madera entra en la hoja de ruta (Idea 6); ver el cronograma en `hoja-de-ruta.md`. Las herramientas de la Idea 5 ya están decididas (Modelo esencial, 03/12/2026).
 
 - Dominio propio para el sitio (por ejemplo `nervi.lat`).
 

@@ -157,3 +157,59 @@ pub fn partir(
     let (a, b, c, d) = segmento;
     Ok(nervi_core::planta::partir([[a, b], [c, d]], &pts, tol))
 }
+
+type Poligono = Vec<(f64, f64)>;
+
+fn a_tuplas(p: Vec<[f64; 2]>) -> Poligono {
+    p.into_iter().map(|q| (q[0], q[1])).collect()
+}
+
+/// Todos los paños cerrados por los `segmentos` (M×4), cada uno como `pano_en`.
+#[pyfunction]
+pub fn panos(
+    py: Python<'_>,
+    segmentos_: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<Poligono>> {
+    let s = segmentos(&segmentos_)?;
+    let p = py.detach(|| nervi_core::planta::panos(&s, tol));
+    Ok(p.into_iter().map(a_tuplas).collect())
+}
+
+/// Los paños de los `segmentos` (M×4) que no caen dentro de los polígonos `ocupados`.
+#[pyfunction]
+pub fn panos_libres(
+    py: Python<'_>,
+    segmentos_: PyReadonlyArray2<'_, f64>,
+    ocupados: Vec<Vec<(f64, f64)>>,
+    tol: f64,
+) -> PyResult<Vec<Poligono>> {
+    let s = segmentos(&segmentos_)?;
+    let o: Vec<Vec<[f64; 2]>> = ocupados
+        .into_iter()
+        .map(|p| p.into_iter().map(|(x, y)| [x, y]).collect())
+        .collect();
+    let p = py.detach(|| nervi_core::planta::panos_libres(&s, &o, tol));
+    Ok(p.into_iter().map(a_tuplas).collect())
+}
+
+/// Vigas sobre los `ejes` (M×4) entre `columnas` (N×2) consecutivas, salvo donde ya
+/// hay una de las `existentes` (K×4). Devuelve los tramos `(x1, y1, x2, y2)`.
+#[pyfunction]
+pub fn vigas_entre_columnas(
+    py: Python<'_>,
+    ejes: PyReadonlyArray2<'_, f64>,
+    columnas: PyReadonlyArray2<'_, f64>,
+    existentes: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<(f64, f64, f64, f64)>> {
+    let e = segmentos(&ejes)?;
+    let v = segmentos(&existentes)?;
+    let c = columnas.as_array();
+    verificar_forma("columnas", c.shape(), &[c.nrows(), 2])?;
+    let pts: Vec<[f64; 2]> = (0..c.nrows()).map(|k| [c[[k, 0]], c[[k, 1]]]).collect();
+    let r = py.detach(|| nervi_core::planta::vigas_entre_columnas(&e, &pts, &v, tol));
+    Ok(r.into_iter()
+        .map(|[a, b]| (a[0], a[1], b[0], b[1]))
+        .collect())
+}

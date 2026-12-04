@@ -59,6 +59,9 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | planta (`PlantaEdificio`, gestor de plantas) | floor plan; story (in the floor manager) | planta; pavimento | план этажа; этаж |
 | altura de entrepiso, entrepiso | story height, floor-to-floor height | pé-direito estrutural, altura entre pisos | высота этажа |
 | eje de replanteo (`ejes`) | grid line | eixo (de locação) | разбивочная ось |
+| grilla de ejes (`agregar_grilla`) | grid (of grid lines) | malha de eixos | сетка осей |
+| generación automática (`generacion`) | automatic generation | geração automática | автоматическая генерация |
+| paño (`panos`) | bay, panel enclosed by beams | painel, vão fechado | ячейка, замкнутый пролёт |
 | losa (`losas`, `maciza`) | slab (solid) | laje (maciça) | плита (сплошная) |
 | muro (`muros`) | wall | parede, pilar-parede | стена |
 | contorno (`contorno`) | outline, boundary | contorno | контур |

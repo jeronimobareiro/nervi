@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pruebas de la geometría en planta de las herramientas de dibujo (`nervi_core::planta`).
 
-use nervi_core::planta::{cruces, pano_en, partir};
+use nervi_core::planta::{
+    cruces, dentro, pano_en, panos, panos_libres, partir, punto_interior, vigas_entre_columnas,
+};
 
 const TOL: f64 = 1e-6;
 
@@ -126,4 +128,121 @@ fn partir_en_columnas() {
     assert_eq!(t.len(), 2);
     assert!((t[0] - 0.5).abs() < 1e-12 && (t[1] - 0.75).abs() < 1e-12);
     assert!(partir([[0.0, 0.0], [12.0, 0.0]], &cols, 1e-9).len() == 1);
+}
+
+#[test]
+fn todos_los_panos() {
+    // Dos paños de 6 × 5 y un voladizo que no cierra nada.
+    let mut s = vigas();
+    s.push([[12.0, 5.0], [14.0, 7.0]]);
+    let p = panos(&s, TOL);
+    assert_eq!(p.len(), 2);
+    mismo_poligono(&p[0], &[[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]]);
+    mismo_poligono(&p[1], &[[6.0, 0.0], [12.0, 0.0], [12.0, 5.0], [6.0, 5.0]]);
+    // Cada paño es el mismo que da pano_en con un punto de adentro.
+    for q in &p {
+        let c = punto_interior(q).unwrap();
+        assert_eq!(pano_en(&s, c, TOL).as_deref(), Some(q.as_slice()));
+        assert!(area(q) > 0.0);
+    }
+}
+
+#[test]
+fn panos_en_l_triangulo_y_sin_cerrar() {
+    // L de 4 × 4 con un hueco de 2 × 2, y un triángulo aparte.
+    let l = [
+        [0.0, 0.0],
+        [4.0, 0.0],
+        [4.0, 2.0],
+        [2.0, 2.0],
+        [2.0, 4.0],
+        [0.0, 4.0],
+    ];
+    let t = [[10.0, 0.0], [13.0, 0.0], [10.0, 3.0]];
+    let mut s: Vec<[[f64; 2]; 2]> = Vec::new();
+    for pol in [&l[..], &t[..]] {
+        for k in 0..pol.len() {
+            s.push([pol[k], pol[(k + 1) % pol.len()]]);
+        }
+    }
+    s.push([[20.0, 0.0], [24.0, 0.0]]);
+    s.push([[24.0, 0.0], [24.0, 3.0]]);
+    let p = panos(&s, TOL);
+    assert_eq!(p.len(), 2);
+    assert!((area(&p[0]) - 12.0).abs() < 1e-12);
+    assert!((area(&p[1]) - 4.5).abs() < 1e-12);
+    assert!(panos(&[], TOL).is_empty());
+}
+
+#[test]
+fn panos_libres_saltan_las_losas_que_hay() {
+    let s = vigas();
+    let losa = vec![[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]];
+    let libres = panos_libres(&s, &[losa], TOL);
+    assert_eq!(libres.len(), 1);
+    mismo_poligono(
+        &libres[0],
+        &[[6.0, 0.0], [12.0, 0.0], [12.0, 5.0], [6.0, 5.0]],
+    );
+    // Una losa que cubre todo deja sin paños libres.
+    let todo = vec![[0.0, 0.0], [12.0, 0.0], [12.0, 5.0], [0.0, 5.0]];
+    assert!(panos_libres(&s, &[todo], TOL).is_empty());
+}
+
+#[test]
+fn punto_interior_y_dentro() {
+    let l = [
+        [0.0, 0.0],
+        [4.0, 0.0],
+        [4.0, 2.0],
+        [2.0, 2.0],
+        [2.0, 4.0],
+        [0.0, 4.0],
+    ];
+    let c = punto_interior(&l).unwrap();
+    assert!(dentro(c, &l));
+    assert_eq!(c, [2.0, 1.0]);
+    assert!(!dentro([3.0, 3.0], &l));
+    assert!(dentro([1.0, 3.0], &l));
+    assert!(punto_interior(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]).is_none());
+}
+
+#[test]
+fn vigas_automaticas_entre_columnas() {
+    // Ejes A, B, C (x = 0, 6, 12) verticales y 1, 2 (y = 0, 5) horizontales, con un
+    // poco de vuelo; columnas en los seis cruces menos (12, 5).
+    let ejes = [
+        [[0.0, -1.0], [0.0, 6.0]],
+        [[6.0, -1.0], [6.0, 6.0]],
+        [[12.0, -1.0], [12.0, 6.0]],
+        [[-1.0, 0.0], [13.0, 0.0]],
+        [[-1.0, 5.0], [13.0, 5.0]],
+    ];
+    let columnas = [
+        [0.0, 0.0],
+        [6.0, 0.0],
+        [12.0, 0.0],
+        [0.0, 5.0],
+        [6.0, 5.0],
+        [7.0, 2.0],
+    ];
+    let v = vigas_entre_columnas(&ejes, &columnas, &[], TOL);
+    assert_eq!(
+        v,
+        vec![
+            [[0.0, 0.0], [0.0, 5.0]],
+            [[6.0, 0.0], [6.0, 5.0]],
+            [[0.0, 0.0], [6.0, 0.0]],
+            [[6.0, 0.0], [12.0, 0.0]],
+            [[0.0, 5.0], [6.0, 5.0]],
+        ]
+    );
+    // Con una viga de punta a punta en el eje 1, ese eje no suma nada.
+    let hay = [[[0.0, 0.0], [12.0, 0.0]]];
+    let v = vigas_entre_columnas(&ejes, &columnas, &hay, TOL);
+    assert_eq!(v.len(), 3);
+    assert!(v.iter().all(|t| t[0][1] != 0.0 || t[1][1] != 0.0));
+    // Un eje repetido no duplica vigas.
+    let dos = [ejes[3], ejes[3]];
+    assert_eq!(vigas_entre_columnas(&dos, &columnas, &[], TOL).len(), 2);
 }

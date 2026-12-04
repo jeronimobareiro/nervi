@@ -28,7 +28,10 @@ __all__ = [
     "cruces",
     "geometria_planta",
     "pano_en",
+    "panos",
+    "panos_libres",
     "partir",
+    "vigas_entre_columnas",
 ]
 
 #: Tipos de enganche, de mayor a menor prioridad, con su nombre para la interfaz.
@@ -200,3 +203,30 @@ def partir(segmento: tuple[Punto, Punto], puntos, tol: float = 1e-6) -> list[flo
     (a, b), (c, d) = segmento
     p = np.asarray(list(puntos), dtype=float).reshape(-1, 2)
     return _core.partir((float(a), float(b), float(c), float(d)), p, float(tol))
+
+
+def panos(segmentos, tol: float = 1e-6) -> list[list[Punto]]:
+    """Todos los paños cerrados por ``segmentos``, cada uno como lo da :func:`pano_en`
+    con un punto de adentro, de abajo hacia arriba (``nervi_core::planta``).
+
+    >>> p = panos([((0, 0), (8, 0)), ((8, 0), (8, 3)), ((8, 3), (0, 3)), ((0, 3), (0, 0)),
+    ...            ((4, 0), (4, 3))])
+    >>> p[1]
+    [(4.0, 0.0), (8.0, 0.0), (8.0, 3.0), (4.0, 3.0)]
+    """
+    return _core.panos(_segmentos(segmentos), float(tol))
+
+
+def panos_libres(segmentos, ocupados, tol: float = 1e-6) -> list[list[Punto]]:
+    """Los paños de :func:`panos` que no caen dentro de ninguno de los polígonos
+    ``ocupados`` (las losas que ya hay)."""
+    oc = [[(float(q[0]), float(q[1])) for q in pol] for pol in ocupados]
+    return _core.panos_libres(_segmentos(segmentos), oc, float(tol))
+
+
+def vigas_entre_columnas(ejes, columnas, existentes=(), tol: float = 1e-6):
+    """Tramos ``(p1, p2)`` de viga sobre cada eje entre columnas consecutivas, salvo
+    donde ya hay una viga de ``existentes`` sobre el eje (``nervi_core::planta``)."""
+    c = np.asarray([(float(p[0]), float(p[1])) for p in columnas], dtype=float).reshape(-1, 2)
+    r = _core.vigas_entre_columnas(_segmentos(ejes), c, _segmentos(existentes), float(tol))
+    return [((x1, y1), (x2, y2)) for x1, y1, x2, y2 in r]
