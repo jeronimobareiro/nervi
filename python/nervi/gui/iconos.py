@@ -815,6 +815,7 @@ _LISTA = (
         '<circle cx="5" cy="5.5" r="2"/><circle cx="5" cy="18.5" r="2"/>'
         '<path d="M6.8 6.8l6.4 4M6.8 17.2l6.4-4"/><circle cx="17.5" cy="12" r="3.2"/>',
         "Fusionar nudos cercanos con tolerancia (Idea 5, M33)",
+        en_uso=True,
     ),
     _I(
         "planta_tipo",

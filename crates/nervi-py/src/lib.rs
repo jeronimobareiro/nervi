@@ -1052,6 +1052,12 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enganche::panos, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::panos_libres, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::vigas_entre_columnas, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::nudos_cercanos, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::agrupar, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::superpuestos, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::lados_sin_apoyo, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::losas_sin_apoyo, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::puntos_sin_apoyo, m)?)?;
     m.add(
         "VERSION_CONTRATO_IDEALIZACION",
         idealizacion::VERSION_CONTRATO_IDEALIZACION,

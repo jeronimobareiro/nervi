@@ -246,3 +246,52 @@ fn vigas_automaticas_entre_columnas() {
     let dos = [ejes[3], ejes[3]];
     assert_eq!(vigas_entre_columnas(&dos, &columnas, &[], TOL).len(), 2);
 }
+
+#[test]
+fn nudos_cercanos_y_agrupar() {
+    use nervi_core::planta::{agrupar, nudos_cercanos};
+    let p = [
+        [0.0, 0.0],
+        [0.004, 0.0],
+        [5.0, 5.0],
+        [5.0, 5.0],
+        [0.008, 0.003],
+        [9.0, 0.0],
+    ];
+    assert_eq!(nudos_cercanos(&p, 0.01), vec![(0, 1), (0, 4), (1, 4)]);
+    assert_eq!(nudos_cercanos(&p, 0.001), vec![]);
+    assert_eq!(agrupar(&p, 0.01), vec![0, 0, 2, 2, 0, 5]);
+    // En cadena: 0–1 y 1–2 a menos de tol aunque 0–2 esté más lejos.
+    let q = [[0.0, 0.0], [0.009, 0.0], [0.018, 0.0]];
+    assert_eq!(agrupar(&q, 0.01), vec![0, 0, 0]);
+}
+
+#[test]
+fn superpuestos_y_lados_sin_apoyo() {
+    use nervi_core::planta::{lados_sin_apoyo, puntos_sin_apoyo, superpuestos};
+    let s = [
+        [[0.0, 0.0], [6.0, 0.0]],
+        [[5.6, 0.0], [12.0, 0.0]],    // se superpone 0,4 con el primero
+        [[6.0, 0.0], [12.0, 0.0]],    // toca al primero en un punto: no
+        [[0.0, 0.0], [6.0, 0.0]],     // repetido, pero en otro piso
+        [[0.0, 0.002], [3.0, 0.002]], // casi encima del primero
+    ];
+    let r = superpuestos(&s, &[1, 1, 1, 2, 1], 0.01);
+    let pares: Vec<(usize, usize)> = r.iter().map(|&(i, j, _)| (i, j)).collect();
+    assert_eq!(pares, vec![(0, 1), (0, 4), (1, 2)]);
+    assert!((r[0].2 - 0.4).abs() < 1e-12);
+    // Losa de 0..12 x 0..5 con vigas abajo (en dos tramos), a la derecha y arriba.
+    let losa = [[0.0, 0.0], [12.0, 0.0], [12.0, 5.0], [0.0, 5.0]];
+    let apoyos = [
+        [[0.0, 0.0], [6.0, 0.0]],
+        [[6.0, 0.0], [12.0, 0.0]],
+        [[12.0, 0.0], [12.0, 5.0]],
+        [[0.0, 5.0], [8.0, 5.0]], // falta de 8 a 12 arriba
+    ];
+    assert_eq!(lados_sin_apoyo(&losa, &apoyos, 1e-6), vec![2, 3]);
+    let cols = [[0.0, 0.0], [3.0, 0.0], [7.0, 7.0]];
+    assert_eq!(
+        puntos_sin_apoyo(&cols, &[[0.0, 0.0]], &[[[2.0, 0.0], [4.0, 0.0]]], 1e-6),
+        vec![2]
+    );
+}

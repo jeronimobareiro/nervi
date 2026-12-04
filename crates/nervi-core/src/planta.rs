@@ -488,3 +488,224 @@ fn distancia_a_recta(p: [f64; 2], s: [[f64; 2]; 2]) -> f64 {
     }
     cruz(d, sub(p, s[0])).abs() / l
 }
+
+// --- Revisión de geometría (M32 y M33 de la Idea 5) ---------------------------------
+
+/// Grilla de celdas de lado `tol` con los índices de los puntos que caen en cada una.
+fn celdas(puntos: &[[f64; 2]], tol: f64) -> (f64, HashMap<(i64, i64), Vec<usize>>) {
+    let lado = tol.max(f64::MIN_POSITIVE);
+    let mut c: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (k, p) in puntos.iter().enumerate() {
+        c.entry(((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64))
+            .or_default()
+            .push(k);
+    }
+    (lado, c)
+}
+
+/// Pares `(i, j)` con `i < j` de puntos a una distancia `d` con `0 < d ≤ tol`: puntos
+/// que se quisieron iguales y no lo son (nudos cercanos). Los iguales no cuentan.
+/// Ordenados.
+pub fn nudos_cercanos(puntos: &[[f64; 2]], tol: f64) -> Vec<(usize, usize)> {
+    let (lado, c) = celdas(puntos, tol);
+    let mut pares = Vec::new();
+    for (i, p) in puntos.iter().enumerate() {
+        let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                if let Some(v) = c.get(&(ci + di, cj + dj)) {
+                    for &j in v {
+                        if j > i {
+                            let d = largo(sub(puntos[j], *p));
+                            if d > 0.0 && d <= tol {
+                                pares.push((i, j));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pares.sort_unstable();
+    pares
+}
+
+/// Fusionar nudos cercanos (M33): para cada punto, el índice del punto que lo
+/// representa. Los puntos a menos de `tol` (en cadena) forman un grupo y todos toman
+/// el primero del grupo en el orden dado; así quien llama decide quién manda (por
+/// ejemplo, las columnas antes que las vigas).
+pub fn agrupar(puntos: &[[f64; 2]], tol: f64) -> Vec<usize> {
+    let n = puntos.len();
+    let mut padre: Vec<usize> = (0..n).collect();
+    fn raiz(padre: &mut [usize], mut k: usize) -> usize {
+        while padre[k] != k {
+            padre[k] = padre[padre[k]];
+            k = padre[k];
+        }
+        k
+    }
+    let (lado, c) = celdas(puntos, tol);
+    for (i, p) in puntos.iter().enumerate() {
+        let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                if let Some(v) = c.get(&(ci + di, cj + dj)) {
+                    for &j in v {
+                        if j > i && largo(sub(puntos[j], *p)) <= tol {
+                            let (a, b) = (raiz(&mut padre, i), raiz(&mut padre, j));
+                            // El menor índice queda de raíz: el primero del grupo.
+                            let (a, b) = (a.min(b), a.max(b));
+                            padre[b] = a;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (0..n).map(|k| raiz(&mut padre, k)).collect()
+}
+
+/// Pares `(i, j)` de segmentos colineales que se superponen en más de `tol` (vigas o
+/// muros dibujados dos veces o encimados), con el largo superpuesto. Solo se comparan
+/// segmentos del mismo `grupo` (el piso). Ordenados por `(i, j)`.
+pub fn superpuestos(
+    segmentos: &[[[f64; 2]; 2]],
+    grupo: &[i64],
+    tol: f64,
+) -> Vec<(usize, usize, f64)> {
+    let mut por_grupo: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (k, &g) in grupo.iter().enumerate() {
+        por_grupo.entry(g).or_default().push(k);
+    }
+    let mut salida = Vec::new();
+    for ids in por_grupo.values() {
+        for (x, &i) in ids.iter().enumerate() {
+            let [a, b] = segmentos[i];
+            let d = sub(b, a);
+            let l = largo(d);
+            if l == 0.0 {
+                continue;
+            }
+            let u = [d[0] / l, d[1] / l];
+            let (x0, x1) = (a[0].min(b[0]) - tol, a[0].max(b[0]) + tol);
+            let (y0, y1) = (a[1].min(b[1]) - tol, a[1].max(b[1]) + tol);
+            for &j in &ids[x + 1..] {
+                let [c, e] = segmentos[j];
+                if c[0].max(e[0]) < x0
+                    || c[0].min(e[0]) > x1
+                    || c[1].max(e[1]) < y0
+                    || c[1].min(e[1]) > y1
+                    || distancia_a_recta(c, segmentos[i]) > tol
+                    || distancia_a_recta(e, segmentos[i]) > tol
+                {
+                    continue;
+                }
+                // Intervalo de j proyectado sobre la recta de i.
+                let tc = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1];
+                let te = (e[0] - a[0]) * u[0] + (e[1] - a[1]) * u[1];
+                let solape = l.min(tc.max(te)) - 0.0_f64.max(tc.min(te));
+                if solape > tol {
+                    salida.push((i.min(j), i.max(j), solape));
+                }
+            }
+        }
+    }
+    salida.sort_by_key(|p| (p.0, p.1));
+    salida
+}
+
+/// ¿Qué lados del polígono `contorno` no están apoyados en ningún `apoyo` (vigas y
+/// muros)? Un lado está apoyado si los apoyos colineales con él (a menos de `tol`)
+/// lo cubren entero, salvo huecos de hasta `tol`. Devuelve los índices `k` de los
+/// lados `contorno[k] → contorno[k + 1]` sin apoyo.
+pub fn lados_sin_apoyo(contorno: &[[f64; 2]], apoyos: &[[[f64; 2]; 2]], tol: f64) -> Vec<usize> {
+    let m = contorno.len();
+    (0..m)
+        .filter(|&k| {
+            let lado = [contorno[k], contorno[(k + 1) % m]];
+            let d = sub(lado[1], lado[0]);
+            let l = largo(d);
+            if l <= tol {
+                return false;
+            }
+            let u = [d[0] / l, d[1] / l];
+            let mut tramos: Vec<(f64, f64)> = apoyos
+                .iter()
+                .filter(|s| {
+                    distancia_a_recta(s[0], lado) <= tol && distancia_a_recta(s[1], lado) <= tol
+                })
+                .map(|s| {
+                    let t0 = (s[0][0] - lado[0][0]) * u[0] + (s[0][1] - lado[0][1]) * u[1];
+                    let t1 = (s[1][0] - lado[0][0]) * u[0] + (s[1][1] - lado[0][1]) * u[1];
+                    (t0.min(t1), t0.max(t1))
+                })
+                .collect();
+            tramos.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut cubierto = 0.0_f64;
+            for (t0, t1) in tramos {
+                if t0 > cubierto + tol {
+                    break;
+                }
+                cubierto = cubierto.max(t1);
+            }
+            cubierto < l - tol
+        })
+        .collect()
+}
+
+/// ¿Qué `puntos` no tienen debajo ni un punto de `apoyos` ni un segmento de
+/// `segmentos` a menos de `tol`? (columnas que no nacen de una columna ni de un muro
+/// del piso de abajo). Devuelve sus índices.
+pub fn puntos_sin_apoyo(
+    puntos: &[[f64; 2]],
+    apoyos: &[[f64; 2]],
+    segmentos: &[[[f64; 2]; 2]],
+    tol: f64,
+) -> Vec<usize> {
+    let (lado, c) = celdas(apoyos, tol);
+    (0..puntos.len())
+        .filter(|&i| {
+            let p = puntos[i];
+            let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+            let en_punto = (-1..=1).any(|di| {
+                (-1..=1).any(|dj| {
+                    c.get(&(ci + di, cj + dj))
+                        .is_some_and(|v| v.iter().any(|&j| largo(sub(apoyos[j], p)) <= tol))
+                })
+            });
+            !en_punto && !segmentos.iter().any(|&s| sobre(p, s, tol).is_some())
+        })
+        .collect()
+}
+
+/// [`lados_sin_apoyo`] de varias losas de un mismo piso con los mismos `apoyos`: para
+/// cada contorno, solo se miran los apoyos que tocan su rectángulo envolvente.
+pub fn losas_sin_apoyo(
+    contornos: &[Vec<[f64; 2]>],
+    apoyos: &[[[f64; 2]; 2]],
+    tol: f64,
+) -> Vec<Vec<usize>> {
+    contornos
+        .iter()
+        .map(|c| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for q in c {
+                x0 = x0.min(q[0]);
+                y0 = y0.min(q[1]);
+                x1 = x1.max(q[0]);
+                y1 = y1.max(q[1]);
+            }
+            let cerca: Vec<[[f64; 2]; 2]> = apoyos
+                .iter()
+                .filter(|s| {
+                    s[0][0].max(s[1][0]) >= x0 - tol
+                        && s[0][0].min(s[1][0]) <= x1 + tol
+                        && s[0][1].max(s[1][1]) >= y0 - tol
+                        && s[0][1].min(s[1][1]) <= y1 + tol
+                })
+                .copied()
+                .collect();
+            lados_sin_apoyo(c, &cerca, tol)
+        })
+        .collect()
+}

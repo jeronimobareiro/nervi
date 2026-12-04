@@ -178,7 +178,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `mover` | Mover | reservado | Mover con punto base y destino (Idea 5, M4) |
 | `filtro` | Elegir por filtro | reservado | Elegir por tipo, sección, material o piso (Idea 5, M2) |
 | `revision_geometria` | Revisión de geometría | reservado | Revisión de geometría del modelo (Idea 5, M32) |
-| `fusionar` | Fusionar nudos | reservado | Fusionar nudos cercanos con tolerancia (Idea 5, M33) |
+| `fusionar` | Fusionar nudos | en uso | Pestaña *Revisión de geometría*: *Fusionar N nudos cercanos* (Idea 5, M33) |
 | `planta_tipo` | Planta tipo | reservado | Plantas tipo vinculadas (Idea 5, M36) |
 | `reemplazar` | Reemplazar en todo el modelo | reservado | Reemplazar una sección o material en todo el modelo (Idea 5, M37) |
 

@@ -213,3 +213,91 @@ pub fn vigas_entre_columnas(
         .map(|[a, b]| (a[0], a[1], b[0], b[1]))
         .collect())
 }
+
+fn puntos(p: &PyReadonlyArray2<'_, f64>, nombre: &str) -> PyResult<Vec<[f64; 2]>> {
+    let p = p.as_array();
+    verificar_forma(nombre, p.shape(), &[p.nrows(), 2])?;
+    Ok((0..p.nrows()).map(|k| [p[[k, 0]], p[[k, 1]]]).collect())
+}
+
+/// Pares de `puntos` (N×2) a una distancia entre 0 (sin incluir) y `tol`.
+#[pyfunction]
+pub fn nudos_cercanos(
+    py: Python<'_>,
+    puntos_: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<(usize, usize)>> {
+    let p = puntos(&puntos_, "puntos")?;
+    Ok(py.detach(|| nervi_core::planta::nudos_cercanos(&p, tol)))
+}
+
+/// Representante de cada punto (N×2) al fusionar los que están a menos de `tol`.
+#[pyfunction]
+pub fn agrupar(
+    py: Python<'_>,
+    puntos_: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<usize>> {
+    let p = puntos(&puntos_, "puntos")?;
+    Ok(py.detach(|| nervi_core::planta::agrupar(&p, tol)))
+}
+
+/// Pares de `segmentos` (M×4) del mismo `grupo` que se superponen, con el largo.
+#[pyfunction]
+pub fn superpuestos(
+    py: Python<'_>,
+    segmentos_: PyReadonlyArray2<'_, f64>,
+    grupo: Vec<i64>,
+    tol: f64,
+) -> PyResult<Vec<(usize, usize, f64)>> {
+    let s = segmentos(&segmentos_)?;
+    if grupo.len() != s.len() {
+        return Err(PyValueError::new_err(
+            "grupo tiene que tener un valor por segmento",
+        ));
+    }
+    Ok(py.detach(|| nervi_core::planta::superpuestos(&s, &grupo, tol)))
+}
+
+/// Lados del `contorno` (N×2) sin viga ni muro de `apoyos` (M×4) debajo.
+#[pyfunction]
+pub fn lados_sin_apoyo(
+    contorno: PyReadonlyArray2<'_, f64>,
+    apoyos: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<usize>> {
+    let c = puntos(&contorno, "contorno")?;
+    let a = segmentos(&apoyos)?;
+    Ok(nervi_core::planta::lados_sin_apoyo(&c, &a, tol))
+}
+
+/// `puntos` (N×2) sin ningún punto de `apoyos` (K×2) ni segmento (M×4) debajo.
+#[pyfunction]
+pub fn puntos_sin_apoyo(
+    py: Python<'_>,
+    puntos_: PyReadonlyArray2<'_, f64>,
+    apoyos: PyReadonlyArray2<'_, f64>,
+    segmentos_: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<usize>> {
+    let p = puntos(&puntos_, "puntos")?;
+    let a = puntos(&apoyos, "apoyos")?;
+    let s = segmentos(&segmentos_)?;
+    Ok(py.detach(|| nervi_core::planta::puntos_sin_apoyo(&p, &a, &s, tol)))
+}
+
+/// [`lados_sin_apoyo`] de varios `contornos` con los mismos `apoyos` (M×4).
+#[pyfunction]
+pub fn losas_sin_apoyo(
+    py: Python<'_>,
+    contornos: Vec<Vec<(f64, f64)>>,
+    apoyos: PyReadonlyArray2<'_, f64>,
+    tol: f64,
+) -> PyResult<Vec<Vec<usize>>> {
+    let c: Vec<Vec<[f64; 2]>> = contornos
+        .into_iter()
+        .map(|p| p.into_iter().map(|(x, y)| [x, y]).collect())
+        .collect();
+    let a = segmentos(&apoyos)?;
+    Ok(py.detach(|| nervi_core::planta::losas_sin_apoyo(&c, &a, tol)))
+}

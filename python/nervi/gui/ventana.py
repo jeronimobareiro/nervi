@@ -1224,6 +1224,7 @@ class Ventana(QMainWindow):
         # Geometría y Cargas del edificio: las tablas del modelo físico.
         self.tablas_edificio = TablasEdificio(self.edificio)
         self.tablas_edificio.setDocumentMode(True)
+        self.tablas_edificio.revision.ver.connect(self.ver_en_planta)
         tabs.addTab(self.tablas_edificio, "Edificio")
 
         # Cálculo junta el análisis y sus resultados: en el pórtico, Reacciones, Fuerzas
@@ -1856,6 +1857,13 @@ class Ventana(QMainWindow):
             self.ir_a_etapa(MODELO)
         self.tablas_edificio.mostrar(lista)
 
+    def ver_en_planta(self, x: float, y: float) -> None:
+        """Muestra la planta del edificio centrada y acercada en ``(x, y)`` (Ver de la
+        revisión de geometría)."""
+        if self.vistas.currentWidget() is not self.planta:
+            self.mostrar_vista("planta", animar=False)
+        self.planta.centrar(x, y)
+
     def _actualizar_edificio(self) -> None:
         """Árbol, selector de planta, ▲▼ y barra de estado del modo Edificio."""
         est = self.edificio
@@ -2395,6 +2403,7 @@ class Ventana(QMainWindow):
         self._actualizar_explorador()
         self._actualizar_resultados()
         self._actualizar_propiedades()
+        self.tablas_edificio.revision.repintar()
         self.vista.update()
         if self.botones_ventana is not None:
             self.botones_ventana.actualizar_iconos()

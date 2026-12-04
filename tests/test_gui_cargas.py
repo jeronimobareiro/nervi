@@ -161,12 +161,15 @@ def test_tablas_de_cargas_solo_pisos_y_losas(ventana):
     v = ventana
     t = v.tablas_edificio
     visibles = [k for k in range(t.count()) if t.isTabVisible(k)]
-    assert len(visibles) == len(t.ORDEN)
+    assert len(visibles) == len(t.ORDEN) + 1  # y la Revisión de geometría
     losas = t.editores["losas"].tabla
     col = [c.clave for c in edificio.COLUMNAS["losas"]].index("sobrecarga")
     assert losas.isColumnHidden(col)
     v.ir_a_etapa(etapas.CARGAS)
-    assert [t.ORDEN[k] for k in range(t.count()) if t.isTabVisible(k)] == ["pisos", "losas"]
+    assert [t.widget(k).lista for k in range(t.count()) if t.isTabVisible(k)] == [
+        "pisos",
+        "losas",
+    ]
     assert not losas.isColumnHidden(col)
     assert losas.isColumnHidden([c.clave for c in edificio.COLUMNAS["losas"]].index("contorno"))
 

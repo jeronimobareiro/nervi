@@ -3,7 +3,8 @@
 
 Arma una planta de ``vanos x vanos`` paños de 6 x 5 m: la grilla de ejes en un paso
 (M14), una columna en cada cruce, las vigas automáticas (M15) y las losas
-automáticas (M16), y mide cada paso. Además mide la herramienta *Losa* con un clic
+automáticas (M16), y mide cada paso, más la revisión de geometría (M32) y la fusión
+de nudos (M33) del resultado. Además mide la herramienta *Losa* con un clic
 (``pano_en``) en paños al azar y comprueba que cada losa automática es el paño que
 da ``pano_en`` con un punto de adentro.
 
@@ -102,6 +103,19 @@ def main() -> None:
         cy = sum(q[1] for q in contorno) / len(contorno)
         assert pano_en(seg, (cx, cy)) == contorno
     print("  Cada losa automática es el paño de la herramienta Losa: sí")
+    # Revisión de geometría (M32) y fusión de nudos (M33) sobre la misma planta.
+    if hasattr(mf, "revisar_geometria"):
+        t0 = time.perf_counter()
+        problemas = mf.revisar_geometria()
+        t_rev = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        r = mf.fusionar_nudos()
+        t_fus = time.perf_counter() - t0
+        n = len(mf)
+        print(f"  Revisión de geometría (M32): {t_rev * 1e3:6.2f} ms, {n} elementos, ", end="")
+        print(f"{len(problemas)} problemas")
+        print(f"  Fusionar nudos (M33):        {t_fus * 1e3:6.2f} ms, {r['puntos']} movidos")
+        assert problemas == [] and r["puntos"] == 0
 
 
 if __name__ == "__main__":

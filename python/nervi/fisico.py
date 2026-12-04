@@ -189,6 +189,20 @@ class ModeloFisico:
 
         return losas_automaticas(self, piso, espesor, material, tol=tol)
 
+    # --- Control de calidad (Idea 5: M32 y M33) --------------------------------------
+    def revisar_geometria(self, tolerancia: float | None = None, largo_minimo: float | None = None):
+        """Problemas de geometría (M32): ver :func:`nervi.revision_geometria.revisar`."""
+        from .revision_geometria import revisar
+
+        return revisar(self, tolerancia, largo_minimo)
+
+    def fusionar_nudos(self, tolerancia: float | None = None) -> dict[str, int]:
+        """Fusionar nudos cercanos (M33): ver
+        :func:`nervi.revision_geometria.fusionar_nudos`."""
+        from .revision_geometria import fusionar_nudos
+
+        return fusionar_nudos(self, tolerancia)
+
     def __len__(self) -> int:
         """Cantidad de elementos estructurales (columnas, vigas, losas y muros)."""
         return sum(len(self._datos[k]) for k in ("columnas", "vigas", "losas", "muros"))
