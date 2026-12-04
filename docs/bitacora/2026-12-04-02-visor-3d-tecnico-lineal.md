@@ -29,13 +29,13 @@ Aplicar la Idea 9 de la bitácora de ideas: que el 3D deje de verse "de caricatu
 - Abajo a la izquierda y no arriba como en la maqueta, porque la guía de interfaz (zona 6) pone ahí la etiqueta del piso o del diagrama, igual que la vista de frente.
 - Números con el formato de la vista de frente (dos decimales y punto), no con la coma de la maqueta, para que las dos vistas digan lo mismo.
 - Cargas en `texto` (casi negro) como en la maqueta aprobada, en vez del verde `ok` de antes.
-- La ayuda de navegación en la barra de estado es un mecanismo visual nuevo: queda «a confirmar» en `docs/interfaz.md` hasta el visto bueno.
+- La ayuda de navegación en la barra de estado es un mecanismo visual nuevo: se consultó y Jerónimo Bareiro lo aprobó el 04/12/2026 (frente a ponerla en la ayuda emergente del botón 3D o dejarla sobre el dibujo). Quedó en la tabla de `docs/interfaz.md` §3.1.
 - Las ordenadas se arman en Python con `numpy`, sin bucle por barra en el edificio: es geometría de dibujo (como el resto de `escena3d`) y el banco de tiempos muestra que no pesa.
 
 ## Documentación actualizada
 
 - `docs/diseno-interfaz.md` §Visor: estilo A, tipografía, ayuda en la barra de estado, estilo B pendiente y capturas nuevas (`docs/img/visor-3d-tecnico-claro.png` y `-oscuro.png`).
-- `docs/interfaz.md`: registro de la etiqueta del diagrama (hecho) y zona 9 con la ayuda del 3D (a confirmar).
+- `docs/interfaz.md`: registro de la etiqueta del diagrama (hecho), zona 9 con la ayuda del 3D y fila nueva en la tabla de avisos §3.1 (aprobada el 04/12/2026).
 - `docs/ESTADO.md`: visor 3D con el estilo A y cantidad de pruebas.
 - `docs/hoja-de-ruta.md`: estado de #30.
 - `docs/glosario.md`: ordenadas, trazo discontinuo y eje de proyecto.
@@ -46,7 +46,6 @@ Aplicar la Idea 9 de la bitácora de ideas: que el 3D deje de verse "de caricatu
 - Estilo B · Sólido CAD para las barras ya dimensionadas: cuando la etapa Dimensionamiento diga qué barras están dimensionadas (C5/U7), `Escena.dimensionadas` las marca y `dibujar` las extruye con su sección.
 - En pantallas con escala (HiDPI) los anchos de línea de VTK son píxeles físicos, como antes de este aporte; los rótulos sí se escalan.
 - En el edificio con muchas vigas los rótulos de valores se pisan (ya pasaba); conviene rotular solo los extremos de cada vano o ocultar los que se superponen.
-- Confirmar con Jerónimo la ayuda de navegación en la barra de estado.
 
 ## Para quien siga
 

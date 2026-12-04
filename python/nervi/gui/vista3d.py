@@ -778,7 +778,7 @@ class Vista3D(QWidget):
     #: Píxeles que hay que mover el mouse para que un clic pase a ser un arrastre.
     UMBRAL_ARRASTRE = 4
     #: Cómo se maneja el visor: la ventana lo muestra en la barra de estado al entrar
-    #: en 3D (nada más flota sobre el dibujo, docs/interfaz.md zona 6).
+    #: en 3D (nada más flota sobre el dibujo, docs/interfaz.md zona 6 y §3.1).
     AYUDA = "Arrastrar: girar · Medio: desplazar · Rueda: zoom · F: encuadrar"
 
     def __init__(self, sesion: Sesion, parent: QWidget | None = None) -> None:
