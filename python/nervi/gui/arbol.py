@@ -374,12 +374,21 @@ class ArbolModelo(QTreeWidget):
 
     def marcar(self, clave: str | None, codigo: str | None) -> None:
         """Resalta la fila elegida (barra o nudo) sin emitir; ``None`` la quita."""
+        self.marcar_varias([(clave, codigo)] if clave and codigo is not None else [])
+
+    def marcar_varias(self, filas: list[tuple[str, str]]) -> None:
+        """Resalta varias filas ``(clave, codigo)`` sin emitir (Idea 5, M1); se ve la
+        última."""
         self.blockSignals(True)
         self.clearSelection()
-        item = self._items.get((clave, codigo)) if clave and codigo is not None else None
-        if item is not None:
-            item.setSelected(True)
-            self.scrollToItem(item)
+        ultimo = None
+        for clave, codigo in filas:
+            item = self._items.get((clave, codigo))
+            if item is not None:
+                item.setSelected(True)
+                ultimo = item
+        if ultimo is not None:
+            self.scrollToItem(ultimo)
         self.blockSignals(False)
         self.viewport().update()
 

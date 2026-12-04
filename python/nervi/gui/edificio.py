@@ -24,7 +24,16 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QItemSelectionModel,
+    QModelIndex,
+    QObject,
+    QPointF,
+    QRectF,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -164,6 +173,10 @@ class EstadoEdificio(QObject):
         self.sesion = sesion
         self.piso: int | None = None
         self.eleccion: tuple[str, int] | None = None
+        #: Todos los elementos elegidos (Idea 5, M1: ventana, cruce, Shift y Ctrl), en
+        #: orden de llegada; :attr:`eleccion` es el último. Con uno solo, es la
+        #: elección de siempre.
+        self.elegidos: list[tuple[str, int]] = []
         #: Si la planta muestra las cargas de las losas y su reparto (#78).
         self.cargas_visibles = False
         #: Caso que se muestra: uno de ``nervi.reparto.CASOS`` o ``"total"``.
@@ -217,18 +230,18 @@ class EstadoEdificio(QObject):
             # El primero con algo para ver, o el más bajo.
             con_algo = [p for p in pisos if mf.elementos_en_piso(p)]
             self.piso = (con_algo or pisos or [None])[0]
-        if self.eleccion is not None:
-            lista, id = self.eleccion
-            if id not in {e["id"] for e in mf.lista(lista)}:
-                self.eleccion = None
+        if self.elegidos:
+            ids = {lista: {e["id"] for e in mf.lista(lista)} for lista, _ in self.elegidos}
+            self.elegidos = [(lista, id) for lista, id in self.elegidos if id in ids[lista]]
+            self.eleccion = self.elegidos[-1] if self.elegidos else None
         self.cambiado.emit()
 
     # -- navegación ---------------------------------------------------------------
     def ir_a_piso(self, piso: int | None) -> None:
         if piso != self.piso:
             self.piso = piso
-            if self.eleccion and self.eleccion[0] in ELEMENTOS:
-                self.eleccion = None
+            self.elegidos = [e for e in self.elegidos if e[0] not in ELEMENTOS]
+            self.eleccion = self.elegidos[-1] if self.elegidos else None
             self.cambiado.emit()
 
     def subir(self, pasos: int = 1) -> None:
@@ -255,9 +268,24 @@ class EstadoEdificio(QObject):
         if lista == "pisos" and id is not None:
             self.piso = id
             nueva = None
-        if nueva != self.eleccion or lista == "pisos":
+        if nueva != self.eleccion or lista == "pisos" or len(self.elegidos) > 1:
             self.eleccion = nueva
+            self.elegidos = [nueva] if nueva else []
             self.cambiado.emit()
+
+    def elegir_varios(self, elementos: list[tuple[str, int]], modo: str = "reemplazar") -> None:
+        """Elige ``elementos`` (M1): ``"reemplazar"`` la elección, ``"sumar"`` a ella
+        (Shift) o ``"quitar"`` de ella (Ctrl)."""
+        from ..seleccion import combinar
+
+        elegidos = combinar(self.elegidos, list(elementos), modo)
+        if elegidos != self.elegidos:
+            self.elegidos = elegidos
+            self.eleccion = elegidos[-1] if elegidos else None
+            self.cambiado.emit()
+
+    def es_elegido(self, lista: str, id: int) -> bool:
+        return (lista, id) in self.elegidos
 
 
 # --- Árbol ------------------------------------------------------------------------------
@@ -349,6 +377,19 @@ def _dentro(p, poligono) -> bool:
     return dentro
 
 
+#: Píxeles que hay que arrastrar con Seleccionar para que sea un rectángulo de elección.
+ARRASTRE_MINIMO = 6
+
+
+def modo_eleccion(modificadores) -> str:
+    """``"sumar"`` con Shift, ``"quitar"`` con Ctrl y, si no, ``"reemplazar"``."""
+    if modificadores & Qt.ShiftModifier:
+        return "sumar"
+    if modificadores & Qt.ControlModifier:
+        return "quitar"
+    return "reemplazar"
+
+
 #: Radio en píxeles del círculo que marca un problema de la revisión de geometría.
 RADIO_MARCA = 22
 
@@ -368,6 +409,9 @@ class PlantaEdificio(Navegable, QWidget):
         #: En Cálculo y Dimensionamiento la planta no se edita: Supr no borra.
         self.solo_lectura = False
         self.dibujo = DibujoEdificio(self, estado)
+        #: Rectángulo de elección que se arrastra con Seleccionar: inicio, fin (píxeles)
+        #: y modo (``"reemplazar"``, ``"sumar"`` o ``"quitar"``).
+        self._rect_eleccion: tuple[QPointF, QPointF, str] | None = None
         estado.cambiado.connect(self.update)
 
     def _puntos(self, mf: ModeloFisico) -> list[tuple[float, float]]:
@@ -434,7 +478,7 @@ class PlantaEdificio(Navegable, QWidget):
         p.setFont(QFont(self.font().family(), 8))
         self._ejes(p, t, mf)
         en = mf.en_piso(piso)
-        elegido = self.estado.eleccion
+        elegido = set(self.estado.elegidos)
         reparto = self.estado.reparto() if self.estado.cargas_visibles else None
         if reparto is not None:
             self._zonas(p, t, en["losas"], elegido, reparto)
@@ -443,9 +487,25 @@ class PlantaEdificio(Navegable, QWidget):
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido)
         self._marca(p, t, piso)
+        self._pintar_rectangulo(p)
         self._leyenda(p, mf, piso, en)
         self.dibujo.pintar(p, t)
         dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
+
+    def _pintar_rectangulo(self, p: QPainter) -> None:
+        """Rectángulo de elección: ventana con borde continuo, cruce a trazos (M1)."""
+        arrastre = self.rectangulo_arrastrado()
+        if arrastre is None:
+            return
+        rect, cruce = arrastre
+        relleno = QColor(estilo.ACENTO)
+        relleno.setAlphaF(0.08)
+        p.setBrush(relleno)
+        p.setPen(QPen(QColor(estilo.ACENTO), 1, Qt.DashLine if cruce else Qt.SolidLine))
+        p.drawRect(rect)
+        p.setPen(QColor(estilo.ACENTO))
+        texto = "Cruce" if cruce else "Ventana"
+        p.drawText(rect.topLeft() + QPointF(4, -6), f"{texto} · Shift suma, Ctrl quita")
 
     def _marca(self, p: QPainter, t: _Transformacion, piso: int | None) -> None:
         """Círculo punteado en el punto que marcó *Ver* de la revisión de geometría."""
@@ -471,12 +531,12 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawText(QRectF(c.x() - 11, c.y() - 11, 22, 22), Qt.AlignCenter, e["nombre"][:3])
 
     def _color(self, lista: str, el: dict, elegido) -> QColor:
-        return QColor(estilo.ACENTO if elegido == (lista, el["id"]) else estilo.ESTRUCTURA)
+        return QColor(estilo.ACENTO if (lista, el["id"]) in elegido else estilo.ESTRUCTURA)
 
     def _losas(self, p, t, mf, losas, elegido, reparto=None) -> None:
         for losa in losas:
             poli = QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]])
-            sel = elegido == ("losas", losa["id"])
+            sel = ("losas", losa["id"]) in elegido
             relleno = QColor(estilo.ACENTO if sel else estilo.ESTRUCTURA)
             relleno.setAlphaF(0.12 if sel else 0.05)
             p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.NoPen)
@@ -536,7 +596,7 @@ class PlantaEdificio(Navegable, QWidget):
             if z.losa not in del_piso:
                 continue
             poli = QPolygonF([t.a_pantalla(*q) for q in z.contorno])
-            if elegido in z.apoyos:
+            if elegido & set(z.apoyos):
                 relleno = QColor(estilo.ACENTO)
                 relleno.setAlphaF(0.22)
                 p.setBrush(relleno)
@@ -568,7 +628,7 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QPen(color, 2 if color.name() == QColor(estilo.ACENTO).name() else 1.2))
             p.setBrush(
                 QColor(estilo.ACENTO_SUAVE)
-                if elegido == ("vigas", v["id"])
+                if ("vigas", v["id"]) in elegido
                 else QColor(estilo.PANEL)
             )
             franja = self._franja(t, v, ancho, mf.longitud)
@@ -581,7 +641,7 @@ class PlantaEdificio(Navegable, QWidget):
             p.save()
             p.translate(medio)
             p.rotate(-angulo)
-            p.setPen(QColor(estilo.ACENTO if elegido == ("vigas", v["id"]) else estilo.TEXTO_3))
+            p.setPen(QColor(estilo.ACENTO if ("vigas", v["id"]) in elegido else estilo.TEXTO_3))
             alto = t.escala * _metros(ancho, mf.longitud) / 2
             texto = f"{nombre_elemento('vigas', v)} · {s['nombre']}"
             if reparto is not None:
@@ -673,17 +733,60 @@ class PlantaEdificio(Navegable, QWidget):
         if self.dibujo.activo:
             self.dibujo.presionar(evento.position())
             return
+        modo = modo_eleccion(evento.modifiers())
+        self._rect_eleccion = (evento.position(), evento.position(), modo)
         elegido = self.elemento_en(evento.position())
-        self.estado.elegir(*(elegido or (None, None)))
+        if modo == "reemplazar":
+            self.estado.elegir(*(elegido or (None, None)))
+        elif elegido is not None:
+            # Shift suma; Ctrl quita (o suma, si no estaba).
+            quitar = modo == "quitar" and self.estado.es_elegido(*elegido)
+            self.estado.elegir_varios([elegido], "quitar" if quitar else "sumar")
 
     def mouseMoveEvent(self, evento) -> None:
-        if not self.navegacion_mover(evento):
+        if self._rect_eleccion is not None and evento.buttons() & Qt.LeftButton:
+            inicio, _fin, modo = self._rect_eleccion
+            self._rect_eleccion = (inicio, evento.position(), modo)
+        elif not self.navegacion_mover(evento):
             self.dibujo.mover(evento.position())
         self.update()
 
     def mouseReleaseEvent(self, evento) -> None:
+        if self._rect_eleccion is not None and evento.button() == Qt.LeftButton:
+            inicio, _fin, modo = self._rect_eleccion
+            self._rect_eleccion = None
+            self.elegir_en_rectangulo(inicio, evento.position(), modo)
+            self.update()
+            return
         if not self.navegacion_soltar(evento) and evento.button() == Qt.LeftButton:
             self.dibujo.soltar(evento.position())
+
+    def rectangulo_arrastrado(self) -> tuple[QRectF, bool] | None:
+        """El rectángulo que se está arrastrando para elegir (en píxeles) y si es de
+        cruce (de derecha a izquierda), o ``None``."""
+        if self._rect_eleccion is None:
+            return None
+        inicio, fin, _modo = self._rect_eleccion
+        if (fin - inicio).manhattanLength() < ARRASTRE_MINIMO:
+            return None
+        return QRectF(inicio, fin).normalized(), fin.x() < inicio.x()
+
+    def elegir_en_rectangulo(self, inicio: QPointF, fin: QPointF, modo: str) -> bool:
+        """Elige con el rectángulo de ``inicio`` a ``fin`` (píxeles): ventana si se
+        arrastró hacia la derecha, cruce si hacia la izquierda (M1). ``False`` si fue un
+        clic (no llegó a :data:`ARRASTRE_MINIMO`)."""
+        t = self.transformacion()
+        piso = self.estado.piso
+        if t is None or piso is None or (fin - inicio).manhattanLength() < ARRASTRE_MINIMO:
+            return False
+        from ..seleccion import en_rectangulo
+
+        cruce = fin.x() < inicio.x()
+        dentro = en_rectangulo(
+            self.estado.modelo(), piso, t.a_modelo(inicio), t.a_modelo(fin), cruce
+        )
+        self.estado.elegir_varios(dentro, modo)
+        return True
 
     def keyPressEvent(self, evento) -> None:
         if self.dibujo.tecla(evento):
@@ -704,11 +807,16 @@ class PlantaEdificio(Navegable, QWidget):
         super().leaveEvent(evento)
 
     def borrar_eleccion(self) -> bool:
-        """Borra el elemento elegido (Supr). Se deshace con Ctrl+Z."""
-        lista, id = self.estado.eleccion
-        if lista not in ELEMENTOS and lista != "ejes":
+        """Borra los elementos elegidos (Supr), en un solo Ctrl+Z."""
+        validas = (*ELEMENTOS, "ejes")
+        borrar = [(lista, id) for lista, id in self.estado.elegidos if lista in validas]
+        if not borrar:
             return False
-        return self.estado.aplicar(lambda mf: mf.quitar(lista, id), "Borrar elemento")
+        n = len(borrar)
+        if n == 1:
+            lista, id = borrar[0]
+            return self.estado.aplicar(lambda mf: mf.quitar(lista, id), "Borrar elemento")
+        return self.estado.aplicar(lambda mf: mf.quitar_varios(borrar), f"Borrar {n} elementos")
 
 
 # --- Tablas ------------------------------------------------------------------------------
@@ -800,6 +908,11 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Material", "material", "material"),
     ),
 }
+
+#: Lo que se muestra cuando los elementos elegidos tienen distintos valores (M3).
+VARIOS = "(varios)"
+#: Tipos de columna que no se editan juntos: son de cada elemento (su lugar y su id).
+COMPARTIDAS_NO = ("id", "x", "y", "contorno")
 
 OPCIONES = {"tipo": formato_fisico.TIPOS_MATERIAL, "forma": formato_fisico.FORMAS_SECCION}
 _REF = {"piso": "pisos", "seccion": "secciones", "material": "materiales"}
@@ -1001,8 +1114,11 @@ class EditorFisico(QWidget):
         self.tabla.verticalHeader().hide()
         self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tabla.setSelectionBehavior(QTableView.SelectRows)
-        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
+        # Varias filas con Shift o Ctrl (Idea 5, M1): son la misma elección que la planta.
+        self.tabla.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tabla.clicked.connect(self._fila_elegida)
+        self._sincronizando = False
+        self.tabla.selectionModel().selectionChanged.connect(self._filas_elegidas)
         agregar, eliminar = QPushButton("Agregar"), QPushButton("Eliminar")
         agregar.clicked.connect(self.agregar)
         eliminar.clicked.connect(self.eliminar)
@@ -1030,14 +1146,37 @@ class EditorFisico(QWidget):
             self.lbl_info.setText(f"{nombre} · {n} {TITULOS[self.lista].lower()}")
         else:
             self.lbl_info.setText(f"{n} {TITULOS[self.lista].lower()}")
-        el = self.estado.eleccion
-        if el and el[0] == self.lista:
-            fila = self.modelo.fila_de_id(el[1])
-            if fila is not None:
-                self.tabla.selectRow(fila)
+        filas = [
+            self.modelo.fila_de_id(id) for lista, id in self.estado.elegidos if lista == self.lista
+        ]
+        filas = [f for f in filas if f is not None]
+        sel = self.tabla.selectionModel()
+        if sorted(filas) != sorted(i.row() for i in sel.selectedRows()):
+            self._sincronizando = True
+            try:
+                self.tabla.clearSelection()
+                for f in filas:
+                    sel.select(
+                        self.modelo.index(f, 0),
+                        QItemSelectionModel.Select | QItemSelectionModel.Rows,
+                    )
+                if filas:
+                    self.tabla.scrollTo(self.modelo.index(filas[-1], 0))
+            finally:
+                self._sincronizando = False
 
     def _fila_elegida(self, indice: QModelIndex) -> None:
-        self.estado.elegir(self.lista, self.modelo.id_de_fila(indice.row()))
+        if len(self.tabla.selectionModel().selectedRows()) <= 1:
+            self.estado.elegir(self.lista, self.modelo.id_de_fila(indice.row()))
+
+    def _filas_elegidas(self) -> None:
+        """Varias filas elegidas con Shift o Ctrl: pasan a ser la elección (M1)."""
+        if self._sincronizando:
+            return
+        filas = sorted(i.row() for i in self.tabla.selectionModel().selectedRows())
+        if len(filas) > 1:
+            ids = [self.modelo.id_de_fila(f) for f in filas]
+            self.estado.elegir_varios([(self.lista, id) for id in ids])
 
     def agregar(self) -> None:
         estado = self.estado
@@ -1247,6 +1386,9 @@ class PropiedadesEdificio(QWidget):
         if el is None:
             self._piso(mf)
             return
+        if len(self.estado.elegidos) > 1:
+            self._varios(mf, self.estado.elegidos)
+            return
         lista, id = el
         datos = mf.elemento(lista, id)
         self.lbl_tipo.setText(SINGULAR[lista].upper())
@@ -1293,6 +1435,89 @@ class PropiedadesEdificio(QWidget):
             )
         else:
             self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
+
+    def _varios(self, mf: ModeloFisico, elegidos: list[tuple[str, int]]) -> None:
+        """Varios elementos elegidos (Idea 5, M3). Si son de un solo tipo, los datos que
+        comparten se editan juntos en un Ctrl+Z; donde difieren dice «(varios)». La
+        geometría y el nombre siguen siendo de cada uno."""
+        listas = sorted({lista for lista, _ in elegidos}, key=list(TITULOS).index)
+        n = len(elegidos)
+        if len(listas) > 1:
+            self.lbl_tipo.setText(f"{n} ELEMENTOS ELEGIDOS")
+            cuenta = {lista: sum(1 for x, _ in elegidos if x == lista) for lista in listas}
+            self.lbl_nombre.setText(
+                ", ".join(f"{k} {TITULOS[lista].lower()}" for lista, k in cuenta.items())
+            )
+            self.lbl_nota.setText(
+                "Para editarlos juntos, elegí elementos de un solo tipo. Supr los borra."
+            )
+            return
+        lista = listas[0]
+        ids = [id for _, id in elegidos]
+        todos = [mf.elemento(lista, id) for id in ids]
+        elegidas = "ELEGIDOS" if lista == "muros" else "ELEGIDAS"
+        self.lbl_tipo.setText(f"{n} {TITULOS[lista].upper()} {elegidas}")
+        nombres = [nombre_elemento(lista, d) for d in todos]
+        self.lbl_nombre.setText(", ".join(nombres[:4]) + (" …" if n > 4 else ""))
+        etapa = self.etapa
+        for col in COLUMNAS[lista]:
+            if col.tipo in COMPARTIDAS_NO or col.clave == "nombre":
+                continue
+            carga = col.clave in ("permanente", "sobrecarga")
+            if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
+                continue
+            if etapa == "lectura":
+                continue
+            self.form.addRow(col.titulo, self._control_varios(mf, lista, todos, col))
+        if etapa == "lectura":
+            self.lbl_nota.setText("Solo lectura. Elegí uno para ver sus esfuerzos.")
+        else:
+            self.lbl_nota.setText("Cambia todos a la vez; se deshace con un Ctrl+Z.")
+
+    def _control_varios(self, mf: ModeloFisico, lista: str, todos: list[dict], col: Col):
+        modelo = _TablaSuelta(self.estado, lista, mf)
+        textos = {modelo._texto(d, col) for d in todos}
+        comun = textos.pop() if len(textos) == 1 else None
+        ids = [d["id"] for d in todos]
+
+        def aplicar(valor) -> None:
+            try:
+                nuevo = modelo.valor(col, todos[0], valor)
+            except ValueError as e:
+                self.mostrar_error(str(e))
+                return
+            if all(d.get(col.clave) == nuevo for d in todos):
+                return
+            self.estado.aplicar(
+                lambda m: m.editar_varios(lista, ids, **{col.clave: nuevo}),
+                f"Cambiar {col.titulo.lower()} de {len(ids)} {TITULOS[lista].lower()}",
+            )
+
+        opciones = modelo.opciones(col)
+        if opciones:
+            combo = QComboBox()
+            if comun is None:
+                combo.addItem(VARIOS)
+            combo.addItems(opciones)
+            combo.setCurrentText(comun if comun is not None else VARIOS)
+            combo.activated.connect(
+                lambda _k: combo.currentText() != VARIOS and aplicar(combo.currentText())
+            )
+            return combo
+        campo = QLineEdit(comun or "")
+        if comun is None:
+            campo.setPlaceholderText(VARIOS)
+        campo.setProperty("clave", col.clave)
+        if col.tipo in ("num", "x", "y"):
+            campo.setAlignment(Qt.AlignRight)
+
+        def terminado() -> None:
+            if comun is None and not campo.text().strip():
+                return  # sin escribir nada, cada uno queda con lo suyo
+            aplicar(campo.text())
+
+        campo.editingFinished.connect(terminado)
+        return campo
 
     def _titulo_seccion(self, texto: str) -> None:
         etiqueta = QLabel(texto.upper(), objectName="seccion")

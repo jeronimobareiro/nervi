@@ -116,6 +116,20 @@ def main() -> None:
         print(f"{len(problemas)} problemas")
         print(f"  Fusionar nudos (M33):        {t_fus * 1e3:6.2f} ms, {r['puntos']} movidos")
         assert problemas == [] and r["puntos"] == 0
+    # Elegir con ventana y con cruce (M1) toda la planta y la mitad.
+    try:
+        from nervi.seleccion import en_rectangulo
+    except ImportError:
+        return
+    lado = a.vanos * 6.0  # cubre la grilla de arriba (6 x 5 m)
+    for nombre, e1, e2, cruce in (
+        ("ventana, toda la planta", (-1.0, -1.0), (lado + 1, lado + 1), False),
+        ("cruce, la mitad", (lado / 2, lado + 1), (-1.0, -1.0), True),
+    ):
+        t0 = time.perf_counter()
+        elegidos = en_rectangulo(mf, p1, e1, e2, cruce)
+        t = time.perf_counter() - t0
+        print(f"  Elegir con {nombre} (M1): {t * 1e3:6.2f} ms, {len(elegidos)} elementos")
 
 
 if __name__ == "__main__":

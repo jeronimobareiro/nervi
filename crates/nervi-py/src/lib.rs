@@ -1057,6 +1057,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enganche::superpuestos, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::lados_sin_apoyo, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::losas_sin_apoyo, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::en_rectangulo, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::puntos_sin_apoyo, m)?)?;
     m.add(
         "VERSION_CONTRATO_IDEALIZACION",

@@ -295,3 +295,32 @@ fn superpuestos_y_lados_sin_apoyo() {
         vec![2]
     );
 }
+
+#[test]
+fn en_rectangulo_ventana_y_cruce() {
+    use nervi_core::planta::en_rectangulo;
+    let formas = vec![
+        vec![[0.0, 0.0], [4.0, 0.0]], // viga sobre y = 0
+        vec![[1.0, 1.0], [2.0, 1.0]], // viga corta adentro
+        vec![[-1.0, -1.0], [9.0, -1.0], [9.0, 9.0], [-1.0, 9.0]], // losa que envuelve
+        vec![[2.9, 2.9], [3.1, 2.9], [3.1, 3.1], [2.9, 3.1]], // columna adentro
+        vec![[10.0, 0.0], [12.0, 0.0]], // lejos
+    ];
+    let cerradas = [false, false, true, true, false];
+    let r = [0.5, 0.5, 3.5, 3.5];
+    assert_eq!(en_rectangulo(&formas, &cerradas, r, false), vec![1, 3]);
+    // El cruce suma la losa (el rectángulo está dentro) pero no la viga de y = 0.
+    assert_eq!(en_rectangulo(&formas, &cerradas, r, true), vec![1, 2, 3]);
+    // Una viga que atraviesa el rectángulo sin extremos dentro.
+    let r2 = [1.0, -0.5, 2.0, 0.5];
+    assert_eq!(en_rectangulo(&formas, &cerradas, r2, true), vec![0, 2]);
+    assert_eq!(
+        en_rectangulo(&formas, &cerradas, r2, false),
+        Vec::<usize>::new()
+    );
+    // Las esquinas pueden venir en cualquier orden.
+    assert_eq!(
+        en_rectangulo(&formas, &cerradas, [3.5, 3.5, 0.5, 0.5], false),
+        vec![1, 3]
+    );
+}

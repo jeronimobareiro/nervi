@@ -301,3 +301,27 @@ pub fn losas_sin_apoyo(
     let a = segmentos(&apoyos)?;
     Ok(py.detach(|| nervi_core::planta::losas_sin_apoyo(&c, &a, tol)))
 }
+
+/// Índices de las `formas` (listas de puntos; `cerradas` dice cuáles son contornos)
+/// que elige el rectángulo `(x0, y0, x1, y1)`: todas sus puntas dentro, o con `cruce`,
+/// las que lo tocan (Idea 5, M1).
+#[pyfunction]
+pub fn en_rectangulo(
+    py: Python<'_>,
+    formas: Vec<Vec<(f64, f64)>>,
+    cerradas: Vec<bool>,
+    rect: (f64, f64, f64, f64),
+    cruce: bool,
+) -> PyResult<Vec<usize>> {
+    if cerradas.len() != formas.len() {
+        return Err(PyValueError::new_err(
+            "cerradas tiene que tener un valor por forma",
+        ));
+    }
+    let f: Vec<Vec<[f64; 2]>> = formas
+        .into_iter()
+        .map(|p| p.into_iter().map(|(x, y)| [x, y]).collect())
+        .collect();
+    let r = [rect.0, rect.1, rect.2, rect.3];
+    Ok(py.detach(|| nervi_core::planta::en_rectangulo(&f, &cerradas, r, cruce)))
+}
