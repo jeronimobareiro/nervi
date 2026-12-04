@@ -463,4 +463,180 @@ impl Resultados3d {
             .map(|(x, der)| self.seccion(caso, barra, x, der))
             .collect()
     }
+
+    /// Sección de una combinación lineal de casos, `Σ factores[c] · caso c`.
+    ///
+    /// Exacta por superposición (análisis lineal): cada caso se evalúa en la
+    /// misma sección y se suman los valores, como en el pórtico plano
+    /// ([`crate::analisis::Resultados::seccion_combinada`]). `factores` tiene un
+    /// valor por caso (los que faltan valen cero).
+    pub fn seccion_combinada(
+        &self,
+        factores: &[f64],
+        barra: usize,
+        x: f64,
+        lado_derecho: bool,
+    ) -> Seccion3d {
+        let mut out = Seccion3d {
+            x,
+            n: 0.0,
+            vy: 0.0,
+            vz: 0.0,
+            t: 0.0,
+            my: 0.0,
+            mz: 0.0,
+            u: 0.0,
+            v: 0.0,
+            w: 0.0,
+            rx: 0.0,
+        };
+        for (c, &f) in factores.iter().enumerate().take(self.casos.len()) {
+            if f == 0.0 {
+                continue;
+            }
+            let s = self.seccion(c, barra, x, lado_derecho);
+            out.n += f * s.n;
+            out.vy += f * s.vy;
+            out.vz += f * s.vz;
+            out.t += f * s.t;
+            out.my += f * s.my;
+            out.mz += f * s.mz;
+            out.u += f * s.u;
+            out.v += f * s.v;
+            out.w += f * s.w;
+            out.rx += f * s.rx;
+        }
+        out
+    }
+
+    /// Diagrama de una combinación lineal de casos (ver [`Self::seccion_combinada`])
+    /// con sus propias estaciones: los `n_estaciones` puntos equidistantes, los
+    /// puntos de carga de todos los casos que intervienen (a ambos lados de las
+    /// puntuales) y los puntos donde se anulan `Vy` o `Vz` **de la combinación**,
+    /// donde `Mz` o `My` son extremos. Cada sección se evalúa exacta, sin
+    /// interpolar. Con un solo caso de factor 1 da las mismas estaciones y los
+    /// mismos valores que [`Self::diagrama`].
+    pub fn diagrama_combinado(
+        &self,
+        factores: &[f64],
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Vec<Seccion3d> {
+        let l = self.barras[barra].l;
+        let n_est = n_estaciones.max(2);
+        let mut xs: Vec<(f64, bool)> = (0..n_est)
+            .map(|k| (l * k as f64 / (n_est - 1) as f64, false))
+            .collect();
+        let mut quiebres = vec![0.0, l];
+        for (c, &f) in factores.iter().enumerate().take(self.casos.len()) {
+            if f == 0.0 {
+                continue;
+            }
+            for carga in &self.casos[c].cargas_locales[barra] {
+                match carga.xy {
+                    CargaLocal::Puntual { a, .. } => {
+                        xs.push((a, false));
+                        xs.push((a, true));
+                        quiebres.push(a);
+                    }
+                    CargaLocal::Trapezoidal { a, b, .. } => {
+                        xs.push((a, false));
+                        xs.push((b, false));
+                        quiebres.push(a);
+                        quiebres.push(b);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        quiebres.sort_by(f64::total_cmp);
+        quiebres.dedup();
+        for w in quiebres.windows(2) {
+            let (x0, x1) = (w[0], w[1]);
+            if x1 - x0 <= 0.0 {
+                continue;
+            }
+            let s0 = self.seccion_combinada(factores, barra, x0, true);
+            let sm = self.seccion_combinada(factores, barra, 0.5 * (x0 + x1), false);
+            let s1 = self.seccion_combinada(factores, barra, x1, false);
+            for t in raices_cuadratica_en_intervalo(s0.vy, sm.vy, s1.vy)
+                .into_iter()
+                .chain(raices_cuadratica_en_intervalo(s0.vz, sm.vz, s1.vz))
+            {
+                xs.push((x0 + (x1 - x0) * t, false));
+            }
+        }
+        xs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        xs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+        xs.into_iter()
+            .map(|(x, der)| self.seccion_combinada(factores, barra, x, der))
+            .collect()
+    }
+
+    /// Resultados de nudos y extremos de una combinación lineal de casos:
+    /// desplazamientos, reacciones y fuerzas de extremo sumadas con sus factores,
+    /// en el orden de los casos (`0 + f₀·caso₀ + f₁·caso₁ + …`, el mismo orden de
+    /// suma que `Resultados3D.combinar` de Python).
+    pub fn combinar_extremos(&self, factores: &[f64]) -> ResultadosCaso3d {
+        let base = &self.casos[0];
+        let mut d = vec![[0.0; 6]; base.desplazamientos.len()];
+        let mut r = vec![[0.0; 6]; base.reacciones.len()];
+        let mut fe = vec![[0.0; 12]; base.fuerzas_extremo.len()];
+        let mut de = vec![[0.0; 12]; base.desplazamientos_extremo.len()];
+        for (c, &f) in factores.iter().enumerate().take(self.casos.len()) {
+            let rc = &self.casos[c];
+            for (o, v) in d.iter_mut().zip(&rc.desplazamientos) {
+                for k in 0..6 {
+                    o[k] += f * v[k];
+                }
+            }
+            for (o, v) in r.iter_mut().zip(&rc.reacciones) {
+                for k in 0..6 {
+                    o[k] += f * v[k];
+                }
+            }
+            for (o, v) in fe.iter_mut().zip(&rc.fuerzas_extremo) {
+                for k in 0..12 {
+                    o[k] += f * v[k];
+                }
+            }
+            for (o, v) in de.iter_mut().zip(&rc.desplazamientos_extremo) {
+                for k in 0..12 {
+                    o[k] += f * v[k];
+                }
+            }
+        }
+        ResultadosCaso3d {
+            desplazamientos: d,
+            reacciones: r,
+            fuerzas_extremo: fe,
+            desplazamientos_extremo: de,
+            cargas_locales: Vec::new(),
+        }
+    }
+
+    /// Diagramas de todas las barras para un juego de factores (un caso es el
+    /// vector unitario), en paralelo por barra y en el orden de las barras: el
+    /// resultado no depende de la cantidad de hilos.
+    pub fn diagramas_combinados(
+        &self,
+        factores: &[f64],
+        n_estaciones: usize,
+    ) -> Vec<Vec<Seccion3d>> {
+        use rayon::prelude::*;
+        (0..self.barras.len())
+            .into_par_iter()
+            .map(|k| self.diagrama_combinado(factores, k, n_estaciones))
+            .collect()
+    }
+
+    /// Diagramas de todas las barras de un caso ([`Self::diagrama`]), en paralelo
+    /// por barra y en el orden de las barras.
+    pub fn diagramas_caso(&self, caso: usize, n_estaciones: usize) -> Vec<Vec<Seccion3d>> {
+        use rayon::prelude::*;
+        (0..self.barras.len())
+            .into_par_iter()
+            .map(|k| self.diagrama(caso, k, n_estaciones))
+            .collect()
+    }
 }

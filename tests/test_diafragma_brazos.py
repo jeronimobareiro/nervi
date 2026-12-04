@@ -168,6 +168,6 @@ def test_errores():
     sin.carga_nodal("F", b, fx=1.0)
     with pytest.raises(ValueError, match="diafragmas"):
         sin.resolver().derivas("F")
-    assert _core.VERSION_CONTRATO_3D == 2
+    assert _core.VERSION_CONTRATO_3D == 3
     assert _core.VERSION_CONTRATO_DINAMICA == 2
     assert math.isfinite(k)

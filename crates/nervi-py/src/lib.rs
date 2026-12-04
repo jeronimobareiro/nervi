@@ -6,8 +6,8 @@
 
 use nervi_core::espacial::{
     analizar_3d, analizar_espectro_3d, analizar_modal_3d, Barra3d, CargaBarra3d, CasoCarga3d,
-    CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, ResultadosModal3d,
-    TipoCargaBarra3d, TipoMasa,
+    CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, ResultadosCaso3d,
+    ResultadosModal3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
 };
 use nervi_core::{
     analizar, Barra, CargaBarra, CasoCarga, Ejes, ErrorNervi, Modelo, TipoCargaBarra,
@@ -28,7 +28,7 @@ mod losas;
 const VERSION_CONTRATO: u32 = 2;
 /// Versión del contrato de datos del pórtico espacial (`resolver_portico_3d`).
 /// Se versiona aparte para no cambiar el contrato plano.
-const VERSION_CONTRATO_3D: u32 = 2;
+const VERSION_CONTRATO_3D: u32 = 3;
 /// Versión del contrato de datos de la dinámica del pórtico espacial
 /// (`resolver_modal_3d` y `espectro_3d`).
 const VERSION_CONTRATO_DINAMICA: u32 = 2;
@@ -522,20 +522,24 @@ fn construir_modelo_3d(
 
 /// Resuelve un pórtico espacial lineal elástico para varios casos de carga.
 ///
-/// Contrato de datos 3D, versión 2 (ver `docs/contrato-datos.md`): los
+/// Contrato de datos 3D, versión 3 (ver `docs/contrato-datos.md`): los
 /// brazos rígidos `brazos (n_barras, 6)` y los diafragmas `diafragmas
 /// (n_nudos,)` (índice del diafragma de cada nudo, -1 si no tiene) con
-/// `maestros (n_diafragmas,)` son opcionales. Devuelve un
-/// diccionario con `desplazamientos (n_casos, n_nudos, 6)`, `reacciones
-/// (n_casos, n_nudos, 6)`, `fuerzas_extremo (n_casos, n_barras, 12)`, `ejes
+/// `maestros (n_diafragmas,)` son opcionales, igual que las combinaciones
+/// `combinaciones (n_combinaciones, n_casos)` (factores de cada caso), que se
+/// resuelven junto con los casos. Devuelve un diccionario con `desplazamientos
+/// (n_casos + n_combinaciones, n_nudos, 6)`, `reacciones` (igual),
+/// `fuerzas_extremo (n_casos + n_combinaciones, n_barras, 12)`, `ejes
 /// (n_barras, 3, 3)` (filas `x, y, z` locales en globales), `gdl_sin_rigidez` y
-/// `diagramas` (lista por caso de diccionarios con arreglos `barra, x, N, Vy,
-/// Vz, T, My, Mz, u, v, w, rx`).
+/// `diagramas` (lista por caso y después por combinación de diccionarios con
+/// arreglos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx`). Los diagramas de
+/// una combinación se evalúan exactos en sus propias estaciones
+/// (`Resultados3d::diagrama_combinado`).
 #[pyfunction]
 #[pyo3(signature = (
     version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes,
     cargas_nodales, cargas_barra, despl_impuestos, n_estaciones = 11, brazos = None,
-    diafragmas = None, maestros = None
+    diafragmas = None, maestros = None, combinaciones = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn resolver_portico_3d<'py>(
@@ -555,6 +559,7 @@ fn resolver_portico_3d<'py>(
     brazos: Option<PyReadonlyArray2<'py, f64>>,
     diafragmas: Option<PyReadonlyArray1<'py, i64>>,
     maestros: Option<PyReadonlyArray1<'py, i64>>,
+    combinaciones: Option<PyReadonlyArray2<'py, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     if version != VERSION_CONTRATO_3D {
         return Err(PyValueError::new_err(format!(
@@ -577,28 +582,69 @@ fn resolver_portico_3d<'py>(
         maestros.as_ref(),
     )?;
     let (n, m, nc) = (modelo.nudos.len(), modelo.barras.len(), modelo.casos.len());
-    let res = py
-        .detach(|| analizar_3d(&modelo))
+    let factores: Vec<Vec<f64>> = match &combinaciones {
+        None => Vec::new(),
+        Some(a) => {
+            let a = a.as_array();
+            if a.ncols() != nc {
+                return Err(PyValueError::new_err(format!(
+                    "'combinaciones' debe tener {nc} columnas (una por caso), tiene {}",
+                    a.ncols()
+                )));
+            }
+            if a.iter().any(|v| !v.is_finite()) {
+                return Err(PyValueError::new_err(
+                    "'combinaciones' tiene factores que no son finitos",
+                ));
+            }
+            a.rows().into_iter().map(|r| r.to_vec()).collect()
+        }
+    };
+    let (res, combinadas, diagramas_todos) = py
+        .detach(|| -> Result<_, ErrorNervi> {
+            let res = analizar_3d(&modelo)?;
+            let combinadas: Vec<ResultadosCaso3d> = if nc == 0 {
+                Vec::new()
+            } else {
+                factores.iter().map(|f| res.combinar_extremos(f)).collect()
+            };
+            let mut diagramas: Vec<Vec<Vec<Seccion3d>>> = (0..nc)
+                .map(|c| res.diagramas_caso(c, n_estaciones))
+                .collect();
+            if nc > 0 {
+                diagramas.extend(
+                    factores
+                        .iter()
+                        .map(|f| res.diagramas_combinados(f, n_estaciones)),
+                );
+            }
+            Ok((res, combinadas, diagramas))
+        })
         .map_err(|e| error_a_python(py, e))?;
 
-    let mut despl = Array3::<f64>::zeros((nc, n, 6));
-    let mut reac = Array3::<f64>::zeros((nc, n, 6));
-    let mut fext = Array3::<f64>::zeros((nc, m, 12));
+    let total = nc + combinadas.len();
+    let mut despl = Array3::<f64>::zeros((total, n, 6));
+    let mut reac = Array3::<f64>::zeros((total, n, 6));
+    let mut fext = Array3::<f64>::zeros((total, m, 12));
     let diagramas = PyList::empty(py);
-    for (c, rc) in res.casos.iter().enumerate() {
+    for (c, rc) in res.casos.iter().chain(combinadas.iter()).enumerate() {
         for k in 0..n {
             for d in 0..6 {
                 despl[[c, k, d]] = rc.desplazamientos[k][d];
                 reac[[c, k, d]] = rc.reacciones[k][d];
             }
         }
-        let mut cols: [Vec<f64>; 11] = Default::default();
-        let mut barra_col: Vec<i64> = Vec::new();
         for k in 0..m {
             for d in 0..12 {
                 fext[[c, k, d]] = rc.fuerzas_extremo[k][d];
             }
-            for s in res.diagrama(c, k, n_estaciones) {
+        }
+    }
+    for por_barra in &diagramas_todos {
+        let mut cols: [Vec<f64>; 11] = Default::default();
+        let mut barra_col: Vec<i64> = Vec::new();
+        for (k, secciones) in por_barra.iter().enumerate() {
+            for s in secciones {
                 barra_col.push(k as i64);
                 for (col, val) in cols
                     .iter_mut()

@@ -8,11 +8,24 @@ ellas la interfaz sigue funcionando y la pestaña 3D explica cómo instalarlas.
 La geometría sale de ``escena3d`` (sin VTK); este módulo solo la dibuja. El
 mismo ``dibujar`` sirve para la ventana y para ``capturar``, que renderiza a una
 imagen sin pantalla (pruebas del CI y capturas para la documentación).
+
+Aspecto (Idea 9, estilo A · Técnico lineal, decidido el 02/12/2026): todo en trazos
+finos sin luces, como un plano de cálculo. Barras de 2,2 px, nudos como cuadraditos,
+apoyos con su símbolo (empotramiento con rayado, pirámide articulada, deslizante con
+placa), cargas finas con su valor, diagramas con relleno suave, contorno y ordenadas,
+deformada en trazo discontinuo y ejes de proyecto con burbujas. Los rótulos usan la
+misma fuente y el mismo tamaño que la vista de frente (8 pt) y la etiqueta del
+diagrama es la misma etiqueta chica con borde, abajo a la izquierda. El estilo B
+(Sólido CAD, para las barras ya dimensionadas) queda para la etapa Dimensionamiento.
 """
 
 from __future__ import annotations
 
+import functools
 import os
+import shutil
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,8 +46,34 @@ from .navegacion import FACTOR_RUEDA, METROS, BotonesNavegacion
 from .sesion import Seleccion, Sesion
 
 UNIDAD = {"M": "{f}·{l}", "V": "{f}", "N": "{f}"}
-COLOR_CARGA = estilo.OK
 INSTALAR = "pip install nervi[visor3d]"
+
+# --- Estilo A · Técnico lineal (Idea 9), en píxeles ----------------------------------
+ANCHO_BARRA = 2.2
+ANCHO_ELEGIDA = 3.5
+LADO_NUDO = 7
+ANCHO_SIMBOLO = 1.2  # apoyos
+ANCHO_CARGA = 1.0
+ANCHO_DIAGRAMA = 1.3  # contorno
+ANCHO_DEFORMADA = 1.75
+OPACIDAD_RELLENO = 0.10
+OPACIDAD_ORDENADAS = 0.55
+#: Tamaño de los rótulos y de la etiqueta del diagrama, en puntos: el de la vista de frente.
+PUNTOS_TEXTO = 8
+#: Píxeles de 8 pt a 96 ppp, para las capturas sin pantalla.
+PIXELES_TEXTO = round(PUNTOS_TEXTO * 96 / 72)
+# Medidas de los símbolos, como fracción del tamaño del modelo.
+APOYO = 0.035
+PUNTA_CARGA = 0.022
+BURBUJA = 0.03
+#: Raya y hueco de la deformada, y raya, hueco, punto, hueco de los ejes de proyecto.
+PATRON_DEFORMADA = (0.014, 0.009)
+PATRON_EJE = (0.035, 0.008, 0.004, 0.008)
+
+
+def color_carga() -> str:
+    """Color de las flechas de carga: el del texto, como en la maqueta aprobada."""
+    return estilo.TEXTO
 
 
 def disponible() -> str | None:
@@ -49,6 +88,58 @@ def disponible() -> str | None:
 
 def _fmt(v: float) -> str:
     return f"{v:.2f}".replace("-", "−")
+
+
+@functools.lru_cache(maxsize=4)
+def archivo_fuente(familia: str, negrita: bool = False) -> str | None:
+    """Archivo de la fuente ``familia`` del sistema, para que VTK escriba los rótulos
+    con la misma letra que la interfaz. ``None`` si no se encuentra (VTK usa la suya)."""
+    if not familia:
+        return None
+    if sys.platform == "win32":
+        import winreg
+
+        carpeta = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        buscado = f"{familia} Bold" if negrita else familia
+        for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                clave = winreg.OpenKey(raiz, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts")
+            except OSError:
+                continue
+            with clave:
+                k = 0
+                while True:
+                    try:
+                        nombre, archivo, _ = winreg.EnumValue(clave, k)
+                    except OSError:
+                        break
+                    k += 1
+                    if nombre.split(" (")[0].strip().lower() == buscado.lower():
+                        ruta = archivo if os.path.isabs(archivo) else os.path.join(carpeta, archivo)
+                        if os.path.exists(ruta):
+                            return ruta
+        return None
+    fc = shutil.which("fc-match")
+    if fc is None:
+        return None
+    try:
+        ruta = subprocess.run(
+            [fc, "-f", "%{file}", f"{familia}:weight={200 if negrita else 80}"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # VTK lee TrueType y OpenType con FreeType.
+    return ruta if ruta and os.path.exists(ruta) else None
+
+
+def _familia() -> str:
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    return app.font().family() if app is not None else ""
 
 
 # --- Dibujo con PyVista --------------------------------------------------------------
@@ -115,54 +206,148 @@ def _poligonos(poligonos: list[np.ndarray]):
     return pv.PolyData(puntos, faces=np.array(caras))
 
 
-def _flechas(flechas: list[escena3d.Flecha], tamano: float):
-    """Glifos de flecha que terminan en el punto de aplicación de cada carga."""
+def _segmentos(a: np.ndarray, b: np.ndarray):
+    """``PolyData`` con un segmento de ``a[k]`` a ``b[k]`` (arreglos ``(n, 3)``)."""
     import pyvista as pv
 
-    malla = None
+    n = len(a)
+    puntos = np.empty((2 * n, 3))
+    puntos[0::2], puntos[1::2] = a, b
+    celdas = np.column_stack([np.full(n, 2), np.arange(0, 2 * n, 2), np.arange(1, 2 * n, 2)])
+    return pv.PolyData(puntos, lines=celdas.ravel())
+
+
+def trazos(polilineas: list[np.ndarray], patron) -> tuple[np.ndarray, np.ndarray]:
+    """Línea discontinua: los tramos ``(a, b)`` de ``polilineas`` que caen en las rayas
+    de ``patron`` (largos alternados de raya y hueco, en unidades del modelo). VTK no
+    dibuja líneas discontinuas con OpenGL moderno, por eso se cortan acá. Cada tramo se
+    parte en pedazos de a lo sumo medio elemento del patrón, todo con ``numpy``."""
+    polilineas = [p for p in polilineas if len(p) > 1]
+    if not polilineas:
+        return np.zeros((0, 3)), np.zeros((0, 3))
+    a = np.concatenate([p[:-1] for p in polilineas])
+    b = np.concatenate([p[1:] for p in polilineas])
+    largo = np.linalg.norm(b - a, axis=1)
+    cuantos = np.array([len(p) - 1 for p in polilineas])
+    # Distancia desde el comienzo de su polilínea hasta el comienzo de cada tramo.
+    acum = np.cumsum(largo) - largo
+    acum -= np.repeat(acum[np.cumsum(cuantos) - cuantos], cuantos)
+    fino = min(patron) / 2
+    m = np.maximum(1, np.ceil(largo / fino)).astype(np.int64)
+    idx = np.repeat(np.arange(len(a)), m)
+    t0 = (np.arange(int(m.sum())) - np.repeat(np.cumsum(m) - m, m)) / m[idx]
+    t1 = t0 + 1.0 / m[idx]
+    fase = (acum[idx] + largo[idx] * (t0 + t1) / 2) % sum(patron)
+    raya = np.searchsorted(np.cumsum(patron), fase, side="right") % 2 == 0
+    d = (b - a)[idx]
+    return (a[idx] + d * t0[:, None])[raya], (a[idx] + d * t1[:, None])[raya]
+
+
+def _flechas(flechas: list[escena3d.Flecha], tamano: float):
+    """Flechas finas de las cargas: el cuerpo como segmentos, la punta como un cono chico
+    sin luz y, en las distribuidas, la línea que une las colas. Devuelve
+    ``(cuerpos, puntas, rótulos)``, donde cada rótulo es ``(punto, valor, distribuida)``
+    un poco más allá de la cola de la flecha que lleva el valor (para no tapar la línea)."""
+    import pyvista as pv
+
     maximos = {
         d: max((f.valor for f in flechas if f.distribuida == d), default=1.0) for d in (False, True)
     }
-    for f in flechas:
-        largo = escena3d.LARGO_CARGA * tamano * (0.45 + 0.55 * f.valor / maximos[f.distribuida])
-        inicio = f.punta - f.direccion * largo
-        flecha = pv.Arrow(
-            start=inicio,
-            direction=f.direccion,
-            tip_length=0.28,
-            tip_radius=0.09,
-            shaft_radius=0.025,
-            scale=largo,
-        )
-        malla = flecha if malla is None else malla.merge(flecha)
-    return malla
+    punta = PUNTA_CARGA * tamano
+    puntas = np.array([f.punta for f in flechas])
+    dirs = np.array([f.direccion for f in flechas])
+    largos = np.array(
+        [
+            escena3d.LARGO_CARGA * tamano * (0.45 + 0.55 * f.valor / maximos[f.distribuida])
+            for f in flechas
+        ]
+    )
+    colas = puntas - dirs * largos[:, None]
+    rotulo = colas - dirs * (2.5 * punta)
+    a, b = [colas], [puntas - dirs * punta]
+    rotulos = []
+    por_barra: dict = {}
+    for k, f in enumerate(flechas):
+        if f.distribuida:
+            por_barra.setdefault(f.barra, []).append(k)
+        else:
+            rotulos.append((rotulo[k], f.valor, False))
+    for ks in por_barra.values():
+        # Las colas en orden a lo largo de la barra.
+        p = puntas[ks]
+        eje = p[-1] - p[0]
+        orden = np.argsort(p @ eje) if np.linalg.norm(eje) > 0 else np.arange(len(ks))
+        ks = [ks[i] for i in orden]
+        a.append(colas[ks[:-1]])
+        b.append(colas[ks[1:]])
+        valores = np.array([flechas[i].valor for i in ks])
+        mayores = np.flatnonzero(valores >= valores.max() * (1 - 1e-9))
+        k = ks[mayores[len(mayores) // 2]]
+        rotulos.append((rotulo[k], flechas[k].valor, True))
+    cuerpos = _segmentos(np.concatenate(a), np.concatenate(b))
+    conos = pv.PolyData(puntas - dirs * (punta / 2))
+    conos["dir"] = dirs
+    cono = pv.Cone(direction=(1, 0, 0), height=1.0, radius=0.28, resolution=12)
+    puntas_malla = conos.glyph(orient="dir", scale=False, factor=punta, geom=cono)
+    return cuerpos, puntas_malla, rotulos
 
 
 def _apoyos(apoyos: list[escena3d.Apoyo], tamano: float):
-    import pyvista as pv
+    """Símbolos de los apoyos en trazo fino: empotramiento como placa horizontal con
+    rayado hacia abajo, articulación como pirámide con la punta en el nudo y apoyo
+    deslizante como pirámide sobre una placa (los símbolos habituales, P10)."""
+    s = APOYO * tamano
+    a, b = [], []
 
-    s = 0.045 * tamano
-    malla = None
-    for a in apoyos:
-        p = a.punto
-        if a.tipo == "empotrado":
-            piezas = [pv.Box((p[0] - s, p[0] + s, p[1] - s, p[1] + s, p[2] - 0.35 * s, p[2]))]
-        else:
-            piezas = [
-                pv.Cone(
-                    center=p - np.array([0, 0, 0.5 * s]),
-                    direction=(0, 0, 1),
-                    height=s,
-                    radius=0.7 * s,
-                    resolution=24,
-                )
-            ]
-            if a.tipo == "deslizante":
-                z = p[2] - 1.25 * s
-                piezas.append(pv.Box((p[0] - s, p[0] + s, p[1] - s, p[1] + s, z - 0.12 * s, z)))
-        for pieza in piezas:
-            malla = pieza if malla is None else malla.merge(pieza)
-    return malla
+    def cuadrado(c: np.ndarray, m: float) -> list[np.ndarray]:
+        return [c + np.array([x * m, y * m, 0.0]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+    for apoyo in apoyos:
+        p = apoyo.punto
+        if apoyo.tipo == "empotrado":
+            esquinas = cuadrado(p, s)
+            for k in range(4):
+                e1, e2 = esquinas[k], esquinas[(k + 1) % 4]
+                a.append(e1)
+                b.append(e2)
+                lado = (e2 - e1) / np.linalg.norm(e2 - e1)
+                for t in np.linspace(0.15, 1.0, 4):
+                    q = e1 + (e2 - e1) * t
+                    a.append(q)
+                    b.append(q - lado * 0.4 * s + np.array([0.0, 0.0, -0.45 * s]))
+            continue
+        base = p - np.array([0.0, 0.0, 1.2 * s])
+        esquinas = cuadrado(base, 0.75 * s)
+        for k in range(4):
+            a += [p, esquinas[k]]
+            b += [esquinas[k], esquinas[(k + 1) % 4]]
+        if apoyo.tipo == "deslizante":
+            bajo = cuadrado(base - np.array([0.0, 0.0, 0.3 * s]), s)
+            for k in range(4):
+                a.append(bajo[k])
+                b.append(bajo[(k + 1) % 4])
+    return _segmentos(np.array(a), np.array(b))
+
+
+def _ejes_proyecto(ejes: list[tuple[str, np.ndarray]], tamano: float):
+    """Ejes de proyecto en trazo y punto, alargados por los dos lados, con una burbuja
+    (círculo en el plano del terreno) en el comienzo. Devuelve ``(trazos, burbujas,
+    centros, nombres)``."""
+    r = BURBUJA * tamano
+    extra = 0.06 * tamano
+    lineas, circulos, centros, nombres = [], [], [], []
+    giro = np.linspace(0.0, 2 * np.pi, 33)
+    for nombre, (p1, p2) in ejes:
+        d = p2 - p1
+        if np.linalg.norm(d) < 1e-12:
+            continue
+        d = d / np.linalg.norm(d)
+        c = p1 - d * (extra + r)
+        lineas.append(np.array([p1 - d * extra, p2 + d * extra]))
+        circulos.append(c + r * np.column_stack([np.cos(giro), np.sin(giro), np.zeros(len(giro))]))
+        centros.append(c)
+        nombres.append(nombre)
+    return lineas, circulos, centros, nombres
 
 
 #: Líneas de grilla del terreno como mucho, por dirección.
@@ -212,6 +397,60 @@ def leyenda(escena: escena3d.Escena, clave: str, nombre: str, unidades: dict) ->
     return f"Cargas · {nombre}"
 
 
+def _rotulos(
+    plotter,
+    puntos,
+    textos: list[str],
+    color: str,
+    tam: int,
+    negrita: bool = False,
+    caja: bool = True,
+    centrado: bool = False,
+) -> None:
+    """Rótulos 2D sobre puntos del modelo, con la fuente de la interfaz y, con ``caja``,
+    sobre una caja del color del panel (como los valores de la vista de frente). Con
+    ``centrado``, el texto queda centrado en el punto (letra de las burbujas)."""
+    if not len(textos):
+        return
+    plotter.add_point_labels(
+        np.asarray(puntos, dtype=float).reshape(-1, 3),
+        textos,
+        font_size=tam,
+        font_file=archivo_fuente(_familia(), negrita),
+        bold=negrita,
+        text_color=color,
+        shape_color=estilo.PANEL,
+        shape_opacity=0.86 if caja else 0.0,
+        shape="rect" if caja else None,
+        show_points=False,
+        always_visible=True,
+        margin=2,
+        pickable=False,
+        justification_horizontal="center" if centrado else None,
+        justification_vertical="center" if centrado else None,
+    )
+
+
+def _texto_etiqueta(plotter, texto: str, tam: int) -> None:
+    """Etiqueta del diagrama para las capturas sin ventana: chica, con borde y abajo a
+    la izquierda, como la de la vista de frente (en la ventana es un ``QLabel``)."""
+    actor = plotter.add_text(texto, position=(10, 10), font_size=tam, color=estilo.TEXTO)
+    prop = actor.GetTextProperty()
+    archivo = archivo_fuente(_familia())
+    if archivo:
+        prop.SetFontFamily(4)  # VTK_FONT_FILE
+        prop.SetFontFile(archivo)
+    prop.SetFontSize(tam)
+    prop.SetFrame(True)
+    prop.SetFrameColor(*_rgb(estilo.BORDE))
+    prop.SetBackgroundColor(*_rgb(estilo.PANEL))
+    prop.SetBackgroundOpacity(1.0)
+
+
+def _rgb(color: str) -> tuple[float, float, float]:
+    return tuple(int(color[k : k + 2], 16) / 255 for k in (1, 3, 5))
+
+
 def dibujar(
     plotter,
     escena: escena3d.Escena,
@@ -220,10 +459,14 @@ def dibujar(
     paso_grilla: float | None = None,
     ejes: bool = True,
     vacio: str = "Agregá nudos y barras en la tabla de Geometría",
+    tam_texto: int = PIXELES_TEXTO,
 ) -> dict:
-    """Dibuja ``escena`` en un ``pyvista.Plotter`` (o ``QtInteractor``) vacío.
+    """Dibuja ``escena`` en un ``pyvista.Plotter`` (o ``QtInteractor``) vacío, en el
+    estilo A · Técnico lineal (Idea 9).
     Con ``paso_grilla`` (en unidades del modelo) dibuja la grilla del terreno debajo;
-    sin ``ejes`` no dibuja el triedro (el visor tiene su brújula de vistas).
+    sin ``ejes`` no dibuja el triedro (el visor tiene su brújula de vistas). ``texto``
+    es la etiqueta del diagrama (la ventana la pone como ``QLabel``, fuera de VTK) y
+    ``tam_texto`` el alto de los rótulos en píxeles.
     Devuelve los actores con nombre, para elegir barras con el mouse."""
     import pyvista as pv
 
@@ -240,77 +483,127 @@ def dibujar(
         return actores
 
     t = escena.tamano
+    u = {"f": escena.unidades.get("f", ""), "l": escena.unidades.get("l", "")}
+    lineal = {"lighting": False, "pickable": False}
     if paso_grilla:
         grilla = _grilla_terreno(escena, paso_grilla)
         for lineas, color in grilla:
-            plotter.add_mesh(lineas, color=color, line_width=1, lighting=False, pickable=False)
+            plotter.add_mesh(lineas, color=color, line_width=1, **lineal)
+    if escena.ejes_proyecto:
+        lineas, circulos, centros, nombres = _ejes_proyecto(escena.ejes_proyecto, t)
+        if lineas:
+            plotter.add_mesh(
+                _segmentos(*trazos(lineas, np.array(PATRON_EJE) * t)),
+                color=estilo.TEXTO_3,
+                line_width=1,
+                **lineal,
+            )
+            plotter.add_mesh(_lineas(circulos), color=estilo.TEXTO_3, line_width=1, **lineal)
+            _rotulos(
+                plotter,
+                centros,
+                nombres,
+                estilo.TEXTO_2,
+                tam_texto,
+                True,
+                caja=False,
+                centrado=True,
+            )
     if escena.rellenos:
         for signo, color in ((1, estilo.POSITIVO), (-1, estilo.NEGATIVO)):
             partes = [r for r in escena.rellenos if r.signo == signo]
             if not partes:
                 continue
-            plotter.add_mesh(_franjas(partes), color=color, opacity=0.16, lighting=False)
+            plotter.add_mesh(_franjas(partes), color=color, opacity=OPACIDAD_RELLENO, **lineal)
             plotter.add_mesh(
                 _lineas([r.borde for r in partes]),
                 color=color,
-                line_width=2,
-                lighting=False,
+                line_width=ANCHO_DIAGRAMA,
+                **lineal,
             )
+        o, signos = escena.ordenadas, escena.signo_ordenadas
+        for signo, color in ((1, estilo.POSITIVO), (-1, estilo.NEGATIVO)):
+            sel = signos == signo
+            if sel.any():
+                plotter.add_mesh(
+                    _segmentos(o[sel, 0], o[sel, 1]),
+                    color=color,
+                    line_width=1,
+                    opacity=OPACIDAD_ORDENADAS,
+                    **lineal,
+                )
     if escena.etiquetas:
-        plotter.add_point_labels(
-            np.array([e.punto for e in escena.etiquetas]),
-            [_fmt(e.valor) for e in escena.etiquetas],
-            font_size=12,
-            text_color=estilo.TEXTO,
-            shape_color=estilo.PANEL,
-            shape_opacity=0.85,
-            show_points=False,
-            always_visible=True,
-            margin=2,
-        )
+        for signo, color in ((1, estilo.POSITIVO), (-1, estilo.NEGATIVO)):
+            et = [e for e in escena.etiquetas if (e.valor > 0) == (signo > 0)]
+            _rotulos(
+                plotter,
+                [e.punto for e in et],
+                [_fmt(e.valor) for e in et],
+                color,
+                tam_texto,
+                negrita=True,
+            )
     if escena.deformada:
         plotter.add_mesh(
-            _lineas(escena.deformada),
+            _segmentos(*trazos(list(escena.deformada), np.array(PATRON_DEFORMADA) * t)),
             color=estilo.ACENTO,
-            line_width=3,
-            render_lines_as_tubes=True,
+            line_width=ANCHO_DEFORMADA,
+            **lineal,
         )
     if escena.cargas:
-        plotter.add_mesh(_flechas(escena.cargas, t), color=COLOR_CARGA, smooth_shading=True)
-    # Piezas del edificio (#74): volúmenes tenues detrás del modelo de cálculo.
+        cuerpos, puntas, rotulos = _flechas(escena.cargas, t)
+        color = color_carga()
+        plotter.add_mesh(cuerpos, color=color, line_width=ANCHO_CARGA, **lineal)
+        plotter.add_mesh(puntas, color=color, **lineal)
+        _rotulos(
+            plotter,
+            [p for p, _, _ in rotulos],
+            [
+                f"q = {_fmt(v)} {u['f']}/{u['l']}" if d else f"P = {_fmt(v)} {u['f']}"
+                for _, v, d in rotulos
+            ],
+            color,
+            tam_texto,
+        )
+    # Piezas del edificio (#74): volúmenes tenues con aristas finas, detrás del modelo.
     if len(escena.cajas):
         plotter.add_mesh(
             _cajas(escena.cajas),
             color=estilo.TEXTO_3,
-            opacity=0.22,
-            pickable=False,
+            opacity=0.12,
             show_edges=True,
             edge_color=estilo.TEXTO_3,
+            line_width=1,
+            **lineal,
         )
     if escena.losas:
-        plotter.add_mesh(
-            _poligonos(escena.losas), color=estilo.TEXTO_3, opacity=0.10, pickable=False
-        )
+        plotter.add_mesh(_poligonos(escena.losas), color=estilo.TEXTO_3, opacity=0.08, **lineal)
     if escena.brazos:
-        plotter.add_mesh(_lineas(escena.brazos), color=estilo.ACENTO, line_width=7, pickable=False)
+        plotter.add_mesh(_lineas(escena.brazos), color=estilo.ACENTO, line_width=4, **lineal)
     if escena.diafragmas:
         plotter.add_mesh(
             _lineas(escena.diafragmas),
             color=estilo.ACENTO,
             line_width=1,
             opacity=0.5,
-            pickable=False,
+            **lineal,
         )
         centros = np.array([c for _, c in escena.maestros])
-        plotter.add_points(pv.PolyData(centros), color=estilo.ACENTO, point_size=12, pickable=False)
+        plotter.add_points(
+            pv.PolyData(centros),
+            color=estilo.ACENTO,
+            point_size=LADO_NUDO + 1,
+            render_points_as_spheres=False,
+            **lineal,
+        )
 
     barras = _lineas([np.vstack([b.p_i, b.p_j]) for b in escena.barras])
     barras.cell_data["barra"] = np.array([b.id for b in escena.barras])
     actores["barras"] = plotter.add_mesh(
         barras,
         color=estilo.ESTRUCTURA,
-        line_width=5,
-        render_lines_as_tubes=True,
+        line_width=ANCHO_BARRA,
+        lighting=False,
         pickable=True,
     )
     marcadas = set(escena.resaltadas)
@@ -320,37 +613,42 @@ def dibujar(
         elegida = [np.vstack([b.p_i, b.p_j]) for b in escena.barras if b.id in marcadas]
         if elegida:
             plotter.add_mesh(
-                _lineas(elegida), color=estilo.ACENTO, line_width=8, render_lines_as_tubes=True
+                _lineas(elegida), color=estilo.ACENTO, line_width=ANCHO_ELEGIDA, **lineal
             )
+    if escena.apoyos:
+        plotter.add_mesh(
+            _apoyos(escena.apoyos, t), color=estilo.TEXTO_2, line_width=ANCHO_SIMBOLO, **lineal
+        )
     ids = list(escena.nudos) if escena.ver_nudos else []
     if ids:
+        # Cuadradito hueco, como en la vista de frente: el borde y, encima, el relleno.
         puntos = np.array([escena.nudos[i] for i in ids])
-        colores = [
-            estilo.ACENTO if seleccion == Seleccion("nudo", i) else estilo.ESTRUCTURA for i in ids
-        ]
-        plotter.add_points(
-            pv.PolyData(puntos),
-            scalars=np.array(
-                [[int(c[k : k + 2], 16) for k in (1, 3, 5)] for c in colores], np.uint8
-            ),
-            rgb=True,
-            point_size=11 if escena.rotulos_nudos else 7,
-            render_points_as_spheres=True,
-        )
+        elegido = np.array([seleccion == Seleccion("nudo", i) for i in ids])
+        lado = LADO_NUDO if escena.rotulos_nudos else LADO_NUDO - 2
+        for tam, colores in (
+            (lado, (estilo.ACENTO, estilo.ESTRUCTURA)),
+            (lado - 3, (estilo.ACENTO_SUAVE, estilo.PANEL)),
+        ):
+            rgb = np.array([_rgb(colores[0]), _rgb(colores[1])])[np.where(elegido, 0, 1)]
+            plotter.add_points(
+                pv.PolyData(puntos),
+                scalars=(rgb * 255).round().astype(np.uint8),
+                rgb=True,
+                point_size=tam,
+                render_points_as_spheres=False,
+                **lineal,
+            )
     if ids and escena.rotulos_nudos:
-        plotter.add_point_labels(
+        _rotulos(
+            plotter,
             puntos + np.array([0.02, 0.0, 0.03]) * t,
             [f"N{i}" for i in ids],
-            font_size=10,
-            text_color=estilo.TEXTO_3,
-            shape_opacity=0.0,
-            show_points=False,
-            always_visible=True,
+            estilo.TEXTO_3,
+            tam_texto,
+            caja=False,
         )
-    if escena.apoyos:
-        plotter.add_mesh(_apoyos(escena.apoyos, t), color=estilo.TEXTO_2, smooth_shading=True)
     if texto:
-        plotter.add_text(texto, position="lower_left", font_size=9, color=estilo.TEXTO)
+        _texto_etiqueta(plotter, texto, tam_texto)
     if ejes:
         plotter.add_axes(color=estilo.TEXTO_2, line_width=2, labels_off=False)
     return actores
@@ -379,13 +677,16 @@ def camara_de_encuadre(
 
 
 def puntos_visibles(escena: escena3d.Escena) -> np.ndarray:
-    """Nudos, bordes de los diagramas, deformada y colas de las flechas de carga: lo que
-    tiene que entrar en el encuadre."""
+    """Nudos, bordes de los diagramas, deformada, colas de las flechas de carga y ejes de
+    proyecto con sus burbujas: lo que tiene que entrar en el encuadre."""
     partes = [np.array(list(escena.nudos.values()))] if escena.nudos else []
     partes += [r.borde for r in escena.rellenos]
     partes += list(escena.deformada)
     largo = escena3d.LARGO_CARGA * escena.tamano
     partes += [np.array([f.punta - f.direccion * largo]) for f in escena.cargas]
+    if escena.ejes_proyecto:
+        lineas, circulos, _, _ = _ejes_proyecto(escena.ejes_proyecto, escena.tamano)
+        partes += lineas + circulos
     return np.vstack(partes) if partes else np.zeros((0, 3))
 
 
@@ -476,6 +777,8 @@ class Vista3D(QWidget):
     DURACION_MS = 220
     #: Píxeles que hay que mover el mouse para que un clic pase a ser un arrastre.
     UMBRAL_ARRASTRE = 4
+    #: Cómo se maneja el visor: la ventana lo muestra en la barra de estado al entrar
+    #: en 3D (nada más flota sobre el dibujo, docs/interfaz.md zona 6 y §3.1).
     AYUDA = "Arrastrar: girar · Medio: desplazar · Rueda: zoom · F: encuadrar"
 
     def __init__(self, sesion: Sesion, parent: QWidget | None = None) -> None:
@@ -522,6 +825,10 @@ class Vista3D(QWidget):
         # Cubo de vistas (Idea 8): la ventana atiende sus pedidos (y decide si un clic
         # en el Frente de un pórtico vuelve a la vista plana).
         self.brujula = Brujula(self)
+        # Etiqueta del diagrama: la misma etiqueta chica con borde de la vista de frente,
+        # abajo a la izquierda, con la fuente de la interfaz (Idea 9).
+        self.etiqueta = QLabel(self, objectName="etiqueta_lienzo")
+        self.etiqueta.hide()
         # Mostrar: Edificio · Cálculo · Ambos, solo con el edificio.
         self.grupo_mostrar = QWidget(self)
         m = QHBoxLayout(self.grupo_mostrar)
@@ -608,6 +915,7 @@ class Vista3D(QWidget):
             self.escena = escena3d.Escena({}, [], [], 1.0)
             vacio = texto or "Dibujá columnas, vigas y muros en la planta del edificio"
             self._actores = dibujar(self.plotter, self.escena, None, "", ejes=False, vacio=vacio)
+            self._poner_etiqueta("")
             self._poner_camara()
             return
         from ..fisico import ModeloFisico
@@ -634,11 +942,11 @@ class Vista3D(QWidget):
             self.plotter,
             self.escena,
             None,
-            texto,
             paso_grilla=1.0 / METROS.get(mc.longitud, 1.0),
             ejes=False,
+            tam_texto=self.tam_texto(),
         )
-        self.plotter.add_text(self.AYUDA, position="lower_right", font_size=8, color=estilo.TEXTO_3)
+        self._poner_etiqueta(texto)
         if self.camara is None:
             self.camara = self.encuadre("isometrica")
         self._poner_camara()
@@ -670,17 +978,31 @@ class Vista3D(QWidget):
             self.plotter,
             self.escena,
             s.seleccion,
-            texto,
             paso_grilla=self._paso_grilla(),
             ejes=False,
+            tam_texto=self.tam_texto(),
         )
-        if self.escena.barras:
-            self.plotter.add_text(
-                self.AYUDA, position="lower_right", font_size=8, color=estilo.TEXTO_3
-            )
+        self._poner_etiqueta(texto if self.escena.barras else "")
         if self.camara is None and self.escena.barras:
             self.camara = self.encuadre("isometrica")
         self._poner_camara()
+
+    def tam_texto(self) -> int:
+        """Alto en píxeles de VTK de un texto de :data:`PUNTOS_TEXTO` puntos, como el de la
+        vista de frente (VTK cuenta píxeles físicos)."""
+        dpi = self.logicalDpiY() or 96
+        return max(1, round(PUNTOS_TEXTO * dpi / 72 * self.devicePixelRatioF()))
+
+    def _poner_etiqueta(self, texto: str) -> None:
+        self.etiqueta.setText(texto)
+        self.etiqueta.setVisible(bool(texto))
+        self._acomodar_etiqueta()
+
+    def _acomodar_etiqueta(self) -> None:
+        e = self.etiqueta
+        e.adjustSize()
+        e.move(10, self.height() - e.height() - 10)
+        e.raise_()
 
     # --- Cámara -----------------------------------------------------------------------
     def _tamano(self) -> tuple[float, float]:
@@ -917,6 +1239,7 @@ class Vista3D(QWidget):
         self.brujula.acomodar()
         self.grupo_mostrar.move(12, 12)
         self.grupo_mostrar.raise_()
+        self._acomodar_etiqueta()
         self.botones_navegacion.raise_()
         self.brujula.raise_()
 

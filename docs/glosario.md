@@ -50,6 +50,9 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | idealización, generar el modelo de cálculo (`idealizacion`, `generar`, `modelo_calculo`) | analytical model generation, idealization | idealização, geração do modelo analítico | идеализация, построение расчётной модели |
 | esfuerzos por elemento (`ModeloCalculo.resumen`, *Por elemento*) | member forces mapped to each physical element | esforços por elemento | усилия по элементам |
 | el edificio manda; proyecto con edificio (`Proyecto.es_edificio`, `calcular_edificio`, `resultado_edificio`) | building-driven project | projeto com edifício | проект со зданием |
+| cálculo del edificio: combinaciones propias y modal (`edificio.json`, `editar_edificio`, `combinaciones_edificio`, `masa_edificio`, `calcular_modal_edificio`) | building analysis settings: own load combinations and modal analysis | cálculo do edifício: combinações próprias e análise modal | настройки расчёта здания: собственные сочетания и модальный анализ |
+| combinación resuelta junto con el modelo (`resolver(combinaciones=)`, `diagrama_combinado`) | load combination solved with the model (exact diagrams) | combinação resolvida com o modelo | сочетание, решаемое вместе с моделью |
+| masa del análisis modal (`masa_por_defecto`, `FACTORES_MASA`) | seismic mass source (effective seismic weight) | massa da análise modal | источник масс для модального анализа |
 | mostrar edificio, cálculo o ambos (`Vista3D.mostrar`, `escena3d.MOSTRAR`) | show building, analysis model or both | mostrar edifício, cálculo ou ambos | показать здание, расчётную модель или обе |
 | columna ancha equivalente | equivalent wide column, wall-column | pilar-parede equivalente | эквивалентная широкая колонна |
 | nivel (`nivel`) | elevation, level | cota, nível | отметка |
@@ -75,6 +78,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | liberación (`liberaciones`) | end release | liberação | освобождение связи |
 | asentamiento, desplazamiento impuesto (`desplazamiento_impuesto`) | settlement, prescribed displacement | recalque, deslocamento imposto | осадка, заданное перемещение |
 | mecanismo (`Mecanismo`) | mechanism (unstable structure) | mecanismo (hipostático) | механизм (изменяемая система) |
+| vínculo con la fundación (`apoyo`: `empotrado`, `articulado`, `elastico`; `resortes`) | foundation support condition (fixed, pinned, springs) | vínculo com a fundação (engastado, articulado, elástico) | условие опирания на фундамент (заделка, шарнир, пружины) |
+| articulada en la base / en la cabeza / en p1 / en p2 (`articulada_base`, `articulada_cabeza`, `articulada_p1`, `articulada_p2`) | pinned at the base / top / end 1 / end 2 (moment release) | articulada na base / no topo / na extremidade 1 / 2 | шарнир в основании / наверху / в начале / в конце |
 
 ## Cargas · Loads
 
@@ -144,6 +149,9 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | memoria de cálculo (`memoria`, `memoria_de_calculo`) | calculation report, design report | memória de cálculo | расчётная записка |
 | plantilla (`plantilla.toml`) | template | modelo, template | шаблон |
 | capítulo de la memoria (`Capitulo`) | report chapter, section | capítulo | раздел, глава |
+| ordenadas del diagrama (`ordenadas`, `signo_ordenadas`) | diagram ordinates (hatching) | ordenadas do diagrama | ординаты эпюры (штриховка) |
+| trazo discontinuo (`trazos`) | dashed line | linha tracejada | штриховая линия |
+| eje de proyecto (`ejes_proyecto`) con su burbuja | grid line with its bubble | eixo de projeto com seu balão | разбивочная ось с маркой |
 
 ## Diseño y normas · Design and codes
 

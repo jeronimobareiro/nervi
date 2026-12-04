@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 2).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 3).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
 contorno (issue #73, Fase 7). La versión 2 suma las cargas de superficie de pisos
-y losas y el peso específico de los materiales (issue #78). Es independiente de
+y losas y el peso específico de los materiales (issue #78). La versión 3 suma el
+vínculo de columnas y muros con la fundación (``apoyo`` y ``resortes``) y las
+articulaciones en los extremos de vigas y columnas (tarea C4). Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -41,13 +43,35 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ejes": (("id", "nombre", "p1", "p2"), ()),
     "materiales": (("id", "nombre", "tipo"), ("fc", "fy", "fu", "E", "peso")),
     "secciones": (("id", "nombre", "forma"), ("b", "h", "d")),
-    "columnas": (("id", "punto", "desde", "hasta", "seccion", "material"), ("nombre", "angulo")),
-    "vigas": (("id", "piso", "p1", "p2", "seccion", "material"), ("nombre",)),
+    "columnas": (
+        ("id", "punto", "desde", "hasta", "seccion", "material"),
+        ("nombre", "angulo", "apoyo", "resortes", "articulada_base", "articulada_cabeza"),
+    ),
+    "vigas": (
+        ("id", "piso", "p1", "p2", "seccion", "material"),
+        ("nombre", "articulada_p1", "articulada_p2"),
+    ),
     "losas": (
         ("id", "piso", "contorno", "espesor", "material"),
         ("nombre", "tipo", "permanente", "sobrecarga"),
     ),
-    "muros": (("id", "p1", "p2", "desde", "hasta", "espesor", "material"), ("nombre",)),
+    "muros": (
+        ("id", "p1", "p2", "desde", "hasta", "espesor", "material"),
+        ("nombre", "apoyo", "resortes"),
+    ),
+}
+#: Vínculo con la fundación de una columna o un muro que arranca en la base (versión
+#: 3): ``empotrado`` (por omisión) restringe los seis GDL, ``articulado`` las tres
+#: traslaciones y ``elastico`` pone resortes con las rigideces de ``resortes``.
+APOYOS = ("empotrado", "articulado", "elastico")
+#: ``resortes``: ``[kx, ky, kz, krx, kry, krz]`` en ejes globales, en kN/m las
+#: traslaciones y kN·m/rad los giros, cualquiera sea la unidad de longitud.
+N_RESORTES = 6
+#: Articulaciones en los extremos (versión 3): liberan los dos momentos de flexión en
+#: ese extremo; el torsor se transmite.
+ARTICULACIONES = {
+    "columnas": ("articulada_base", "articulada_cabeza"),
+    "vigas": ("articulada_p1", "articulada_p2"),
 }
 # Listas cuyos nombres no se pueden repetir (los usan las demás para referirse a ellos
 # en los planos). Los elementos sí pueden repetir nombre: la columna C1 de cada piso.
@@ -219,6 +243,31 @@ def _validar_seccion(el: dict, ruta: str) -> None:
             _numero(el, clave, ruta, positivo=True)
 
 
+def _vinculo(el: dict, ruta: str) -> None:
+    apoyo = el.get("apoyo", "empotrado")
+    if apoyo not in APOYOS:
+        raise _err(f"tiene que ser uno de {APOYOS}", f"{ruta}.apoyo")
+    if apoyo == "elastico":
+        if "resortes" not in el:
+            raise _err("un apoyo elástico necesita sus 'resortes'", f"{ruta}.resortes")
+        k = el["resortes"]
+        if not isinstance(k, list) or len(k) != N_RESORTES:
+            raise _err(f"tiene que ser una lista de {N_RESORTES} números", f"{ruta}.resortes")
+        for i, v in enumerate(k):
+            if not _es_numero(v) or v < 0:
+                raise _err("tiene que ser un número finito ≥ 0", f"{ruta}.resortes[{i}]")
+        if not any(k):
+            raise _err("al menos una rigidez tiene que ser mayor que 0", f"{ruta}.resortes")
+    elif "resortes" in el:
+        raise _err("solo va con 'apoyo': 'elastico'", f"{ruta}.resortes")
+
+
+def _articulaciones(lista: str, el: dict, ruta: str) -> None:
+    for clave in ARTICULACIONES.get(lista, ()):
+        if clave in el and not isinstance(el[clave], bool):
+            raise _err("tiene que ser true o false", f"{ruta}.{clave}")
+
+
 def _tramo_vertical(el: dict, ctx: _Contexto, ruta: str) -> None:
     desde = _referencia(el, "desde", ctx.ids["pisos"], "el piso", ruta)
     hasta = _referencia(el, "hasta", ctx.ids["pisos"], "el piso", ruta)
@@ -271,12 +320,15 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         _referencia(el, "material", ctx.ids["materiales"], "el material", ruta)
         if "angulo" in el:
             _numero(el, "angulo", ruta)
+        _vinculo(el, ruta)
+        _articulaciones(lista, el, ruta)
     elif lista == "vigas":
         _referencia(el, "piso", ctx.ids["pisos"], "el piso", ruta)
         if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):
             raise _err("tiene que ser distinto de p1", f"{ruta}.p2")
         _referencia(el, "seccion", ctx.ids["secciones"], "la sección", ruta)
         _referencia(el, "material", ctx.ids["materiales"], "el material", ruta)
+        _articulaciones(lista, el, ruta)
     elif lista == "losas":
         _referencia(el, "piso", ctx.ids["pisos"], "el piso", ruta)
         _contorno(el["contorno"], f"{ruta}.contorno")
@@ -291,6 +343,7 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         _tramo_vertical(el, ctx, ruta)
         _numero(el, "espesor", ruta, positivo=True)
         _hormigon(el, ctx, ruta)
+        _vinculo(el, ruta)
 
     ctx.ids[lista][el["id"]] = el
     if lista in _NOMBRES_UNICOS:

@@ -1,4 +1,4 @@
-# 2026-12-03-03 · Paquete .rpm para Fedora
+# 2026-12-04-03 · Paquete .rpm para Fedora
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro

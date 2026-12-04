@@ -1664,6 +1664,10 @@ class Ventana(QMainWindow):
                 self.vistas.setCurrentWidget(self.vista)
         self.botones_vista[nombre].setChecked(True)
         self.grupo_proyeccion.setVisible(nombre == "3d")
+        if nombre == "3d" and isinstance(self.vista3d, Vista3D) and actual is not self.vista3d:
+            # Cómo se maneja el visor, en la barra de estado: sobre el dibujo no flota
+            # nada más que los superpuestos de las cuatro esquinas (Idea 9).
+            self.statusBar().showMessage(Vista3D.AYUDA, 8000)
         if self.etapas.checkedId() >= 0:
             self._vista_etapa[self.etapas.checkedId()] = nombre
 
