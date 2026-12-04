@@ -17,7 +17,7 @@ use pyo3::types::PyDict;
 use crate::verificar_forma;
 
 /// Versión del contrato de datos del modelo de cálculo generado.
-pub const VERSION_CONTRATO_IDEALIZACION: u32 = 1;
+pub const VERSION_CONTRATO_IDEALIZACION: u32 = 2;
 
 fn indice(nombre: &str, v: f64) -> PyResult<usize> {
     if v.fract() != 0.0 || v < 0.0 {
@@ -51,6 +51,7 @@ fn motivo(m: MotivoIdeal) -> &'static str {
 /// `elemento`, `nivel`, `a`, `b`), `cargas` (T×K×2: carga en `a` y en `b` de cada
 /// caso, hacia abajo) y `tol`. Devuelve `nudos` (N×3), `barras` (B×8: `tipo` 0
 /// columna, 1 muro y 2 viga, `origen i j s0 s1 brazo_i brazo_j`), `apoyos`,
+/// `origen_apoyos` (×2: `tipo origen` del elemento que arranca en cada apoyo),
 /// `diafragmas` (lista de `(nivel, nudos)`), `cargas_barra` (×6: `barra caso a b
 /// q_a q_b`), `cargas_nudo` (×5: `nudo caso fz mx my`) y `avisos` (lista de
 /// `(viga, otro o None, motivo)`).
@@ -202,6 +203,12 @@ pub fn idealizar_edificio<'py>(
         "apoyos",
         Array1::from_iter(r.apoyos.iter().map(|&k| k as i64)).into_pyarray(py),
     )?;
+    let mut origen_apoyos = Array2::<i64>::zeros((r.origen_apoyos.len(), 2));
+    for (k, (t, origen)) in r.origen_apoyos.iter().enumerate() {
+        origen_apoyos[[k, 0]] = tipo(*t) as i64;
+        origen_apoyos[[k, 1]] = *origen as i64;
+    }
+    out.set_item("origen_apoyos", origen_apoyos.into_pyarray(py))?;
     out.set_item("diafragmas", diafragmas)?;
     out.set_item("cargas_barra", cb.into_pyarray(py))?;
     out.set_item("cargas_nudo", cn.into_pyarray(py))?;

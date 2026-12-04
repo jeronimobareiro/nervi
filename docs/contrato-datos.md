@@ -64,11 +64,11 @@ Diccionario:
 | `gdl` | `"ux"`, `"uy"`, `"rz"` o `None` | GDL de ese nudo (una traslación, salvo que el modo solo tenga giros) |
 | `modos` | lista de listas de `(nudo, gdl, valor)` | modos de mecanismo (hasta 6), cada uno normalizado para que el GDL principal valga 1; solo las componentes con valor absoluto de al menos 1e-6. Vacía para la carga sin rigidez |
 
-# Contrato de datos del pórtico espacial (versión 3D 2)
+# Contrato de datos del pórtico espacial (versión 3D 3)
 
 Función: `nervi._core.resolver_portico_3d(version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes, cargas_nodales, cargas_barra, despl_impuestos, n_estaciones=11, brazos=None, diafragmas=None, maestros=None)` (issues #12, #13 y #14).
 
-Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 2), para que agregar el pórtico espacial no cambie el contrato plano: `resolver_portico_2d` y `VERSION_CONTRATO = 2` siguen iguales. Mismas reglas que arriba: NumPy con forma y tipo fijos, `ValueError` con el nombre del arreglo si una forma no coincide, GIL liberado durante el cálculo y `n_casos` deducido de `cargas_nodales`. Ejes y signos en [`convenciones.md`](convenciones.md) §Pórtico espacial.
+Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agregar el pórtico espacial no cambie el contrato plano: `resolver_portico_2d` y `VERSION_CONTRATO = 2` siguen iguales. Mismas reglas que arriba: NumPy con forma y tipo fijos, `ValueError` con el nombre del arreglo si una forma no coincide, GIL liberado durante el cálculo y `n_casos` deducido de `cargas_nodales`. Ejes y signos en [`convenciones.md`](convenciones.md) §Pórtico espacial.
 
 ## Entrada
 
@@ -87,6 +87,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 2), para que agreg
 | `brazos` (opcional) | float64 | `(n_barras, 6)` | brazos rígidos `[bix, biy, biz, bjx, bjy, bjz]` en globales, del nudo a la cara; `None` o ceros = sin brazos |
 | `diafragmas` (opcional) | int64 | `(n_nudos,)` | índice del diafragma rígido de cada nudo; -1 = ninguno |
 | `maestros` (opcional) | int64 | `(n_diafragmas,)` | nudo maestro de cada diafragma; se da junto con `diafragmas` |
+| `combinaciones` (opcional) | float64 | `(n_combinaciones, n_casos)` | factor de cada caso en cada combinación; se resuelven junto con los casos (versión 3) |
 
 `cargas_barra`: `tipo` 0 = uniforme en toda la luz (`q1`; `a`, `b` y `q2` se ignoran), 1 = puntual `q1 = (px, py, pz)` a la distancia `a` del nudo `i`, 2 = trapezoidal entre `a` y `b` (`0 ≤ a < b ≤ L`) que vale `q1` en `a` y `q2` en `b`. `ejes` 0 = local, 1 = global. Un arreglo con otro número de columnas se rechaza con `ValueError`.
 
@@ -94,12 +95,14 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 2), para que agreg
 
 | Clave | Forma | Contenido |
 |---|---|---|
-| `desplazamientos` | `(n_casos, n_nudos, 6)` | `[ux, uy, uz, rx, ry, rz]` globales |
-| `reacciones` | `(n_casos, n_nudos, 6)` | `[Rx, Ry, Rz, Mx, My, Mz]` globales; cero en GDL libres |
-| `fuerzas_extremo` | `(n_casos, n_barras, 12)` | fuerzas sobre la barra en ejes locales, `[Fx, Fy, Fz, Mx, My, Mz]` en `i` y en `j` |
+| `desplazamientos` | `(n_casos + n_combinaciones, n_nudos, 6)` | `[ux, uy, uz, rx, ry, rz]` globales |
+| `reacciones` | `(n_casos + n_combinaciones, n_nudos, 6)` | `[Rx, Ry, Rz, Mx, My, Mz]` globales; cero en GDL libres |
+| `fuerzas_extremo` | `(n_casos + n_combinaciones, n_barras, 12)` | fuerzas sobre la barra en ejes locales, `[Fx, Fy, Fz, Mx, My, Mz]` en `i` y en `j` |
 | `ejes` | `(n_barras, 3, 3)` | filas: versores `x, y, z` locales de cada barra en globales |
 | `gdl_sin_rigidez` | lista de `(nudo, "ux"…"rz")` | GDL fijados automáticamente |
-| `diagramas` | lista (por caso) de diccionarios | arreglos planos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx` (`u, v, w` desplazamientos y `rx` giro de torsión, en ejes locales); estaciones equidistantes, puntos de carga y puntos donde `Vy` o `Vz` se anulan |
+| `diagramas` | lista (por caso y después por combinación) de diccionarios | arreglos planos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx` (`u, v, w` desplazamientos y `rx` giro de torsión, en ejes locales); estaciones equidistantes, puntos de carga y puntos donde `Vy` o `Vz` se anulan |
+
+Las combinaciones van después de los casos, en el orden de las filas de `combinaciones`. Sus desplazamientos, reacciones y fuerzas de extremo son la suma de los casos con sus factores, en el orden de los casos. Sus diagramas tienen estaciones propias (las equidistantes, los puntos de carga de los casos con factor distinto de cero y los puntos donde `Vy` o `Vz` **de la combinación** se anulan) y cada sección se evalúa exacta sumando los casos en ella, sin interpolar (`Resultados3d::diagrama_combinado`). Los diagramas de todas las barras se calculan en paralelo por barra; el resultado no depende de la cantidad de hilos.
 
 Errores: los mismos que en el plano. `MecanismoError.gdl` puede valer además `"uz"`, `"rx"` o `"ry"`.
 
@@ -109,6 +112,7 @@ Errores: los mismos que en el plano. `MecanismoError.gdl` puede valer además `"
 |---|---|
 | 1 | Versión inicial (issues #11 y #12): cargas uniformes, puntuales y trapezoidales. |
 | 2 | Brazos rígidos (`brazos`, #13) y diafragmas rígidos (`diafragmas`, `maestros`, #14), opcionales: un modelo sin ellos da lo mismo que en la versión 1. Con brazos, `L`, las cargas en el tramo, los diagramas y las fuerzas de extremo se refieren a la parte flexible, entre las caras. |
+| 3 | Combinaciones resueltas junto con el modelo (`combinaciones`, opcional; tarea C4, #21 en 3D). Sin ellas, la salida es la de la versión 2, bit a bit. |
 
 # Contrato de datos de la dinámica del pórtico espacial (versión 2)
 
@@ -241,7 +245,7 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 
 # Modelo de cálculo generado (`idealizar_edificio`)
 
-Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 1`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
+Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 2`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
 
 ## Entrada
 
@@ -252,7 +256,7 @@ Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edi
 | `muros` | `(M, 7)` float64 | `x1 y1 x2 y2 z1 z2 espesor` |
 | `vigas` | `(V, 5)` float64 | `x1 y1 x2 y2 z` |
 | `niveles` | `(L,)` float64 | Niveles de los pisos, de abajo hacia arriba: los muros tienen un nudo en el centro en cada uno que alcanzan |
-| `base` | float | Nivel de la base: se empotran las columnas y los muros que arrancan ahí |
+| `base` | float | Nivel de la base: las columnas y los muros que arrancan ahí llevan un apoyo |
 | `diafragmas` | `(D,)` int64 | Niveles (índices en `niveles`) con diafragma rígido |
 | `tramos` | `(T, 5)` float64 | `tipo elemento nivel a b`: carga lineal sobre una viga (`tipo` 0) o un muro (`tipo` 1, en el nivel `nivel`), de la abscisa `a` a la `b` medidas desde `p1` |
 | `cargas` | `(T, K, 2)` float64 | Carga vertical hacia abajo en `a` y en `b` de cada caso, en fuerza por unidad de longitud del modelo |
@@ -266,7 +270,8 @@ Un diccionario con:
 
 - `nudos (N, 3)`: coordenadas.
 - `barras (B, 8)`: `tipo origen i j s0 s1 brazo_i brazo_j`. `tipo` 0 columna, 1 muro y 2 viga; `origen` es la fila del elemento en su arreglo; `s0` y `s1` son las abscisas del tramo sobre el eje del elemento (desde `p1` en vigas y muros, desde `z1` en columnas); los brazos rígidos se miden desde cada nudo sobre el eje de la barra.
-- `apoyos (A,)` int64: nudos empotrados.
+- `apoyos (A,)` int64: nudos de apoyo, ordenados.
+- `origen_apoyos (A, 2)` int64: `tipo origen` del elemento (columna 0 o muro 1) que arranca en cada apoyo; si hay más de uno en el mismo nudo, el primero en el orden de las barras. De él toma `nervi.idealizacion` el vínculo con la fundación (`apoyo` de `fisico.json`, versión 3).
 - `diafragmas`: lista de `(nivel, [nudos])`.
 - `cargas_barra (K, 6)`: `barra caso a b q_a q_b`, carga trapezoidal vertical hacia abajo sobre la parte flexible de la barra, con `a` y `b` desde el fin del brazo del nudo `i`.
 - `cargas_nudo (K, 5)`: `nudo caso fz mx my`, en ejes globales (`fz` positiva hacia arriba): lo que cae sobre un brazo rígido o sobre una viga apoyada en un muro, con el momento de su excentricidad.
@@ -281,3 +286,4 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 | Versión | Cambio |
 |---|---|
 | 1 | Versión inicial: columnas, vigas y muros como columna ancha, brazos rígidos de las vigas, diafragmas por nivel, empotramientos en la base y cargas lineales por estática exacta. |
+| 2 | `origen_apoyos`: de qué elemento sale cada apoyo, para darle su vínculo con la fundación (tarea C4). Lo demás no cambia. |

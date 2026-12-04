@@ -15,8 +15,9 @@
 //!   rectangular girada y `D/2` en una circular (zonas rígidas de la unión; ver
 //!   McGuire, Gallagher y Ziemian, *Matrix Structural Analysis*, 2.ª ed., §13.5).
 //!   Las columnas no llevan brazos.
-//! * **Apoyos**: empotramiento en la base de las columnas y los muros que
-//!   arrancan del nivel más bajo.
+//! * **Apoyos**: un nudo de apoyo en la base de cada columna y muro que
+//!   arranca del nivel más bajo, con el elemento del que sale (de él se toma
+//!   el vínculo con la fundación: empotrado, articulado o elástico).
 //! * **Diafragmas rígidos**: uno por cada nivel pedido, con todos sus nudos.
 //! * **Muros**, provisoriamente hasta las láminas (Fase 6): una columna ancha
 //!   equivalente sobre su centro. Una viga apoyada en todo su largo sobre un
@@ -173,7 +174,12 @@ pub struct AvisoIdeal {
 pub struct ModeloIdeal {
     pub nudos: Vec<P3>,
     pub barras: Vec<BarraIdeal>,
+    /// Nudos de apoyo, ordenados.
     pub apoyos: Vec<usize>,
+    /// Elemento (tipo e índice en su lista) que arranca en cada nudo de
+    /// [`Self::apoyos`]: el primero en el orden de las barras si hay más de uno.
+    /// De él se toma el tipo de vínculo con la fundación.
+    pub origen_apoyos: Vec<(TipoBarra, usize)>,
     /// Nivel (índice en `niveles`) y nudos de cada diafragma.
     pub diafragmas: Vec<(usize, Vec<usize>)>,
     pub cargas_barra: Vec<CargaBarraIdeal>,
@@ -657,7 +663,7 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
     }
 
     // 4. Apoyos: base de las columnas y los muros que arrancan del nivel más bajo.
-    let mut apoyos: Vec<usize> = Vec::new();
+    let mut de_apoyo: Vec<(usize, TipoBarra, usize)> = Vec::new();
     for b in &barras {
         let base = match b.tipo {
             TipoBarra::Columna => e.columnas[b.origen].z1,
@@ -665,11 +671,14 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
             TipoBarra::Viga => continue,
         };
         if b.s0 <= tol && (base - e.base).abs() <= tol {
-            apoyos.push(b.i);
+            de_apoyo.push((b.i, b.tipo, b.origen));
         }
     }
-    apoyos.sort_unstable();
-    apoyos.dedup();
+    // Orden estable: en un nudo compartido queda el primer elemento.
+    de_apoyo.sort_by_key(|a| a.0);
+    de_apoyo.dedup_by_key(|a| a.0);
+    let apoyos: Vec<usize> = de_apoyo.iter().map(|a| a.0).collect();
+    let origen_apoyos: Vec<(TipoBarra, usize)> = de_apoyo.iter().map(|a| (a.1, a.2)).collect();
 
     // 5. Diafragmas: todos los nudos del nivel.
     let diafragmas: Vec<(usize, Vec<usize>)> = e
@@ -755,6 +764,7 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
         nudos,
         barras,
         apoyos,
+        origen_apoyos,
         diafragmas,
         cargas_barra,
         cargas_nudo,

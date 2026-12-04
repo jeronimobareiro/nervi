@@ -205,6 +205,61 @@ def test_referencia_del_modulo_fisico_v2():
             assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
 
 
+def _calculo_igual(p, esperado):
+    mc = p.modelo_calculo()
+    r = mc.resolver(p.combinaciones_edificio())
+    assert len(mc.apoyos) == esperado["apoyos"] and mc.n_barras == esperado["barras"]
+    maestros = list(mc.maestros.values())
+    for nombre, v in esperado["resultados"].items():
+        np.testing.assert_allclose(
+            r[nombre].reacciones[mc.apoyos], v["reacciones_apoyos"], rtol=1e-9, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            r[nombre].desplazamientos[maestros],
+            v["desplazamientos_maestros"],
+            rtol=1e-9,
+            atol=1e-15,
+        )
+
+
+def test_referencia_del_modulo_fisico_v3():
+    # fisico-v3.nrv (C4): base articulada, elástica, columna y vigas articuladas y
+    # muro articulado; el modelo generado da las mismas reacciones y desplazamientos.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v3.nrv")
+    doc = formato.abrir(DATOS / "fisico-v3.nrv")
+    assert doc.fisico == esperado["fisico"] and doc.edificio is None
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_referencia_del_modulo_edificio():
+    # edificio-v1.nrv (C4): combinaciones propias (una de servicio) y modal con
+    # D + 0,25 L y 4 modos: mismas combinaciones, reacciones y periodos.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "edificio-v1.nrv")
+    doc = formato.abrir(DATOS / "edificio-v1.nrv")
+    assert doc.edificio == esperado["edificio"]
+    p = Proyecto(doc)
+    assert list(p.combinaciones_edificio()) == ["1.4D", "1.2D+1.6L", "D+L"]
+    _calculo_igual(p, esperado["calculo"])
+    md = p.calcular_modal_edificio()
+    np.testing.assert_allclose(md.periodos, esperado["modal"]["periodos"], rtol=1e-9)
+    np.testing.assert_allclose(md.masa_total, esperado["modal"]["masa_total"], rtol=1e-12)
+
+
+def test_fisico_v2_se_migra_a_3_sin_cambios():
+    from nervi.proyecto import Proyecto
+
+    doc = formato.abrir(DATOS / "fisico-v2.nrv")
+    assert doc.migrado_desde == {"fisico": 2}
+    assert doc.fisico == _esperado(DATOS / "fisico-v2.nrv")["fisico"]
+    mc = Proyecto(doc).modelo_calculo()
+    assert all(not any(b["liberaciones"]) for b in mc.modelo._barras)
+    assert all(mc.modelo._restricciones[n] == [True] * 6 for n in mc.apoyos)
+
+
 def test_fisico_v1_se_migra_y_reparte_solo_el_peso_propio():
     from nervi.fisico import ModeloFisico
 

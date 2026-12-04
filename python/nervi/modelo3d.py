@@ -416,16 +416,41 @@ class Modelo3D:
             "maestros": maestros,
         }
 
-    def resolver(self, n_estaciones: int = 11) -> Resultados3D:
+    def resolver(
+        self,
+        n_estaciones: int = 11,
+        combinaciones: dict[str, dict[str, float]] | None = None,
+    ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
-        inválido y ``MecanismoError`` si la estructura es inestable."""
+        inválido y ``MecanismoError`` si la estructura es inestable.
+
+        ``combinaciones`` (opcional) es ``{nombre: {caso: factor}}``, por ejemplo
+        ``{"1.2D+1.6L": {"D": 1.2, "L": 1.6}}``. Se resuelven en Rust junto con los
+        casos y sus resultados se piden con ``res[nombre]`` como los de un caso.
+        Son exactos por superposición: los diagramas se evalúan en cada sección,
+        sin interpolar, e incluyen los puntos de carga de los casos que
+        intervienen y los de cortante nulo de la combinación.
+        """
         if not self._casos:
             raise ValueError("el modelo no tiene casos de carga")
+        nombres = [c.nombre for c in self._casos]
+        combinaciones = combinaciones or {}
+        matriz = np.zeros((len(combinaciones), len(nombres)), dtype=np.float64)
+        for k, (nombre, factores) in enumerate(combinaciones.items()):
+            if nombre in nombres:
+                raise ValueError(f"la combinación {nombre!r} tiene el nombre de un caso")
+            if not factores:
+                raise ValueError(f"la combinación {nombre!r} no tiene casos")
+            for caso, f in factores.items():
+                if caso not in nombres:
+                    raise ValueError(f"la combinación {nombre!r} usa el caso inexistente {caso!r}")
+                matriz[k, nombres.index(caso)] += float(f)
+        extra = {"combinaciones": matriz} if combinaciones else {}
         arreglos = self.arreglos()
         crudo = _core.resolver_portico_3d(
-            _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones
+            _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
         )
-        return Resultados3D([c.nombre for c in self._casos], crudo, _pisos(arreglos))
+        return Resultados3D(nombres, crudo, _pisos(arreglos), combinaciones)
 
     def modal(
         self,
@@ -525,8 +550,15 @@ class ResultadoCaso3D:
 class Resultados3D:
     """Resultados de todos los casos de carga del pórtico espacial."""
 
-    def __init__(self, nombres: list[str], crudo: dict, pisos: dict | None = None) -> None:
+    def __init__(
+        self,
+        nombres: list[str],
+        crudo: dict,
+        pisos: dict | None = None,
+        combinaciones: dict[str, dict[str, float]] | None = None,
+    ) -> None:
         self._pisos = pisos
+        self._factores = {k: dict(v) for k, v in (combinaciones or {}).items()}
         self.gdl_sin_rigidez: list[tuple[int, str]] = list(crudo["gdl_sin_rigidez"])
         #: (n_barras, 3, 3): filas ``x, y, z`` locales de cada barra en globales.
         self.ejes: np.ndarray = crudo["ejes"]
@@ -540,23 +572,48 @@ class Resultados3D:
             )
             for c, nombre in enumerate(nombres)
         }
+        n = len(nombres)
+        self._combinaciones = {
+            nombre: ResultadoCaso3D(
+                nombre,
+                crudo["desplazamientos"][n + k],
+                crudo["reacciones"][n + k],
+                crudo["fuerzas_extremo"][n + k],
+                crudo["diagramas"][n + k],
+            )
+            for k, nombre in enumerate(self._factores)
+        }
 
     @property
     def casos(self) -> list[str]:
         return list(self._casos)
 
+    @property
+    def combinaciones(self) -> list[str]:
+        """Nombres de las combinaciones resueltas junto con el modelo."""
+        return list(self._combinaciones)
+
+    def factores(self, combinacion: str) -> dict[str, float]:
+        """Factores ``{caso: factor}`` de una combinación resuelta."""
+        return dict(self._factores[combinacion])
+
     def __getitem__(self, nombre: str) -> ResultadoCaso3D:
-        return self._casos[nombre]
+        if nombre in self._casos:
+            return self._casos[nombre]
+        return self._combinaciones[nombre]
 
     def derivas(self, nombre: str) -> dict[str, np.ndarray]:
         """Desplazamientos y derivas de piso de un caso (o de una combinación
         dada como resultado) en los maestros de los diafragmas, de abajo
         hacia arriba. Ver :func:`derivas_de_piso`."""
-        caso = nombre if isinstance(nombre, ResultadoCaso3D) else self._casos[nombre]
+        caso = nombre if isinstance(nombre, ResultadoCaso3D) else self[nombre]
         return derivas_de_piso(self._pisos, caso.desplazamientos[None])
 
     def combinar(self, nombre: str, factores: dict[str, float]) -> ResultadoCaso3D:
-        """Combinación lineal de casos, p. ej. ``{"D": 1.2, "L": 1.6}``.
+        """Combinación lineal de casos, p. ej. ``{"D": 1.2, "L": 1.6}``, armada en
+        Python después de resolver. Para combinaciones exactas y rápidas en
+        modelos grandes, pasarlas a :meth:`Modelo3D.resolver` (se resuelven en
+        Rust).
 
         Válida por superposición. Desplazamientos, reacciones y fuerzas de
         extremo son exactos; los diagramas también si todos los casos tienen

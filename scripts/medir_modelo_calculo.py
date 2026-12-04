@@ -4,8 +4,11 @@
 Arma un edificio de ``vanos x vanos`` vanos de 6 x 5 m por piso, con columnas en
 todos los cruces de ejes, vigas en todos los ejes y losas, y mide
 ``nervi.idealizacion.generar`` separando el reparto de las losas, la
-idealización en Rust y el armado del ``Modelo3D``. Comprueba además el
-equilibrio: las reacciones verticales suman el peso de las losas y de las barras.
+idealización en Rust y el armado del ``Modelo3D``. Con ``--resolver`` mide además
+el cálculo con las combinaciones de la norma (``ModeloCalculo.resolver``, casos y
+combinaciones en Rust en una sola llamada, C4) y el análisis modal del edificio, y
+comprueba el equilibrio: las reacciones verticales suman el peso de las losas y de
+las barras.
 
     python scripts/medir_modelo_calculo.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_modelo_calculo.py --vanos 4 --pisos 3 --resolver
@@ -75,7 +78,16 @@ def main() -> None:
         f"{min(reparto):.3f} s ({a.repeticiones} repeticiones)"
     )
     if a.resolver:
-        r = mc.modelo.resolver()
+        combs = idealizacion.combinaciones()
+        t0 = time.perf_counter()
+        r = mc.resolver(combs)
+        t1 = time.perf_counter()
+        md = mc.modal(n_modos=12)
+        t2 = time.perf_counter()
+        print(
+            f"resolver D, L y {len(combs)} combinaciones: {t1 - t0:.3f} s; "
+            f"modal (12 modos): {t2 - t1:.3f} s, T1 = {md.periodos[0]:.4f} s"
+        )
         rep = mf.repartir_cargas()
         peso = 25.0 * (
             n[0] * 0.16 * 3.0 + sum(mf.largo_viga(v["id"]) for v in mf.lista("vigas")) * 0.125
@@ -85,8 +97,7 @@ def main() -> None:
         print("Equilibrio vertical exacto en D.")
         # Lo que la interfaz arma después de calcular (#74): esfuerzos por elemento
         # y la escena 3D con el diagrama de momentos.
-        nombre, factores = list(idealizacion.combinaciones().items())[1]  # 1.2D + 1.6L
-        c = r.combinar(nombre, factores)
+        c = r[list(combs)[1]]  # 1.2D + 1.6L
         t0 = time.perf_counter()
         for lista in ("vigas", "columnas", "muros"):
             mc.resumen(c, lista)

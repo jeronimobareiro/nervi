@@ -246,6 +246,8 @@ class Proyecto:
         self.edificio_al_dia = False
         self._calculo_edificio = None
         self._combinadas: dict = {}
+        #: Edificio (C4): el último análisis modal del modelo de cálculo generado.
+        self.modal_edificio = None
         self._deshacer: list[Cambio] = []
         self._rehacer: list[Cambio] = []
         # Última copia guardada de cada parte: si la parte no cambió desde entonces,
@@ -311,6 +313,7 @@ class Proyecto:
         self.edificio_al_dia = False
         self._calculo_edificio = None
         self._combinadas.clear()
+        self.modal_edificio = None
         self._deshacer.clear()
         self._rehacer.clear()
         self._ultimo.clear()
@@ -575,6 +578,7 @@ class Proyecto:
         self._calculo_edificio = None
         self._combinadas.clear()
         self.edificio_al_dia = False
+        self.modal_edificio = None
         self.revisar()
         self._avisar("archivo")
         self._avisar("fisico")
@@ -633,10 +637,10 @@ class Proyecto:
 
     def calcular_edificio(self) -> None:
         """Genera el modelo de cálculo del edificio y lo resuelve con sus casos ``D`` y
-        ``L``; las combinaciones son las de :meth:`combinaciones_edificio`.
-        Lanza ``ValueError`` o ``MecanismoError``."""
+        ``L`` y las combinaciones de :meth:`combinaciones_edificio`, todo en Rust y en
+        una sola llamada. Lanza ``ValueError`` o ``MecanismoError``."""
         mc = self.modelo_calculo()
-        self.resultados_edificio = mc.modelo.resolver()
+        self.resultados_edificio = mc.resolver(self.combinaciones_edificio())
         self._combinadas.clear()
         self.edificio_al_dia = True
         nombres = self.nombres_resultado()
@@ -646,13 +650,70 @@ class Proyecto:
         self.avisos.append(Aviso("ok", "Estructura estable: el sistema de ecuaciones se resolvió."))
         self._avisar("resultados")
 
+    # --- Edificio: combinaciones y análisis modal (C4) -----------------------------
+    @property
+    def edificio(self) -> dict:
+        """Datos de ``edificio.json`` (vacío si el edificio usa las combinaciones de la
+        norma y la masa por defecto)."""
+        return self.doc.edificio if self.doc.edificio is not None else formato.edificio.nuevo()
+
+    def editar_edificio(
+        self, nuevo: dict | None, descripcion: str = "Editar el cálculo del edificio"
+    ) -> None:
+        """Reemplaza las combinaciones y los datos modales del edificio (``None`` vuelve
+        a los de la norma). Lanza ``FormatoError`` si no son válidos. Se puede
+        deshacer."""
+        if nuevo is not None:
+            formato.edificio.validar(nuevo)
+        self._registrar("edificio", self.doc.edificio, nuevo, PERSONA, descripcion)
+        self._poner_edificio(nuevo)
+        self._avisar("historial")
+
+    def _poner_edificio(self, nuevo: dict | None) -> None:
+        self.doc.edificio = nuevo
+        self.modificado = True
+        self._combinadas.clear()
+        self.modal_edificio = None
+        nombres = self.nombres_resultado()
+        if self.combinacion and self.combinacion not in nombres:
+            self.combinacion = nombres[0]
+        self._avisar("archivo")
+        self._avisar("resultados")
+
     def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
-        """Combinaciones del edificio, generadas con la norma de cargas del proyecto
-        (``diseno.json`` → ``normas.cargas``; ver :func:`nervi.idealizacion.combinaciones`)."""
+        """Combinaciones del edificio: las propias de ``edificio.json`` si las tiene
+        (las de resistencia y de servicio, en su orden) o, si no, las generadas con la
+        norma de cargas del proyecto (``diseno.json`` → ``normas.cargas``; ver
+        :func:`nervi.idealizacion.combinaciones`)."""
+        propias = self.edificio.get("combinaciones")
+        if propias is not None:
+            return {c["nombre"]: dict(c["factores"]) for c in propias}
         from . import normas
         from .idealizacion import combinaciones
 
         return combinaciones(normas.activas(self.diseno)["cargas"].id)
+
+    def masa_edificio(self) -> dict[str, float]:
+        """Factores de los casos que dan la masa del análisis modal del edificio: los
+        de ``edificio.json`` o los de la norma de cargas del proyecto."""
+        masa = self.edificio.get("modal", {}).get("masa")
+        if masa is not None:
+            return dict(masa)
+        from . import normas
+        from .idealizacion import masa_por_defecto
+
+        return masa_por_defecto(normas.activas(self.diseno)["cargas"].id)
+
+    def calcular_modal_edificio(self):
+        """Análisis modal del modelo de cálculo generado, con la masa de
+        :meth:`masa_edificio` y los modos de ``edificio.json`` (12 por omisión).
+        Devuelve y guarda :class:`nervi.dinamica.ResultadosModal3D` en
+        ``modal_edificio``. Lanza ``ValueError`` o ``MecanismoError``."""
+        mc = self.modelo_calculo()
+        n_modos = self.edificio.get("modal", {}).get("n_modos", 12)
+        self.modal_edificio = mc.modal(self.masa_edificio(), n_modos)
+        self._avisar("resultados")
+        return self.modal_edificio
 
     def resultado_edificio(self):
         """Resultado del edificio (``ResultadoCaso3D``) en el caso o la combinación
@@ -663,6 +724,9 @@ class Proyecto:
         nombre = self.combinacion
         combinaciones = self.combinaciones_edificio()
         if nombre in combinaciones:
+            # La resuelta en Rust junto con el modelo, si sigue siendo la misma.
+            if nombre in res.combinaciones and res.factores(nombre) == combinaciones[nombre]:
+                return res[nombre]
             if nombre not in self._combinadas:
                 self._combinadas[nombre] = res.combinar(nombre, combinaciones[nombre])
             return self._combinadas[nombre]
@@ -843,6 +907,8 @@ class Proyecto:
             self._poner_diseno(valor)
         elif parte == "fisico":
             self._poner_fisico(valor)
+        elif parte == "edificio":
+            self._poner_edificio(valor)
         else:
             self._poner_dinamica(valor)
 
