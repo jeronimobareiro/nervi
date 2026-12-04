@@ -433,6 +433,8 @@ QLabel#aviso {{
     border-radius: {r}px; padding: 4px 8px;
 }}
 QLabel#etiqueta {{ border: 1px solid {t.borde}; border-radius: {rc}px; padding: 0 6px; }}
+/* Etiqueta del diagrama sobre el visor 3D: la misma que dibuja la vista de frente (Idea 9) */
+QLabel#etiqueta_lienzo {{ background: {t.panel}; color: {t.texto}; border: 1px solid {t.borde}; border-radius: 5px; padding: 0 10px; min-height: 22px; max-height: 22px; font-size: 8pt; }}
 QSplitter::handle {{ background: {t.borde}; }}
 QToolBar {{ background: {t.panel}; border: 0; padding: 0; spacing: 0; }}
 QMainWindow::separator {{ background: {t.borde}; width: 1px; height: 1px; }}

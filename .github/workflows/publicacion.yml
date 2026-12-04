@@ -78,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux (AppImage)
+    name: Linux (AppImage y .rpm)
     # La versión más vieja disponible de Ubuntu: el AppImage corre en distribuciones con
     # glibc igual o más nueva.
     runs-on: ubuntu-22.04
@@ -119,10 +119,16 @@ jobs:
           chmod +x appimagetool
           packaging/linux/construir_appimage.sh dist/Nervi build/iconos ./appimagetool \
             "dist/Nervi-${VERSION}-linux-x86_64.AppImage"
+      - name: Paquete .rpm (Fedora y derivadas)
+        run: |
+          sudo apt-get install -y rpm
+          packaging/linux/construir_rpm.sh dist/Nervi build/iconos "$VERSION" dist
       - uses: actions/upload-artifact@v4
         with:
           name: nervi-linux
-          path: dist/Nervi-*-linux-x86_64.AppImage
+          path: |
+            dist/Nervi-*-linux-x86_64.AppImage
+            dist/nervi-*.x86_64.rpm
           if-no-files-found: error
 
   publicar:

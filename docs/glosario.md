@@ -155,6 +155,9 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | memoria de cálculo (`memoria`, `memoria_de_calculo`) | calculation report, design report | memória de cálculo | расчётная записка |
 | plantilla (`plantilla.toml`) | template | modelo, template | шаблон |
 | capítulo de la memoria (`Capitulo`) | report chapter, section | capítulo | раздел, глава |
+| ordenadas del diagrama (`ordenadas`, `signo_ordenadas`) | diagram ordinates (hatching) | ordenadas do diagrama | ординаты эпюры (штриховка) |
+| trazo discontinuo (`trazos`) | dashed line | linha tracejada | штриховая линия |
+| eje de proyecto (`ejes_proyecto`) con su burbuja | grid line with its bubble | eixo de projeto com seu balão | разбивочная ось с маркой |
 
 ## Diseño y normas · Design and codes
 

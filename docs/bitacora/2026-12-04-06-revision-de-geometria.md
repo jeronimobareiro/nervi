@@ -1,4 +1,4 @@
-# 2026-12-04-04 · Idea 5, tanda 3: revisión de geometría y fusionar nudos cercanos
+# 2026-12-04-06 · Idea 5, tanda 3: revisión de geometría y fusionar nudos cercanos
 
 - **Agente:** Claude (Claude Code, Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro

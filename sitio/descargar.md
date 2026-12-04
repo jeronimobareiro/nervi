@@ -4,7 +4,7 @@ Nervi es gratuito para Windows y Linux.
 
 ## Instaladores
 
-Los instaladores para **Windows** (`.exe`) y **Linux** (AppImage) se publican en la página de versiones de GitHub, junto con la primera versión preliminar.
+Los instaladores para **Windows** (`.exe`) y **Linux** (AppImage, y `.rpm` para Fedora y derivadas) se publican en la página de versiones de GitHub, junto con la primera versión preliminar.
 
 [Ver versiones publicadas](https://github.com/jeronimobareiro/nervi/releases){ .md-button .md-button--primary }
 
@@ -14,6 +14,8 @@ Si todavía no aparece ninguna versión, la primera está en preparación. Mient
     Los instaladores todavía no tienen firma digital, por lo que Windows puede mostrar el aviso "Windows protegió su PC". Si descargaste el archivo desde la página oficial de versiones, elegí **Más información → Ejecutar de todas formas**.
 
 En Linux, después de descargar el AppImage, dale permiso de ejecución (clic derecho → Propiedades → Permisos, o `chmod +x Nervi-*.AppImage`) y abrilo con doble clic.
+
+En Fedora (y derivadas como Nobara o Rocky) también podés usar el paquete `.rpm`, que deja Nervi en el menú de aplicaciones y abre los `.nrv` con doble clic: `sudo dnf install ./nervi-*.x86_64.rpm`. Para quitarlo, `sudo dnf remove nervi`.
 
 ## Desde el código fuente
 

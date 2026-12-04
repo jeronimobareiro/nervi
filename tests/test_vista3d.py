@@ -185,7 +185,7 @@ def test_capturar_portico_con_diagrama(pv, sesion, tmp_path):
     assert pixeles(estilo.PANEL) > 0.5 * 600 * 400  # fondo
     assert pixeles(estilo.POSITIVO) > 20  # borde del diagrama positivo
     assert pixeles(estilo.NEGATIVO) > 20
-    assert pixeles(vista3d.COLOR_CARGA) > 20  # flechas de carga
+    assert pixeles(vista3d.color_carga()) > 20  # flechas de carga
 
 
 def test_clic_sobre_una_barra_la_elige(pv, sesion):
@@ -601,3 +601,103 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     assert v.vista_visible() == "3d"
     v.mostrar_vista("planta")
     assert v.vistas.currentWidget() is v.planta and not v.ctx_calculo.isVisible()
+
+
+# --- Idea 9: estilo A · Técnico lineal ---------------------------------------------------
+def test_ordenadas_cada_medio_metro_con_su_signo(sesion):
+    res = sesion.resultado()
+    e = escena3d.armar(sesion.modelo, res, sesion.indices, "M", sesion.combinacion)
+    o, signos = e.ordenadas, e.signo_ordenadas
+    assert len(o) and len(o) == len(signos) and set(np.unique(signos)) <= {-1, 1}
+    # Cada ordenada va del eje de una barra a su borde: en la viga (z = 3), vertical,
+    # hacia abajo con M positivo (se dibuja del lado -y local) y hacia arriba si es negativo.
+    viga = np.isclose(o[:, 0, 2], 3.0) & (o[:, 0, 0] > 1e-9) & (o[:, 0, 0] < 6.0 - 1e-9)
+    caida = o[viga, 0, 2] - o[viga, 1, 2]
+    assert np.all(np.sign(caida) == signos[viga])
+    np.testing.assert_allclose(o[viga, 0, :2], o[viga, 1, :2], atol=1e-12)
+    # Separadas al menos medio metro a lo largo de la viga (6 m).
+    xs = np.unique(np.round(o[viga, 0, 0], 9))
+    assert np.diff(xs).min() >= escena3d.PASO_ORDENADAS - 1e-9
+    assert len(xs) >= 6
+
+
+def test_ordenadas_del_edificio_sin_bucle_por_barra(edificio):
+    mf, mc, res, c = edificio
+    e = escena3d.armar_edificio(mc, mf, res, c, "M", "calculo")
+    assert len(e.ordenadas) and len(e.ordenadas) == len(e.signo_ordenadas)
+    largo = np.linalg.norm(e.ordenadas[:, 1] - e.ordenadas[:, 0], axis=1)
+    assert largo.max() <= escena3d.ALTURA_DIAGRAMA * e.tamano * (1 + 1e-9)
+    # Ejes de proyecto a la altura del terreno, con sus nombres.
+    assert [n for n, _ in e.ejes_proyecto] == [x["nombre"] for x in mf.lista("ejes")]
+    z = min(p[2] for p in e.nudos.values())
+    assert all(np.allclose(p[:, 2], z) for _, p in e.ejes_proyecto)
+    assert e.unidades == {"f": "kN", "l": mc.longitud}
+
+
+def test_distribuidas_de_cada_barra_no_se_suman_en_el_nudo():
+    doc = documento_ejemplo()
+    m = doc.modelo
+    m["cargas_barra"] = [
+        {"caso": 1, "barra": 1, "tipo": "uniforme", "ejes": "global", "qx": 0.0, "qy": -5.0},
+        {"caso": 1, "barra": 2, "tipo": "uniforme", "ejes": "global", "qx": 0.0, "qy": -5.0},
+    ]
+    e = escena3d.geometria(m)
+    flechas = escena3d.cargas(e, m, "D")
+    assert {f.barra for f in flechas} == {1, 2}
+    assert all(f.valor == pytest.approx(5.0) for f in flechas)
+
+
+def test_trazos_cortan_la_linea_en_rayas():
+    from nervi.gui import vista3d
+
+    linea = [np.array([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]])]
+    a, b = vista3d.trazos(linea, (0.6, 0.4))
+    largo = np.linalg.norm(b - a, axis=1).sum()
+    assert largo == pytest.approx(6.0, rel=0.05)
+    # Ningún pedazo cae en un hueco del patrón.
+    medio = ((a + b) / 2)[:, 0] % 1.0
+    assert np.all(medio < 0.6)
+
+
+def test_flechas_finas_con_su_rotulo(sesion):
+    from nervi.gui import vista3d
+
+    e = escena3d.armar(sesion.modelo, None, None, "M", sesion.combinacion)
+    cuerpos, puntas, rotulos = vista3d._flechas(e.cargas, e.tamano)
+    # Una flecha por carga más la línea que une las colas de la distribuida.
+    distribuidas = [f for f in e.cargas if f.distribuida]
+    assert cuerpos.n_cells == len(e.cargas) + len(distribuidas) - 1
+    assert puntas.n_points > 0
+    assert sorted((round(v, 6), d) for _, v, d in rotulos) == [(15.0, False), (34.0, True)]
+
+
+def test_dibujar_sin_luces_ni_esferas(pv, sesion):
+    from nervi.gui import vista3d
+
+    e = escena3d.armar(sesion.modelo, sesion.resultado(), sesion.indices, "M", sesion.combinacion)
+    p = pv.Plotter(off_screen=True, window_size=[600, 400])
+    try:
+        actores = vista3d.dibujar(p, e, Seleccion("nudo", 1), "Momento", paso_grilla=1.0)
+        barras = actores["barras"]
+        assert barras.prop.line_width == pytest.approx(vista3d.ANCHO_BARRA)
+        assert not barras.prop.render_lines_as_tubes and not barras.prop.lighting
+        for actor in p.renderer.actors.values():
+            prop = getattr(actor, "prop", None)
+            if prop is not None and hasattr(prop, "render_points_as_spheres"):
+                assert not prop.render_points_as_spheres
+    finally:
+        p.close()
+
+
+def test_etiqueta_chica_como_la_vista_de_frente(ventana_3d):
+    v = ventana_3d
+    v.ir_a_etapa(etapas.CALCULO)
+    v.mostrar_vista("3d")
+    w = v.vista3d
+    assert v.statusBar().currentMessage() == w.AYUDA
+    e = w.etiqueta
+    assert e.isVisible() and e.objectName() == "etiqueta_lienzo"
+    # La misma notación de unidades que la vista de frente: corchetes.
+    assert e.text().startswith(("Momento [", "Cortante [", "Axil [", "Deformada"))
+    assert e.x() == 10 and e.geometry().bottom() == w.height() - 11
+    assert e.font().pointSizeF() == pytest.approx(8.0)
