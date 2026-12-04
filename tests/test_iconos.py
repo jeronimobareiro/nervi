@@ -94,6 +94,8 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         *ajustes.ICONOS_FAMILIA.values(),
         # Revisión de geometría (Idea 5, M32 y M33).
         *revision.ICONOS,
+        # Elegir por filtro en Propiedades (Idea 5, M2).
+        "filtro",
     } == (en_uso)
 
 

@@ -56,6 +56,19 @@ def _punto(p: Punto) -> list[float]:
     return [float(p[0]), float(p[1])] if len(p) == 2 else [*p]
 
 
+#: Listas que se mueven y se copian en planta (Idea 5: M4 y M5).
+_MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes")
+
+
+def _trasladar(el: dict, d: tuple[float, float]) -> None:
+    """Suma ``d`` a las coordenadas en planta de un elemento del modelo físico."""
+    for clave in ("punto", "p1", "p2"):
+        if clave in el:
+            el[clave] = [el[clave][0] + d[0], el[clave][1] + d[1]]
+    if "contorno" in el:
+        el["contorno"] = [[q[0] + d[0], q[1] + d[1]] for q in el["contorno"]]
+
+
 class ModeloFisico:
     """Pisos, ejes, materiales, secciones y elementos del edificio.
 
@@ -413,6 +426,65 @@ class ModeloFisico:
         self._ctx = _formato.contexto(self._datos)
 
     # --- Cambios de varios elementos a la vez ------------------------------------------
+    def _agrupar_elementos(self, elementos) -> dict[str, set[int]]:
+        por_lista: dict[str, set[int]] = {}
+        for lista, id in elementos:
+            if lista not in _MOVIBLES:
+                raise ValueError(f"no se mueven ni copian elementos de {lista!r}")
+            if id not in self._ctx.ids.get(lista, {}):
+                raise KeyError(f"no existe {id} en {lista}")
+            por_lista.setdefault(lista, set()).add(int(id))
+        return por_lista
+
+    def mover(self, elementos, dx: float, dy: float) -> int:
+        """Traslada en planta los ``elementos`` (pares ``(lista, id)`` de columnas,
+        vigas, losas, muros y ejes) en ``(dx, dy)`` (Idea 5, M4). Todo o nada; devuelve
+        cuántos movió."""
+        por_lista = self._agrupar_elementos(elementos)
+        d = (float(dx), float(dy))
+        datos = copy.deepcopy(self._datos)
+        for lista, ids in por_lista.items():
+            for el in datos[lista]:
+                if el["id"] in ids:
+                    _trasladar(el, d)
+        self._probar(datos)
+        return sum(len(ids) for ids in por_lista.values())
+
+    def copiar(self, elementos, dx: float, dy: float, veces: int = 1) -> list[tuple[str, int]]:
+        """Copia los ``elementos`` trasladados ``k·(dx, dy)`` para ``k = 1 … veces``
+        (Idea 5, M5), en el mismo piso. Las copias de un eje llevan el nombre con
+        prima (``A'``) porque los ejes no repiten nombre. Todo o nada; devuelve las
+        copias como pares ``(lista, id)``."""
+        if int(veces) < 1:
+            raise ValueError("veces tiene que ser 1 o más")
+        por_lista = self._agrupar_elementos(elementos)
+        datos = copy.deepcopy(self._datos)
+        nuevos: list[tuple[str, int]] = []
+        for lista in _MOVIBLES:
+            ids = por_lista.get(lista)
+            if not ids:
+                continue
+            originales = [e for e in datos[lista] if e["id"] in ids]
+            siguiente = max((e["id"] for e in datos[lista]), default=0) + 1
+            nombres = {e["nombre"] for e in datos[lista]} if lista == "ejes" else set()
+            for k in range(1, int(veces) + 1):
+                d = (float(dx) * k, float(dy) * k)
+                for el in originales:
+                    nuevo = copy.deepcopy(el)
+                    nuevo["id"] = siguiente
+                    siguiente += 1
+                    _trasladar(nuevo, d)
+                    if lista == "ejes":
+                        nombre = nuevo["nombre"] + "'"
+                        while nombre in nombres:
+                            nombre += "'"
+                        nombres.add(nombre)
+                        nuevo["nombre"] = nombre
+                    datos[lista].append(nuevo)
+                    nuevos.append((lista, nuevo["id"]))
+        self._probar(datos)
+        return nuevos
+
     def quitar_varios(self, elementos) -> int:
         """Quita los ``elementos`` (pares ``(lista, id)``) de columnas, vigas, losas,
         muros y ejes en un paso: todos o ninguno. Devuelve cuántos quitó."""

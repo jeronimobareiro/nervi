@@ -75,3 +75,49 @@ def test_editar_varios_y_quitar_varios():
     assert [v["id"] for v in mf.lista("vigas")] == [vigas[1]] and mf.lista("losas") == []
     with pytest.raises(ValueError):
         mf.quitar_varios([("pisos", p1)])
+
+
+def test_filtrar():
+    from nervi.seleccion import filtrar
+
+    mf, p1, cols, vigas, losa, (h, h30) = _modelo()
+    mf.editar("vigas", vigas[1], material=h30)
+    assert filtrar(mf, "vigas", p1) == [("vigas", i) for i in vigas]
+    assert filtrar(mf, "vigas", p1, material=h30) == [("vigas", vigas[1])]
+    sec = mf.elemento("vigas", vigas[0])["seccion"]
+    assert filtrar(mf, "vigas", None, seccion=sec, material=h) == [("vigas", vigas[0])]
+    assert filtrar(mf, "columnas", p1) == [("columnas", i) for i in cols]
+    assert filtrar(mf, "losas", None) == [("losas", losa)]
+    with pytest.raises(ValueError):
+        filtrar(mf, "losas", p1, seccion=sec)
+    with pytest.raises(ValueError):
+        filtrar(mf, "pisos")
+
+
+def test_mover_y_copiar():
+    mf, p1, cols, vigas, losa, _ = _modelo()
+    eje = mf.agregar_eje("A", (0.0, -1.0), (0.0, 5.0))
+    antes = mf.a_json()
+    elegidos = [("vigas", vigas[0]), ("losas", losa), ("columnas", cols[0]), ("ejes", eje)]
+    assert mf.mover(elegidos, 0.0, 4.0) == 4
+    assert mf.elemento("vigas", vigas[0])["p1"] == [0.0, 4.0]
+    assert mf.elemento("losas", losa)["contorno"][2] == [5.0, 8.0]
+    assert mf.elemento("columnas", cols[0])["punto"] == [0.0, 4.0]
+    assert mf.elemento("ejes", eje)["p2"] == [0.0, 9.0]
+    # Lo no elegido queda donde estaba.
+    assert mf.elemento("vigas", vigas[1])["p1"] == [5.0, 0.0]
+    mf.mover(elegidos, 0.0, -4.0)
+    assert mf.a_json() == antes
+    nuevos = mf.copiar(elegidos, 10.0, 0.0, veces=2)
+    assert len(nuevos) == 8 and len(mf.lista("vigas")) == 4 and len(mf.lista("losas")) == 3
+    xs = sorted(mf.elemento(*e)["punto"][0] for e in nuevos if e[0] == "columnas")
+    assert xs == [10.0, 20.0]
+    assert sorted(mf.elemento(*e)["nombre"] for e in nuevos if e[0] == "ejes") == ["A'", "A''"]
+    # Los originales no cambian.
+    assert mf.elemento("vigas", vigas[0])["p1"] == [0.0, 0.0]
+    with pytest.raises(ValueError):
+        mf.mover([("pisos", p1)], 1.0, 0.0)
+    with pytest.raises(KeyError):
+        mf.copiar([("vigas", 999)], 1.0, 0.0)
+    with pytest.raises(ValueError):
+        mf.copiar(elegidos, 1.0, 0.0, veces=0)
