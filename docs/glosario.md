@@ -65,6 +65,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | revisión de geometría (`revision_geometria`, `revisar_geometria`) | geometry check | verificação de geometria | проверка геометрии |
 | nudos cercanos, fusionar nudos (`fusionar_nudos`) | near-coincident nodes, merge nodes | nós próximos, fundir nós | близкие узлы, объединение узлов |
 | tolerancia (`tolerancia`) | tolerance | tolerância | допуск |
+| elegir con ventana, con cruce (`en_rectangulo`, `cruce`) | window selection, crossing selection | seleção por janela, por cruzamento | выбор рамкой, секущей рамкой |
+| (varios) (`VARIOS`) | (varies), multiple values | (vários) | (разные) |
 | losa (`losas`, `maciza`) | slab (solid) | laje (maciça) | плита (сплошная) |
 | muro (`muros`) | wall | parede, pilar-parede | стена |
 | contorno (`contorno`) | outline, boundary | contorno | контур |

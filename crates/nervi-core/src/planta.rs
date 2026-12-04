@@ -709,3 +709,66 @@ pub fn losas_sin_apoyo(
         })
         .collect()
 }
+
+/// Si el segmento `s` toca el rectángulo `[x0, y0, x1, y1]` (borde incluido).
+fn segmento_toca(s: [[f64; 2]; 2], r: [f64; 4]) -> bool {
+    let adentro = |p: [f64; 2]| p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3];
+    if adentro(s[0]) || adentro(s[1]) {
+        return true;
+    }
+    if s[0][0].max(s[1][0]) < r[0]
+        || s[0][0].min(s[1][0]) > r[2]
+        || s[0][1].max(s[1][1]) < r[1]
+        || s[0][1].min(s[1][1]) > r[3]
+    {
+        return false;
+    }
+    let esquinas = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+    (0..4).any(|k| cruce(s, [esquinas[k], esquinas[(k + 1) % 4]], 0.0).is_some())
+}
+
+/// Las formas que elige un rectángulo `[x0, y0, x1, y1]` arrastrado en la planta (Idea 5,
+/// M1). Cada forma es una lista de puntos: abierta (una viga o un muro, por su eje) o
+/// cerrada (`cerradas[k]`: el contorno de una columna o de una losa).
+///
+/// Con `cruce` falso (ventana, de izquierda a derecha) se eligen las formas con todos
+/// sus puntos dentro; con `cruce` verdadero (de derecha a izquierda), las que lo tocan:
+/// un punto dentro, un lado que lo corta o, si es cerrada, el rectángulo dentro de ella.
+/// Devuelve los índices en orden.
+pub fn en_rectangulo(
+    formas: &[Vec<[f64; 2]>],
+    cerradas: &[bool],
+    rect: [f64; 4],
+    cruce_: bool,
+) -> Vec<usize> {
+    let r = [
+        rect[0].min(rect[2]),
+        rect[1].min(rect[3]),
+        rect[0].max(rect[2]),
+        rect[1].max(rect[3]),
+    ];
+    let adentro = |p: &[f64; 2]| p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3];
+    formas
+        .iter()
+        .enumerate()
+        .filter(|(k, f)| {
+            if f.is_empty() {
+                return false;
+            }
+            if !cruce_ {
+                return f.iter().all(adentro);
+            }
+            let cerrada = cerradas.get(*k).copied().unwrap_or(false);
+            let n = f.len();
+            let lados = if cerrada && n > 1 { n } else { n - 1 };
+            if f.iter().any(adentro) {
+                return true;
+            }
+            if (0..lados).any(|i| segmento_toca([f[i], f[(i + 1) % n]], r)) {
+                return true;
+            }
+            cerrada && n >= 3 && dentro([r[0], r[1]], f)
+        })
+        .map(|(k, _)| k)
+        .collect()
+}

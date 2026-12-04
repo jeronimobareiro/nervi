@@ -413,6 +413,24 @@ class ModeloFisico:
         self._ctx = _formato.contexto(self._datos)
 
     # --- Cambios de varios elementos a la vez ------------------------------------------
+    def quitar_varios(self, elementos) -> int:
+        """Quita los ``elementos`` (pares ``(lista, id)``) de columnas, vigas, losas,
+        muros y ejes en un paso: todos o ninguno. Devuelve cuántos quitó."""
+        por_lista: dict[str, set[int]] = {}
+        for lista, id in elementos:
+            if lista not in ("columnas", "vigas", "losas", "muros", "ejes"):
+                raise ValueError(f"no se quitan varios de {lista!r} a la vez")
+            if id not in self._ctx.ids.get(lista, {}):
+                raise KeyError(f"no existe {id} en {lista}")
+            por_lista.setdefault(lista, set()).add(int(id))
+        if not por_lista:
+            return 0
+        datos = dict(self._datos)
+        for lista, ids in por_lista.items():
+            datos[lista] = [e for e in self._datos[lista] if e["id"] not in ids]
+        self._probar(datos)
+        return sum(len(ids) for ids in por_lista.values())
+
     def _probar(self, datos: dict) -> None:
         """Valida ``datos`` completos y, si son válidos, los toma; si no, no cambia nada."""
         ctx = _formato.contexto(datos)
@@ -432,6 +450,26 @@ class ModeloFisico:
                 el.pop(clave, None)
             else:
                 el[clave] = _punto(valor) if clave in ("p1", "p2", "punto") else valor
+        self._probar(datos)
+
+    def editar_varios(self, lista: str, ids, /, **cambios) -> None:
+        """Como :meth:`editar`, con los mismos ``cambios`` en todos los ``ids`` de
+        ``lista`` (Idea 5, M3): se valida una sola vez y cambian todos o ninguno."""
+        ids = {int(i) for i in ids}
+        faltan = ids - set(self._ctx.ids.get(lista, {}))
+        if faltan:
+            raise KeyError(f"no existe {min(faltan)} en {lista}")
+        if "id" in cambios:
+            raise ValueError("el id de un elemento no se cambia")
+        datos = copy.deepcopy(self._datos)
+        for el in datos[lista]:
+            if el["id"] not in ids:
+                continue
+            for clave, valor in cambios.items():
+                if valor is None:
+                    el.pop(clave, None)
+                else:
+                    el[clave] = _punto(valor) if clave in ("p1", "p2", "punto") else valor
         self._probar(datos)
 
     def elementos_en_piso(self, piso: int) -> int:

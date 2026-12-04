@@ -1939,9 +1939,15 @@ class Ventana(QMainWindow):
     def _marcar_arbol_edificio(self, mf) -> None:
         est = self.edificio
         if est.eleccion is not None:
-            lista, id = est.eleccion
-            clave = lista if lista != "secciones" else "materiales"
-            self.arbol_edificio.marcar(clave, nombre_elemento(lista, mf.elemento(lista, id)))
+            self.arbol_edificio.marcar_varias(
+                [
+                    (
+                        lista if lista != "secciones" else "materiales",
+                        nombre_elemento(lista, mf.elemento(lista, id)),
+                    )
+                    for lista, id in (est.elegidos or [est.eleccion])
+                ]
+            )
         elif est.piso is not None:
             self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
         else:
