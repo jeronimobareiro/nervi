@@ -156,6 +156,23 @@ def diagrama(reparto: RepartoCargas, apoyo: tuple[str, int], caso: str) -> list[
     return puntos
 
 
+def texto_tramos(mf: ModeloFisico, id: int) -> str:
+    """Secciones de la columna por tramo, de abajo hacia arriba: «40x40 → 30x30 (P2)»."""
+    secciones = {s["id"]: s["nombre"] for s in mf.lista("secciones")}
+    pisos = {p["id"]: p["nombre"] for p in mf.lista("pisos")}
+    partes = []
+    for k, t in enumerate(mf.tramos_columna(id)):
+        partes.append(secciones[t["seccion"]] + (f" (desde {pisos[t['desde']]})" if k else ""))
+    return " → ".join(partes)
+
+
+def abrir_columna(estado, id: int, parent=None) -> bool:
+    """Abre la ventana *Columna* (Idea 6, :mod:`nervi.gui.columna`)."""
+    from .columna import abrir
+
+    return abrir(estado, id, parent)
+
+
 def nombre_elemento(lista: str, el: dict) -> str:
     """Código que se muestra de un elemento: su nombre o, si no tiene, letra e id."""
     return el.get("nombre") or f"{SINGULAR[lista][0]}{el['id']}"
@@ -312,7 +329,10 @@ def filas_arbol(mf: ModeloFisico, piso: int | None) -> list[arbol.Fila]:
     for lista in ELEMENTOS:
         salida.append(F(lista, TITULOS[lista], grupo=True, cantidad=len(en[lista])))
         for el in en[lista]:
-            if lista in ("columnas", "vigas"):
+            if lista == "columnas":
+                s = secciones[mf.seccion_columna(el["id"], piso)]
+                detalle = s["nombre"]
+            elif lista == "vigas":
                 s = secciones[el["seccion"]]
                 detalle = s["nombre"]
             else:
@@ -408,6 +428,9 @@ class PlantaEdificio(Navegable, QWidget):
         self.iniciar_navegacion()
         #: En Cálculo y Dimensionamiento la planta no se edita: Supr no borra.
         self.solo_lectura = False
+        #: Ventanas emergentes de la etapa (``etapas.EMERGENTES``): con ``"columna"``,
+        #: doble clic sobre una columna abre la ventana *Columna* (Idea 6).
+        self.emergentes: tuple[str, ...] = ("columna",)
         self.dibujo = DibujoEdificio(self, estado)
         #: Rectángulo de elección que se arrastra con Seleccionar: inicio, fin (píxeles)
         #: y modo (``"reemplazar"``, ``"sumar"`` o ``"quitar"``).
@@ -485,7 +508,7 @@ class PlantaEdificio(Navegable, QWidget):
         self._losas(p, t, mf, en["losas"], elegido, reparto)
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
-        self._columnas(p, t, mf, en["columnas"], elegido)
+        self._columnas(p, t, mf, en["columnas"], elegido, piso)
         self._marca(p, t, piso)
         self._pintar_rectangulo(p)
         self._leyenda(p, mf, piso, en)
@@ -659,10 +682,11 @@ class PlantaEdificio(Navegable, QWidget):
             p.setBrush(relleno)
             p.drawPolygon(self._franja(t, m, m["espesor"], mf.longitud))
 
-    def _columnas(self, p, t, mf, columnas, elegido) -> None:
+    def _columnas(self, p, t, mf, columnas, elegido, piso) -> None:
         secciones = {s["id"]: s for s in mf.lista("secciones")}
         for c in columnas:
-            s = secciones[c["seccion"]]
+            # La sección del tramo que llega a esta planta (Idea 6).
+            s = secciones[mf.seccion_columna(c["id"], piso)]
             centro = t.a_pantalla(*c["punto"])
             p.setPen(Qt.NoPen)
             p.setBrush(self._color("columnas", c, elegido))
@@ -703,7 +727,7 @@ class PlantaEdificio(Navegable, QWidget):
         tol = 6 / t.escala
         secciones = {s["id"]: s for s in mf.lista("secciones")}
         for c in en["columnas"]:
-            s = secciones[c["seccion"]]
+            s = secciones[mf.seccion_columna(c["id"], piso)]
             medio = _metros(max(s.get("b", 0), s.get("h", 0), s.get("d", 0)), mf.longitud) / 2
             if (
                 abs(q[0] - c["punto"][0]) <= medio + tol
@@ -742,6 +766,21 @@ class PlantaEdificio(Navegable, QWidget):
             # Shift suma; Ctrl quita (o suma, si no estaba).
             quitar = modo == "quitar" and self.estado.es_elegido(*elegido)
             self.estado.elegir_varios([elegido], "quitar" if quitar else "sumar")
+
+    def mouseDoubleClickEvent(self, evento) -> None:
+        # Doble clic sobre una columna, en Modelo y sin herramienta: ventana Columna.
+        if (
+            evento.button() == Qt.LeftButton
+            and "columna" in self.emergentes
+            and not self.dibujo.activo
+        ):
+            elegido = self.elemento_en(evento.position())
+            if elegido is not None and elegido[0] == "columnas":
+                self._rect_eleccion = None
+                abrir_columna(self.estado, elegido[1], self)
+                evento.accept()
+                return
+        super().mouseDoubleClickEvent(evento)
 
     def mouseMoveEvent(self, evento) -> None:
         if self._rect_eleccion is not None and evento.buttons() & Qt.LeftButton:
@@ -1405,6 +1444,10 @@ class PropiedadesEdificio(QWidget):
             carga = col.clave in ("permanente", "sobrecarga")
             if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
                 continue
+            if lista == "columnas" and col.clave == "seccion" and datos.get("tramos"):
+                # Varios tramos (Idea 6): la sección se cambia en la ventana Columna.
+                self.form.addRow(col.titulo, QLabel(texto_tramos(mf, id)))
+                continue
             if etapa == "lectura":
                 if carga:
                     continue
@@ -1420,6 +1463,21 @@ class PropiedadesEdificio(QWidget):
                 self._cargas_losa(mf, datos)
         elif lista == "columnas":
             self.form.addRow("Altura", QLabel(f"{mf.altura_columna(id):.3f} {mf.longitud}"))
+            if "pandeo" in datos:
+                kx, ky = datos["pandeo"]
+                self.form.addRow("Pandeo k (X · Y)", QLabel(f"{kx:g} · {ky:g}"))
+            if "recubrimiento" in datos:
+                self.form.addRow("Recubrimiento", QLabel(f"{datos['recubrimiento']:g} mm"))
+            if etapa == "modelo":
+                # Idea 6: la definición completa va en su ventana emergente (zona 10).
+                boton = QPushButton("Columna completa…")
+                boton.setIcon(iconos.qicon("columnas", estilo.actual, 16, self.devicePixelRatioF()))
+                boton.setToolTip(
+                    "Tramos con su sección, vínculo en la base y datos para el diseño "
+                    "(también con doble clic en la planta)"
+                )
+                boton.clicked.connect(lambda _=False, i=id: abrir_columna(self.estado, i, self))
+                self.form.addRow(boton)
         if etapa == "cargas" and lista in ("vigas", "muros"):
             self._cargas_apoyo(mf, (lista, id))
         if etapa == "lectura":

@@ -200,6 +200,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | diagrama de interacción (`diagrama_interaccion`) | interaction diagram | diagrama de interação | диаграмма взаимодействия |
 | cuantía (`cuantia`, `ρ`) | reinforcement ratio | taxa de armadura | коэффициент армирования |
 | esbeltez (`esbeltez`, `k·lu/r`) | slenderness (ratio) | esbeltez | гибкость |
+| pandeo `k` de una columna (`pandeo`, `[kx, ky]`) | effective length factor | coeficiente de flambagem, comprimento efetivo | коэффициент расчётной длины |
+| tramo de columna (`tramos`, `tramos_columna`): parte de sección constante entre dos pisos | column segment (lift) | trecho do pilar | участок колонны |
 | magnificación de momentos (`factor_magnificacion`, `δ`) | moment magnification | amplificação de momentos | увеличение моментов (учёт продольного изгиба) |
 | longitud libre (`lu`) | unsupported length | comprimento livre | свободная длина |
 | pórtico desplazable / no desplazable (`desplazable`) | sway / nonsway frame | pórtico deslocável / indeslocável | рама со смещаемыми / несмещаемыми узлами |

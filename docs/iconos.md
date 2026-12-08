@@ -87,7 +87,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `imprimir` | Imprimir | reservado | Memoria y láminas (#28, #95) |
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
-| `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73) |
+| `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73); *Copiar de…* e *Igual en todos* de la ventana Columna (Idea 6) |
 | `borrar` | Borrar | reservado | Tablas y edición gráfica (#31) |
 | `agregar` | Agregar | reservado | Tablas y listas |
 | `quitar` | Quitar | reservado | Tablas y listas |
@@ -144,9 +144,10 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `barras` | Barras | en uso | Árbol del modelo |
 | `apoyos` | Apoyos | en uso | Árbol del modelo |
 | `secciones` | Secciones | en uso | Árbol del modelo |
-| `empotramiento` | Empotramiento | reservado | Edición de apoyos (#31) |
+| `empotramiento` | Empotramiento | en uso | Edición de apoyos (#31); vínculo en la base de la ventana Columna (Idea 6) |
+| `apoyo_articulado` | Apoyo articulado | en uso | Vínculo en la base de la ventana Columna (Idea 6) |
 | `apoyo_movil` | Apoyo móvil | reservado | Edición de apoyos (#31) |
-| `resorte` | Apoyo elástico | reservado | Apoyos elásticos y suelo (#88) |
+| `resorte` | Apoyo elástico | en uso | Apoyos elásticos y suelo (#88); vínculo en la base de la ventana Columna (Idea 6) |
 | `articulacion` | Articulación | reservado | Liberaciones en extremos de barra (#31) |
 | `brazo_rigido` | Brazo rígido | reservado | Brazos rígidos (#13) |
 | `diafragma` | Diafragma rígido | reservado | Diafragma por piso (#14) |
@@ -162,6 +163,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `pisos` | Pisos | en uso | Árbol del modelo físico |
 | `ejes` | Ejes | en uso | Árbol del modelo físico |
 | `columnas` | Columnas | en uso | Árbol del modelo físico |
+| `seccion_rectangular` | Sección rectangular | en uso | Sección por tramo de la ventana Columna (Idea 6) |
+| `seccion_circular` | Sección circular | en uso | Sección por tramo de la ventana Columna (Idea 6) |
 | `vigas` | Vigas | en uso | Árbol del modelo físico |
 | `losas` | Losas | en uso | Árbol del modelo físico |
 | `muros` | Muros | en uso | Árbol del modelo físico |

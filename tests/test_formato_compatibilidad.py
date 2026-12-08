@@ -233,6 +233,29 @@ def test_referencia_del_modulo_fisico_v3():
     _calculo_igual(Proyecto(doc), esperado["calculo"])
 
 
+def test_referencia_del_modulo_fisico_v4():
+    # fisico-v4.nrv (Idea 6): la pila de columnas de (6, 0) es una sola columna de
+    # tres tramos con 30 x 30 desde el piso 2, pandeo y recubrimiento propios; otra
+    # columna con su pandeo. El modelo generado da las mismas reacciones y
+    # desplazamientos.
+    from nervi.fisico import ModeloFisico
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v4.nrv")
+    doc = formato.abrir(DATOS / "fisico-v4.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    tramos = [c for c in mf.lista("columnas") if c.get("tramos")]
+    assert len(tramos) == 1 and len(mf.tramos_columna(tramos[0]["id"])) == 2
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_fisico_v3_se_migra_a_4_sin_cambios():
+    doc = formato.abrir(DATOS / "fisico-v3.nrv")
+    assert doc.migrado_desde == {"fisico": 3}
+    assert doc.fisico == _esperado(DATOS / "fisico-v3.nrv")["fisico"]
+
+
 def test_referencia_del_modulo_edificio():
     # edificio-v1.nrv (C4): combinaciones propias (una de servicio) y modal con
     # D + 0,25 L y 4 modos: mismas combinaciones, reacciones y periodos.

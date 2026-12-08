@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 3).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 4).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
 contorno (issue #73, Fase 7). La versión 2 suma las cargas de superficie de pisos
 y losas y el peso específico de los materiales (issue #78). La versión 3 suma el
 vínculo de columnas y muros con la fundación (``apoyo`` y ``resortes``) y las
-articulaciones en los extremos de vigas y columnas (tarea C4). Es independiente de
+articulaciones en los extremos de vigas y columnas (tarea C4). La versión 4 suma a
+las columnas la sección por tramo (``tramos``), los coeficientes de pandeo
+(``pandeo``) y el recubrimiento (``recubrimiento``), la entrada del dimensionamiento
+de columnas (Idea 6, tarea U4). Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -45,7 +48,17 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "secciones": (("id", "nombre", "forma"), ("b", "h", "d")),
     "columnas": (
         ("id", "punto", "desde", "hasta", "seccion", "material"),
-        ("nombre", "angulo", "apoyo", "resortes", "articulada_base", "articulada_cabeza"),
+        (
+            "nombre",
+            "angulo",
+            "apoyo",
+            "resortes",
+            "articulada_base",
+            "articulada_cabeza",
+            "tramos",
+            "pandeo",
+            "recubrimiento",
+        ),
     ),
     "vigas": (
         ("id", "piso", "p1", "p2", "seccion", "material"),
@@ -73,6 +86,13 @@ ARTICULACIONES = {
     "columnas": ("articulada_base", "articulada_cabeza"),
     "vigas": ("articulada_p1", "articulada_p2"),
 }
+#: Datos de la columna para el diseño (versión 4, Idea 6): ``pandeo`` es ``[kx, ky]``,
+#: el factor de longitud efectiva para el pandeo alrededor de cada eje de la sección
+#: (ACI 318-19 §6.6.4.4.3; ausente, lo decide el diseño), y ``recubrimiento`` el
+#: recubrimiento libre hasta el estribo en mm (ausente, el de los criterios de diseño
+#: del proyecto). ``tramos`` cambia la sección desde un piso hacia arriba:
+#: ``[{"piso": id, "seccion": id}, ...]``; abajo del primer cambio vale ``seccion``.
+N_PANDEO = 2
 # Listas cuyos nombres no se pueden repetir (los usan las demás para referirse a ellos
 # en los planos). Los elementos sí pueden repetir nombre: la columna C1 de cada piso.
 _NOMBRES_UNICOS = ("pisos", "ejes", "materiales", "secciones")
@@ -281,6 +301,62 @@ def _hormigon(el: dict, ctx: _Contexto, ruta: str) -> None:
         raise _err("tiene que ser un material de hormigón", f"{ruta}.material")
 
 
+def _datos_columna(el: dict, ctx: _Contexto, ruta: str) -> None:
+    """Claves de la versión 4: ``tramos``, ``pandeo`` y ``recubrimiento``."""
+    if "pandeo" in el:
+        k = el["pandeo"]
+        if not isinstance(k, list) or len(k) != N_PANDEO:
+            raise _err(f"tiene que ser una lista de {N_PANDEO} números [kx, ky]", f"{ruta}.pandeo")
+        for i, v in enumerate(k):
+            if not _es_numero(v) or v <= 0:
+                raise _err("tiene que ser un número finito > 0", f"{ruta}.pandeo[{i}]")
+    if "recubrimiento" in el:
+        _numero(el, "recubrimiento", ruta, positivo=True)
+    if "tramos" in el:
+        tramos = el["tramos"]
+        if not isinstance(tramos, list):
+            raise _err("tiene que ser una lista", f"{ruta}.tramos")
+        z1 = ctx.ids["pisos"][el["desde"]]["nivel"]
+        z2 = ctx.ids["pisos"][el["hasta"]]["nivel"]
+        vistos: set[int] = set()
+        for k, t in enumerate(tramos):
+            rt = f"{ruta}.tramos[{k}]"
+            if not isinstance(t, dict):
+                raise _err("tiene que ser un objeto", rt)
+            for clave in t:
+                if clave not in ("piso", "seccion"):
+                    raise _err("clave desconocida", f"{rt}.{clave}")
+            for clave in ("piso", "seccion"):
+                if clave not in t:
+                    raise _err("falta esta clave", f"{rt}.{clave}")
+            piso = _referencia(t, "piso", ctx.ids["pisos"], "el piso", rt)
+            _referencia(t, "seccion", ctx.ids["secciones"], "la sección", rt)
+            if not z1 < piso["nivel"] < z2:
+                raise _err(
+                    "tiene que ser un piso entre 'desde' y 'hasta' de la columna (sin incluirlos)",
+                    f"{rt}.piso",
+                )
+            if t["piso"] in vistos:
+                raise _err("piso repetido en los tramos", f"{rt}.piso")
+            vistos.add(t["piso"])
+
+
+def secciones_por_tramo(el: dict, nivel: dict[int, float]) -> list[tuple[float, float, int]]:
+    """Tramos de sección constante de la columna ``el``, de abajo hacia arriba:
+    ``(z1, z2, seccion)``. ``nivel`` da el nivel de cada piso por ``id``. Dos tramos
+    seguidos con la misma sección quedan en uno solo."""
+    z1, z2 = nivel[el["desde"]], nivel[el["hasta"]]
+    cambios = sorted((nivel[t["piso"]], t["seccion"]) for t in el.get("tramos", ()))
+    salida = [(z1, z2, el["seccion"])]
+    for z, s in cambios:
+        if s == salida[-1][2]:
+            continue
+        a, _, prev = salida[-1]
+        salida[-1] = (a, z, prev)
+        salida.append((z, z2, s))
+    return salida
+
+
 def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
     """Valida un elemento de ``lista`` contra lo ya validado en ``ctx`` y lo suma."""
     if not isinstance(el, dict):
@@ -322,6 +398,7 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
             _numero(el, "angulo", ruta)
         _vinculo(el, ruta)
         _articulaciones(lista, el, ruta)
+        _datos_columna(el, ctx, ruta)
     elif lista == "vigas":
         _referencia(el, "piso", ctx.ids["pisos"], "el piso", ruta)
         if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):

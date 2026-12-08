@@ -199,7 +199,8 @@ _LISTA = (
         '<rect x="8.5" y="8.5" width="12" height="12" rx="1.5"/>'
         '<path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5A1.5 1.5 0 0 0 3.5 5v9'
         'A1.5 1.5 0 0 0 5 15.5h3.5"/>',
-        "Edición gráfica, copiar plantas (#31, #73)",
+        "Edición gráfica, copiar plantas (#31, #73); Copiar de e Igual en todos de la "
+        "ventana Columna (Idea 6)",
         en_uso=True,
     ),
     _I(
@@ -577,7 +578,17 @@ _LISTA = (
         "Empotramiento",
         "Modelo de cálculo",
         '<path d="M7 4v16"/><path d="M7 12h13"/><path d="M7 6.5l-3 3M7 11l-3 3M7 15.5l-3 3"/>',
-        "Edición de apoyos (#31)",
+        "Edición de apoyos (#31); vínculo en la base de la ventana Columna (Idea 6)",
+        True,
+    ),
+    _I(
+        "apoyo_articulado",
+        "Apoyo articulado",
+        "Modelo de cálculo",
+        '<path d="M12 4v8"/><circle cx="12" cy="13.5" r="1.5"/><path d="M12 15l-5 5h10z"/>'
+        '<path d="M5 21h14"/>',
+        "Vínculo en la base de la ventana Columna (Idea 6)",
+        True,
     ),
     _I(
         "apoyo_movil",
@@ -593,7 +604,8 @@ _LISTA = (
         "Apoyo elástico",
         "Modelo de cálculo",
         '<path d="M12 3v3l4 1.5-8 3 8 3-8 3 4 1.5v2"/><path d="M6 20h12"/>',
-        "Apoyos elásticos y suelo (#88)",
+        "Apoyos elásticos y suelo (#88); vínculo en la base de la ventana Columna (Idea 6)",
+        True,
     ),
     _I(
         "articulacion",
@@ -677,6 +689,22 @@ _LISTA = (
         "Árbol del modelo físico",
         True,
         16,
+    ),
+    _I(
+        "seccion_rectangular",
+        "Sección rectangular",
+        "Modelo físico",
+        '<rect x="7" y="3" width="10" height="18"/>',
+        "Sección por tramo de la ventana Columna (Idea 6)",
+        True,
+    ),
+    _I(
+        "seccion_circular",
+        "Sección circular",
+        "Modelo físico",
+        '<circle cx="12" cy="12" r="8"/>',
+        "Sección por tramo de la ventana Columna (Idea 6)",
+        True,
     ),
     _I(
         "vigas",

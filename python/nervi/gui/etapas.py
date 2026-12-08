@@ -56,6 +56,10 @@ TABLAS_EDIFICIO = {
     ),
     CARGAS: ("pisos", "losas"),
 }
+#: Ventanas emergentes de cada etapa que se abren desde un elemento (zona 10 de
+#: ``docs/interfaz.md``). ``"columna"``: la ventana *Columna* de la Idea 6, con doble
+#: clic sobre una columna de la planta o *Columna completa…* de Propiedades.
+EMERGENTES = {MODELO: ("columna",)}
 #: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas.
 COLUMNAS_CARGA = ("permanente", "sobrecarga")
 #: Columnas que se ven en Cargas además de las cargas (para reconocer la fila).
