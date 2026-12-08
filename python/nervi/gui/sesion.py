@@ -41,6 +41,7 @@ _SENALES = {
     "dinamica": "dinamica_cambiada",
     "historial": "historial_cambiado",
     "fisico": "fisico_cambiado",
+    "calco": "calco_cambiado",
 }
 
 
@@ -55,6 +56,7 @@ class Sesion(Proyecto, QObject):
     dinamica_cambiada = Signal()
     historial_cambiado = Signal()
     fisico_cambiado = Signal()
+    calco_cambiado = Signal()
 
     def __init__(self, doc: formato.Documento | None = None) -> None:
         # Proyecto.__init__ llama a QObject.__init__ por herencia cooperativa.

@@ -73,6 +73,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "historial": {},
     "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3},
     "edificio": {},
+    "calco": {},
 }
 
 

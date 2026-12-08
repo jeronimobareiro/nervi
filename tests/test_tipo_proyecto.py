@@ -145,7 +145,8 @@ def test_nuevo_tiene_los_dos_tipos(qtbot):
 def test_un_edificio_no_tiene_herramientas_de_barras(qtbot):
     v = _ventana(qtbot, _doc_edificio())
     assert v.a_plantas.isVisible()
-    assert not v.a_importar_dxf.isEnabled()
+    # Importar DXF sí está: en un edificio deja las capas de calco (test_calco.py).
+    assert v.a_importar_dxf.isEnabled()
     assert not any(a.isVisible() for a in v._acciones_tablas)
     # Ni con una herramienta del modelo de cálculo ni con sus tablas se pasa al pórtico.
     v.elegir_herramienta("barra", calculo=True)
@@ -154,7 +155,7 @@ def test_un_edificio_no_tiene_herramientas_de_barras(qtbot):
     assert v.modo == "edificio"
     textos = {e.texto for e in v.entradas_paleta()}
     assert "Plantas" in textos
-    assert "Importar DXF" not in textos
+    assert "Importar DXF" in textos
     assert not any(t.startswith("Editar ") and "nudos" in t for t in textos)
     _cerrar(v)
 

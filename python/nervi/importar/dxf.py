@@ -38,6 +38,9 @@ _KN = {"N": 1e-3, "kN": 1.0, "kgf": 0.00980665, "tf": 9.80665}
 SECCION_POR_OMISION = {"E": 2.5e7, "A": 0.09, "I": 0.3**4 / 12}
 #: Entidades que se leen como barras.
 LINEAS = ("LINE", "LWPOLYLINE", "POLYLINE")
+#: Entidades curvas que se leen solo para el calco, en tramos de a lo sumo este ángulo.
+CURVAS = ("ARC", "CIRCLE")
+PASO_ARCO = 10.0  # grados
 
 
 class DXFError(ValueError):
@@ -50,6 +53,9 @@ class Dibujo:
     unidad declarada (``None`` si no dice) y lo que no se importa, por tipo."""
 
     capas: dict[str, list[tuple[float, float, float, float]]] = field(default_factory=dict)
+    #: Arcos y círculos por capa, en tramos rectos (:data:`PASO_ARCO`). No se usan para
+    #: armar barras (siguen contados en ``ignorados``); solo se ven en un calco.
+    curvas: dict[str, list[tuple[float, float, float, float]]] = field(default_factory=dict)
     unidad: str | None = None
     ignorados: Counter = field(default_factory=Counter)
     arcos_en_polilineas: int = 0
@@ -173,7 +179,31 @@ def _entidad(pares, k: int, dibujo: Dibujo) -> int:
         _agregar(dibujo, capa, puntos + puntos[:1] if cerrada else puntos)
     else:
         dibujo.ignorados[tipo] += 1
+        if tipo in CURVAS:
+            _curva(dibujo, capa, tipo, datos)
     return fin
+
+
+def _curva(dibujo: Dibujo, capa: str, tipo: str, datos) -> None:
+    """Pasa un arco o un círculo a tramos rectos para verlo en un calco."""
+    v = {c: float(x) for c, x in datos if c in (10, 20, 40, 50, 51)}
+    cx, cy, r = v.get(10, 0.0), v.get(20, 0.0), v.get(40, 0.0)
+    if r <= 0:
+        return
+    a0 = v.get(50, 0.0) if tipo == "ARC" else 0.0
+    a1 = v.get(51, 360.0) if tipo == "ARC" else 360.0
+    barrido = (a1 - a0) % 360.0 or 360.0  # los arcos del DXF van en sentido antihorario
+    n = max(1, math.ceil(barrido / PASO_ARCO))
+    puntos = [
+        (
+            cx + r * math.cos(math.radians(a0 + barrido * k / n)),
+            cy + r * math.sin(math.radians(a0 + barrido * k / n)),
+        )
+        for k in range(n + 1)
+    ]
+    segmentos = dibujo.curvas.setdefault(capa, [])
+    for (xa, ya), (xb, yb) in itertools.pairwise(puntos):
+        segmentos.append((xa, ya, xb, yb))
 
 
 def _agregar(dibujo: Dibujo, capa: str, puntos: list[tuple[float, float]]) -> None:
@@ -397,6 +427,163 @@ def importar(
         detalle = ", ".join(f"{n} {_NOMBRES.get(t, t)}" for t, n in sorted(ignorados.items()))
         avisos.append(f"No se importa lo que no es línea: {detalle}.")
     return Importacion(modelo, len(nuevos), barras_nuevas, avisos)
+
+
+# --- Edificio: capas a calco (y, con la tarea C13, a elementos) ------------------------
+#: Qué se puede hacer con una capa del DXF en un edificio, con su nombre en la interfaz.
+ROLES = {
+    "calco": "Calco",
+    "ejes": "Ejes",
+    "columnas": "Columnas",
+    "vigas": "Vigas",
+    "muros": "Muros",
+    "no_usar": "No usar",
+}
+#: Roles que ya funcionan. Ejes, columnas, vigas y muros llegan con el reconocimiento
+#: del DXF (tarea C13, en Rust): entonces se suman acá y :func:`importar_edificio` los
+#: pasa al modelo físico, sin cambiar la interfaz ni el resto de la API.
+ROLES_DISPONIBLES = ("calco", "no_usar")
+#: Partes del nombre de una capa que sugieren qué es (en mayúsculas, sin tildes).
+_PISTAS = {
+    "ejes": ("EJE", "GRID", "AXIS"),
+    "columnas": ("COLUM", "PILAR"),
+    "vigas": ("VIGA", "BEAM"),
+    "muros": ("MURO-HA", "MUROS-HA", "TABIQUE-HA", "TABIQUES-HA", "PANTALLA"),
+    "no_usar": ("COTA", "DIM", "TEXT", "MOBIL", "AMOBL", "MUEBLE", "DEFPOINTS", "HATCH", "ROTUL"),
+}
+
+
+def rol_por_nombre(capa: str) -> str:
+    """Lo que el nombre de la capa sugiere que es (uno de :data:`ROLES`); ``"calco"``
+    si no sugiere nada. Solo mira el nombre, no la geometría."""
+    n = capa.upper().translate(str.maketrans("ÁÉÍÓÚ", "AEIOU"))
+    for rol in ("no_usar", "muros", "ejes", "columnas", "vigas"):
+        if any(p in n for p in _PISTAS[rol]):
+            return rol
+    return "calco"
+
+
+def rol_sugerido(capa: str) -> str:
+    """El rol que se propone para la capa: el de :func:`rol_por_nombre` si ya funciona
+    (:data:`ROLES_DISPONIBLES`); si no, ``"calco"``, para dibujar encima a mano."""
+    rol = rol_por_nombre(capa)
+    return rol if rol in ROLES_DISPONIBLES else "calco"
+
+
+def capas_edificio(dibujo: Dibujo) -> dict[str, int]:
+    """Capas del dibujo con algo que se ve en un calco y su cantidad de tramos rectos."""
+    nombres = set(dibujo.capas) | set(dibujo.curvas)
+    return {
+        c: len(dibujo.capas.get(c, ())) + len(dibujo.curvas.get(c, ()))
+        for c in sorted(nombres, key=str.lower)
+    }
+
+
+@dataclass
+class ImportacionEdificio:
+    """Resultado de :func:`importar_edificio`."""
+
+    #: ``calco.json`` con el calco nuevo agregado (``None`` si no se calcó ninguna capa).
+    calco: dict | None
+    #: Id del calco nuevo dentro de :attr:`calco` (``None`` si no hay).
+    id_calco: int | None
+    #: Capas calcadas y su cantidad de segmentos.
+    capas_calco: dict[str, int]
+    #: ``fisico.json`` con los elementos reconocidos. Hasta la tarea C13 es siempre
+    #: ``None``: el modelo físico no cambia.
+    fisico: dict | None
+    avisos: list[str]
+
+
+def importar_edificio(
+    dibujo: Dibujo,
+    roles: dict[str, str],
+    *,
+    nombre: str,
+    piso: int | None,
+    unidad: str | None = None,
+    longitud: str = "m",
+    base_calco: dict | None = None,
+    al_origen: bool = False,
+) -> ImportacionEdificio:
+    """Lleva las capas del dibujo a un edificio según ``roles`` (capa -> rol de
+    :data:`ROLES`; las capas que no figuran no se usan).
+
+    Las capas con rol ``"calco"`` forman un calco nuevo, llamado ``nombre``, que se ve
+    en la planta ``piso`` (``None``: en todas). Se agrega a los de ``base_calco`` (un
+    ``calco.json``). ``unidad`` es la del dibujo (la del DXF si es ``None``) y
+    ``longitud`` la del modelo físico. Con ``al_origen`` el punto de abajo a la
+    izquierda de lo calcado va al (0, 0); si no, el dibujo queda en sus coordenadas.
+
+    Los roles de elementos (ejes, columnas, vigas y muros) llegan con la tarea C13:
+    hoy lanzan :class:`DXFError`."""
+    import numpy as np
+
+    from ..formato import calco as _calco
+
+    for capa, rol in roles.items():
+        if rol not in ROLES:
+            raise DXFError(f"Rol desconocido para la capa {capa}: {rol!r}.")
+        if rol not in ROLES_DISPONIBLES:
+            raise DXFError(
+                f"La capa {capa} no se puede importar como {ROLES[rol].lower()} todavía: "
+                "el reconocimiento de ejes, columnas, vigas y muros llega con la tarea C13. "
+                "Mientras tanto, importala como calco y dibujá encima."
+            )
+    unidad = unidad or dibujo.unidad
+    if unidad not in METROS:
+        raise DXFError(
+            "El dibujo no dice en qué unidad está: elegí milímetros, centímetros o metros."
+        )
+    if longitud not in METROS:
+        raise DXFError(f"Unidad de longitud del modelo desconocida: {longitud!r}.")
+    calcadas = [c for c, rol in roles.items() if rol == "calco"]
+    avisos: list[str] = []
+    datos = copy.deepcopy(base_calco) if base_calco is not None else _calco.nuevo()
+    crudos = {
+        c: dibujo.capas.get(c, []) + dibujo.curvas.get(c, [])
+        for c in sorted(calcadas, key=str.lower)
+    }
+    crudos = {c: s for c, s in crudos.items() if s}
+    if not crudos:
+        return ImportacionEdificio(base_calco, None, {}, None, avisos)
+    escala = METROS[unidad] / METROS[longitud]
+    arreglos = {c: np.asarray(s, dtype=float).reshape(-1, 4) * escala for c, s in crudos.items()}
+    if al_origen:
+        todos = np.concatenate(list(arreglos.values()))
+        x0 = min(todos[:, 0].min(), todos[:, 2].min())
+        y0 = min(todos[:, 1].min(), todos[:, 3].min())
+        desplazar = np.array([x0, y0, x0, y0])
+        arreglos = {c: a - desplazar for c, a in arreglos.items()}
+    nuevo_id = max((c["id"] for c in datos["calcos"]), default=0) + 1
+    capas = [
+        {"nombre": c, "segmentos": [[_redondear(float(v)) for v in fila] for fila in a]}
+        for c, a in arreglos.items()
+    ]
+    datos["calcos"].append(
+        {
+            "id": nuevo_id,
+            "nombre": nombre[: _calco.MAX_NOMBRE] or "DXF",
+            "piso": piso,
+            "capas": capas,
+        }
+    )
+    if dibujo.arcos_en_polilineas:
+        avisos.append(
+            f"{dibujo.arcos_en_polilineas} tramos curvos de polilíneas se tomaron rectos."
+        )
+    return ImportacionEdificio(
+        datos, nuevo_id, {c: len(a) for c, a in arreglos.items()}, None, avisos
+    )
+
+
+def no_usado(dibujo: Dibujo) -> str:
+    """Lo que el dibujo tiene y ningún rol usa (textos, cotas, bloques…), en una frase
+    corta; vacío si no hay nada."""
+    resto = {t: n for t, n in dibujo.ignorados.items() if t not in LINEAS + CURVAS}
+    if not resto:
+        return ""
+    return ", ".join(f"{n} {_NOMBRES.get(t, t)}" for t, n in sorted(resto.items()))
 
 
 def _redondear(v: float) -> float:

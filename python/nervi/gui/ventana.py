@@ -943,6 +943,15 @@ class Ventana(QMainWindow):
             b.setIconSize(QSize(18, 18))
             f.addWidget(b)
         e.addWidget(flechas)
+        # Calco (Idea 5, M30): capas del DXF detrás de la planta. Lista desplegable con
+        # ícono (P4): cada capa se muestra u oculta sin cerrar la lista.
+        self.b_calco = QToolButton(objectName="calco")
+        _solo_icono(self.b_calco, "capas", "Calco")
+        self.b_calco.setAccessibleName("Calco")
+        self.b_calco.setPopupMode(QToolButton.InstantPopup)
+        self.b_calco.setMenu(MenuEnganches(self.b_calco))
+        self.b_calco.hide()
+        e.addWidget(self.b_calco)
         e.addSpacing(8)
         # Cargas por planta (#78): en la etapa Cargas, el caso que se ve en la planta.
         self.combo_caso = QComboBox()
@@ -1697,6 +1706,7 @@ class Ventana(QMainWindow):
         self.ctx_calculo.setVisible(en_calculo and (not edificio or nombre == "3d"))
         en_cargas = self.etapas.checkedId() == CARGAS and nombre == "planta"
         self.combo_caso.setVisible(en_cargas)
+        self._actualizar_calco(nombre)
         controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
         self.ctx_norma.setVisible("norma" in controles)
         if nombre == "planta":
@@ -1850,13 +1860,12 @@ class Ventana(QMainWindow):
         """Pone la ventana para el tipo del proyecto (Idea 10): *Edificio* o *Estructura
         de barras*. No hay selector: el tipo se elige al crear el proyecto. En un
         edificio el modelo de cálculo se genera solo (#74) y no se edita, así que no
-        están las tablas de nudos y barras ni Importar DXF (que arma barras); en una
-        estructura de barras no hay plantas."""
+        están las tablas de nudos y barras, e Importar DXF deja las capas de calco en
+        vez de armar barras; en una estructura de barras no hay plantas."""
         edificio = self.sesion.es_edificio
         self.a_plantas.setVisible(edificio)
         for a in getattr(self, "_acciones_tablas", ()):
             a.setVisible(not edificio)
-        self.a_importar_dxf.setEnabled(not edificio)
         self.elegir_modo("edificio" if edificio else "calculo")
         self._pintar_tipo()
 
@@ -1930,9 +1939,62 @@ class Ventana(QMainWindow):
             self.mostrar_vista("planta", animar=False)
         self.planta.centrar(x, y)
 
+    def _actualizar_calco(self, vista: str | None = None) -> None:
+        """La lista *Calco* de la barra: se ve en Modelo, en la planta, si la planta tiene
+        algún calco. Una opción por capa (se muestra u oculta) y una para quitar cada
+        calco (un paso de Ctrl+Z)."""
+        est = self.edificio
+        en_planta = (
+            vista == "planta" if vista is not None else self.vistas.currentWidget() is self.planta
+        )
+        calcos = est.calcos_del_piso() if self.modo == "edificio" else []
+        self.b_calco.setVisible(bool(calcos) and en_planta and self._etapa == MODELO)
+        menu = self.b_calco.menu()
+        clave = [(c["id"], c["nombre"], tuple(k["nombre"] for k in c["capas"])) for c in calcos]
+        total = sum(len(c["capas"]) for c in calcos)
+        visibles = sum(
+            (c["id"], k["nombre"]) not in est.calco_oculto for c in calcos for k in c["capas"]
+        )
+        self.b_calco.setToolTip(f"Calco: {visibles} de {total} capas a la vista")
+        if clave == getattr(self, "_clave_calco", None):
+            # Mismas capas: solo cambian las tildes. No se rehace la lista, que puede
+            # estar abierta (la opción tocada es la que avisó el cambio).
+            for a in menu.actions():
+                capa = a.property("capa_calco")
+                if capa is not None:
+                    a.blockSignals(True)
+                    a.setChecked(tuple(capa) not in est.calco_oculto)
+                    a.blockSignals(False)
+            return
+        self._clave_calco = clave
+        menu.clear()
+        if not calcos:
+            return
+        tema = estilo.actual
+        for calco in calcos:
+            seccion = menu.addSection(calco["nombre"])
+            seccion.setEnabled(False)
+            for capa in calco["capas"]:
+                a = menu.addAction(capa["nombre"])
+                a.setCheckable(True)
+                a.setProperty("icono", "capas")
+                a.setIcon(iconos.qicon("capas", tema, 18, self.devicePixelRatioF()))
+                a.setProperty("capa_calco", [calco["id"], capa["nombre"]])
+                a.setChecked((calco["id"], capa["nombre"]) not in est.calco_oculto)
+                a.toggled.connect(
+                    lambda v, c=calco["id"], n=capa["nombre"]: est.mostrar_capa_calco(c, n, v)
+                )
+            quitar = menu.addAction(f"Quitar el calco {calco['nombre']}")
+            quitar.setProperty("icono", "borrar")
+            quitar.setIcon(iconos.qicon("borrar", tema, 18, self.devicePixelRatioF()))
+            quitar.triggered.connect(
+                lambda _=False, c=calco["id"]: QTimer.singleShot(0, lambda: est.quitar_calco(c))
+            )
+
     def _actualizar_edificio(self) -> None:
         """Árbol, selector de planta, ▲▼ y barra de estado del modo Edificio."""
         est = self.edificio
+        self._actualizar_calco()
         mf = est.modelo()
         if est.piso is not None and est.piso not in {p["id"] for p in mf.lista("pisos")}:
             return  # otro proyecto: el estado se revisa y avisa de nuevo
@@ -2069,6 +2131,9 @@ class Ventana(QMainWindow):
                 if dibujo.activo:
                     dibujo.elegir("seleccionar")
         self.planta.solo_lectura = self.vista.solo_lectura = not editable
+        # El calco se ve y se engancha solo en Modelo, donde se dibuja encima (M30).
+        self.planta.ver_calco = n == MODELO
+        self.planta.dibujo._invalidar()
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
         en_calculo = n == CALCULO
         self.vista.ver_resultados = en_calculo
@@ -2223,10 +2288,15 @@ class Ventana(QMainWindow):
         """Abre el diálogo de importación de un DXF. Devuelve el diálogo (o ``None``
         si el archivo no se pudo leer)."""
         from ..importar.dxf import DXFError
-        from .importar import DialogoImportarDXF
+        from .importar import DialogoCalcoDXF, DialogoImportarDXF
 
         try:
-            dialogo = DialogoImportarDXF(self.sesion, ruta, self)
+            if self.sesion.es_edificio:
+                # En un edificio, las capas quedan de calco para dibujar encima (M30).
+                dialogo = DialogoCalcoDXF(self.sesion, ruta, self.edificio.piso, self)
+                dialogo.accepted.connect(lambda: self.ir_a_etapa(MODELO))
+            else:
+                dialogo = DialogoImportarDXF(self.sesion, ruta, self)
         except (DXFError, OSError) as e:
             avisos.aviso(self, "No se pudo importar el DXF", str(e))
             return None

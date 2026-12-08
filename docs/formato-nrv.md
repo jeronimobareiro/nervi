@@ -32,6 +32,7 @@ proyecto.nrv
 ├── historial.json      # módulo "historial", opcional: cambios propuestos y aplicados (§4e)
 ├── fisico.json         # módulo "fisico", opcional: modelo físico del edificio (§4f)
 ├── edificio.json       # módulo "edificio", opcional: combinaciones y modal del edificio (§4g)
+├── calco.json          # módulo "calco", opcional: calcos de un DXF detrás de las plantas (§4h)
 ├── resultados/         # módulo "resultados", caché (previsto, §5)
 ├── vista.json          # módulo "vista", estado de la GUI (previsto)
 └── adjuntos/           # módulo "adjuntos": imágenes, memorias (previsto)
@@ -100,6 +101,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `historial` | versión 1 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
 | `fisico` | versión 3 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas y muros, con las cargas por planta, los vínculos con la fundación y las articulaciones (§4f). Solo está si el proyecto tiene modelo físico. |
 | `edificio` | versión 1 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
+| `calco` | versión 1 | no | Calcos del edificio: capas de un DXF que se ven detrás de una planta para dibujar encima (§4h). No son parte de la estructura. Solo está si el proyecto tiene alguno. |
 | `resultados` | previsto (§5) | no | Caché de resultados. |
 | `vista` | previsto | no | Cámara, capas, selección. |
 | `adjuntos` | previsto | no | Imágenes, memorias, planos. |
@@ -359,6 +361,33 @@ Guarda **cómo se calcula** el modelo generado desde el edificio (tarea C4, #74 
 - `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.edificio.validar`.
 
+## 4h. Módulo `calco` (`calco.json`), versión 1
+
+Guarda los **calcos** del edificio (Idea 5, M30): las capas de un DXF, por ejemplo un plano de arquitectura, que se ven detrás de una planta como referencia para dibujar encima, con enganche a sus líneas. Un calco no es parte de la estructura: no cambia el modelo físico, el modelo de cálculo ni los resultados. Va en un módulo propio porque lo suma una fase nueva. Lo escriben *Archivo › Importar DXF* en un edificio (`nervi.importar.dxf.importar_edificio`) y `Proyecto.editar_calco` (con deshacer); sin calcos, el módulo no se escribe.
+
+```json
+{
+  "calcos": [
+    {
+      "id": 1,
+      "nombre": "arquitectura-piso-1.dxf",
+      "piso": 2,
+      "capas": [
+        {"nombre": "ARQ-MUROS", "segmentos": [[-0.2, -0.2, 12.2, -0.2], [12.2, -0.2, 12.2, 5.2]]}
+      ]
+    }
+  ]
+}
+```
+
+- `calcos`: lista. Cada calco tiene `id` (entero ≥ 1, único), `nombre` (texto de 1 a 255 caracteres; el del archivo de donde salió), `piso` (el `id` de un piso de `fisico.json` donde se ve, o `null` para todas las plantas) y `capas` (lista no vacía).
+- Cada capa tiene `nombre` (texto de 1 a 255 caracteres, único dentro del calco) y `segmentos`: lista de `[x1, y1, x2, y2]` con números finitos, en la unidad de longitud del modelo físico y ya en su lugar en la planta. Los arcos y círculos del DXF se guardan en tramos rectos de a lo sumo 10°.
+- A lo sumo 2 000 000 segmentos en todo el módulo.
+- No se comprueba que `piso` exista: el calco de un piso que se quitó se conserva y no se ve en ninguna planta.
+- Qué capas se ven es un estado de la vista: no se guarda.
+- `extensiones` (opcional) es un objeto libre.
+- Se valida con `nervi.formato.calco.validar`.
+
 ## 5. Resultados (`resultados/`, reservado)
 
 En la versión actual los resultados **no se guardan**: se recalculan al abrir (un pórtico de 10 000 barras se resuelve en menos de un segundo). El directorio queda reservado para una caché futura con esta regla: cada resultado lleva el SHA-256 de `modelo.json` con el que se calculó, y si no coincide se descarta. Será el módulo no requerido `resultados` (§3.1): un lector que no lo entiende lo conserva sin leerlo, y nunca es fuente de verdad.
@@ -443,6 +472,7 @@ Implementado en `python/nervi/formato/`:
 - `migraciones.py`: una cadena por módulo. Las migraciones publicadas son `diseno_1_a_2`, `diseno_2_a_3` (§4b), `fisico_1_a_2` y `fisico_2_a_3`.
 - `fisico.py`: validación del módulo `fisico` (§4f); la API para armarlo está en `nervi.fisico.ModeloFisico`.
 - `edificio.py`: validación del módulo `edificio` (§4g); lo edita `nervi.proyecto.Proyecto.editar_edificio`.
+- `calco.py`: validación del módulo `calco` (§4h); lo edita `nervi.proyecto.Proyecto.editar_calco`.
 - `tests/test_formato_compatibilidad.py` y `tests/datos/nrv/`: archivos de referencia permanentes (§6.3).
 - Pruebas en `tests/test_formato.py`: ida y vuelta bit a bit, firma `mimetype`, miembros desconocidos conservados, `id` no consecutivos, versión futura, archivo de Nero, ZIP cualquiera, `mimetype` comprimido, rutas con `..`, referencias rotas y demás reglas de §4.1.
 - La GUI (PySide6) solo llama a `nervi.formato`; no escribe JSON por su cuenta.
@@ -463,3 +493,4 @@ Implementado en `python/nervi/formato/`:
 | `fisico` 2 | 2026-11-27 (borrador) | Cargas por planta (#78): `permanente` y `sobrecarga` opcionales en pisos y losas, y `peso` opcional en materiales. Migración 1 → 2 sin cambios (`fisico_1_a_2`). Archivo de referencia `tests/datos/nrv/fisico-v2.nrv`. |
 | `fisico` 3 | 2026-12-04 (borrador) | Vínculos con la fundación (`apoyo`, `resortes`) de columnas y muros y articulaciones en los extremos de vigas y columnas (tarea C4). Migración 2 → 3 sin cambios (`fisico_2_a_3`). Archivo de referencia `tests/datos/nrv/fisico-v3.nrv`. |
 | `edificio` 1 | 2026-12-04 (borrador) | Módulo opcional con las combinaciones propias y los datos del análisis modal del edificio (§4g, tarea C4). Archivo de referencia `tests/datos/nrv/edificio-v1.nrv`. |
+| `calco` 1 | 2026-12-08 (borrador) | Módulo opcional con los calcos del edificio: capas de un DXF detrás de una planta (§4h, Idea 5, M30). Archivo de referencia `tests/datos/nrv/calco-v1.nrv`. |
