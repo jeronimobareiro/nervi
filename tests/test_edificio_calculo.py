@@ -79,7 +79,10 @@ def test_base_elastica_igual_que_a_mano_y_en_cm():
     _iguales(r_gen, r_mano, _pares(mc, nudo))
     # Las reacciones son las de los resortes: -k·u.
     u = r_gen["D"].desplazamientos[mc.apoyos]
-    np.testing.assert_allclose(r_gen["D"].reacciones[mc.apoyos], -u * np.array(k), rtol=1e-9)
+    # El momento torsor de la base es nulo por simetría; lo que queda es redondeo
+    # (~1e-31), que no se compara en relativo sino contra el tamaño de las reacciones.
+    reac = r_gen["D"].reacciones[mc.apoyos]
+    np.testing.assert_allclose(reac, -u * np.array(k), rtol=1e-9, atol=1e-15 * np.abs(reac).max())
     # En cm, las rigidades se convierten: mismas fuerzas, momentos por 100.
     mf_cm = edificio("cm")
     for c in mf_cm.lista("columnas"):

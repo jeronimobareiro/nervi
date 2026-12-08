@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import MecanismoError, formato, normas
+from .. import CondicionamientoError, MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import ajustes, avisos, camara3d, estilo, iconos, marco, paneles, vista3d
@@ -2358,6 +2358,9 @@ class Ventana(QMainWindow):
             # id de los nudos que ve el usuario.
             ines = self.sesion.inestabilidad
             self._error_calculo(ines.texto() if ines else f"La estructura es inestable: {e}")
+            return False
+        except CondicionamientoError as e:
+            self._error_calculo(f"Matriz de rigidez mal condicionada: {e}")
             return False
         except ValueError as e:
             self._error_calculo(str(e))

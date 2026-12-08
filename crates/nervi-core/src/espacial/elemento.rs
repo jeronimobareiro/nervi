@@ -342,6 +342,11 @@ pub struct BarraAnalisis3d {
     krr_inv: Vec<Vec<f64>>,
 }
 
+/// Resto relativo por debajo del cual un término de la rigidez condensada se
+/// considera anulado por la condensación: 64 ε, holgado para las pocas
+/// operaciones de una barra y lejos de cualquier rigidez real.
+const CANCELACION: f64 = 64.0 * f64::EPSILON;
+
 impl BarraAnalisis3d {
     /// Condensación estática de los GDL liberados (McGuire, Gallagher y
     /// Ziemian, op. cit., cap. 5; la misma que la barra plana con 12 GDL):
@@ -361,12 +366,27 @@ impl BarraAnalisis3d {
         for &p in &retenidos {
             for &q in &retenidos {
                 let mut v = k[p][q];
+                // Tamaño de los términos que se restan, para reconocer la
+                // cancelación completa.
+                let mut escala = v.abs();
                 for (a, &ra) in liberados.iter().enumerate() {
                     for (b, &rb) in liberados.iter().enumerate() {
-                        v -= k[p][ra] * krr_inv[a][b] * k[rb][q];
+                        let t = k[p][ra] * krr_inv[a][b] * k[rb][q];
+                        v -= t;
+                        escala += t.abs();
                     }
                 }
-                k_cond[p][q] = v;
+                // Si la condensación anula el término (por ejemplo, el giro de
+                // torsión que queda en `i` en una biela), lo que sobra es solo
+                // redondeo, del orden de ε por el tamaño de los términos: se deja
+                // en cero exacto. Si no, ese resto pasaría por rigidez y, en
+                // unidades donde los giros pesan mucho (mm), haría parecer
+                // singular una estructura estable.
+                k_cond[p][q] = if v.abs() <= CANCELACION * escala {
+                    0.0
+                } else {
+                    v
+                };
             }
         }
         for p in 0..12 {

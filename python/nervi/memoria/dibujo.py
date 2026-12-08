@@ -157,7 +157,9 @@ def figura_diagrama(
         xs = d["x"] / max(float(d["x"][-1]), 1e-12) * geo.longitudes[b]
         vals = d[clave]
         for signo, estilo in ((1.0, "positivo"), (-1.0, "negativo")):
-            parte = np.where(signo * vals > 0, vals, 0.0)
+            # Un valor del orden del redondeo (por ejemplo, el momento en un
+            # apoyo articulado, nulo por equilibrio) no es una parte del diagrama.
+            parte = np.where(signo * vals > 1e-12 * maximo, vals, 0.0)
             if not np.any(parte):
                 continue
             pts = pi + np.outer(xs, geo.ex[b]) + np.outer(lado * parte * largo, geo.ey[b])

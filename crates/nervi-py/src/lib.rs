@@ -40,6 +40,14 @@ create_exception!(
     "La estructura es inestable o tiene GDL cargados sin rigidez."
 );
 
+create_exception!(
+    _core,
+    CondicionamientoError,
+    PyRuntimeError,
+    "La estructura es estable pero la matriz de rigidez está tan mal condicionada \
+     que los resultados perderían casi todas sus cifras."
+);
+
 /// Convierte el error del núcleo. `MecanismoError` lleva además los atributos
 /// `nudo` y `gdl` (`None` si no se pudo localizar) y `modos`, una lista de modos,
 /// cada uno una lista de `(nudo, gdl, valor)` (ver `docs/contrato-datos.md`).
@@ -48,6 +56,13 @@ fn error_a_python(py: Python<'_>, e: ErrorNervi) -> PyErr {
     let (ubicacion, modos) = match e {
         ErrorNervi::ModeloInvalido(_) => return PyValueError::new_err(texto),
         ErrorNervi::Numerico(_) => return PyRuntimeError::new_err(texto),
+        ErrorNervi::MalCondicionada { condicion } => {
+            let err = CondicionamientoError::new_err(texto);
+            if let Err(e) = err.value(py).setattr("condicion", condicion) {
+                return e;
+            }
+            return err;
+        }
         ErrorNervi::CargaSinRigidez { nudo, gdl } => (Some((nudo, gdl)), Vec::new()),
         ErrorNervi::Mecanismo(d) => (d.ubicacion, d.modos),
     };
@@ -347,6 +362,7 @@ fn resolver_portico_2d<'py>(
     out.set_item("reacciones", reac.into_pyarray(py))?;
     out.set_item("fuerzas_extremo", fext.into_pyarray(py))?;
     out.set_item("gdl_sin_rigidez", sin_rigidez)?;
+    out.set_item("condicion", res.condicion)?;
     out.set_item("diagramas", diagramas)?;
     out.set_item("diagramas_combinaciones", diagramas_comb)?;
     Ok(out)
@@ -683,6 +699,7 @@ fn resolver_portico_3d<'py>(
     out.set_item("fuerzas_extremo", fext.into_pyarray(py))?;
     out.set_item("ejes", ejes.into_pyarray(py))?;
     out.set_item("gdl_sin_rigidez", sin_rigidez)?;
+    out.set_item("condicion", res.condicion)?;
     out.set_item("diagramas", diagramas)?;
     Ok(out)
 }
@@ -854,6 +871,7 @@ fn resolver_modal_3d<'py>(
         sin_rigidez.append((*nudo, gdl.to_string()))?;
     }
     out.set_item("gdl_sin_rigidez", sin_rigidez)?;
+    out.set_item("condicion", r.condicion)?;
     let diafragmas = PyList::empty(py);
     for d in &r.diafragmas {
         let dic = PyDict::new(py);
@@ -937,6 +955,8 @@ fn espectro_3d<'py>(
         n_gdl_masa: 0,
         metodo: MetodoModal::Automatico,
         diafragmas: Vec::new(),
+        // El espectro no la usa: los modos vienen ya calculados.
+        condicion: f64::NAN,
     };
     let espectro = Espectro::new(
         periodos_espectro.as_array().to_vec(),
@@ -1028,6 +1048,10 @@ fn espectro_3d<'py>(
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_CONTRATO", VERSION_CONTRATO)?;
     m.add("MecanismoError", m.py().get_type::<MecanismoError>())?;
+    m.add(
+        "CondicionamientoError",
+        m.py().get_type::<CondicionamientoError>(),
+    )?;
     m.add("VERSION_CONTRATO_3D", VERSION_CONTRATO_3D)?;
     m.add_function(wrap_pyfunction!(resolver_portico_2d, m)?)?;
     m.add_function(wrap_pyfunction!(resolver_portico_3d, m)?)?;

@@ -101,6 +101,12 @@ pub enum ErrorNervi {
     Mecanismo(DiagnosticoMecanismo),
     /// Hay una carga aplicada sobre un grado de libertad que no tiene rigidez.
     CargaSinRigidez { nudo: usize, gdl: Gdl },
+    /// La estructura es estable pero la matriz de rigidez está tan mal
+    /// condicionada que los resultados perderían casi todas sus cifras (por
+    /// ejemplo, barras con rigideces exageradas para simular piezas rígidas).
+    /// `condicion` es el número de condición estimado de la matriz escalada por
+    /// su diagonal (ver [`crate::solucion`]).
+    MalCondicionada { condicion: f64 },
     /// Error numérico inesperado al resolver.
     Numerico(String),
 }
@@ -130,6 +136,13 @@ impl fmt::Display for ErrorNervi {
             ErrorNervi::CargaSinRigidez { nudo, gdl } => write!(
                 f,
                 "hay carga en el nudo {nudo}, GDL {gdl}, pero ninguna barra ni apoyo le da rigidez"
+            ),
+            ErrorNervi::MalCondicionada { condicion } => write!(
+                f,
+                "la matriz de rigidez está mal condicionada (número de condición ≈ {condicion:.1e}): \
+                 hay rigideces muy distintas entre sí y los esfuerzos perderían casi todas sus \
+                 cifras; en vez de barras con rigidez exagerada usar brazos rígidos o diafragmas, \
+                 y revisar unidades y secciones"
             ),
             ErrorNervi::Numerico(m) => write!(f, "error numérico: {m}"),
         }

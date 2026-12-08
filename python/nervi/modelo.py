@@ -319,6 +319,12 @@ class Resultados:
         combinaciones: dict[str, np.ndarray] | None = None,
     ) -> None:
         self.gdl_sin_rigidez: list[tuple[int, str]] = list(crudo["gdl_sin_rigidez"])
+        #: Número de condición estimado de la matriz de rigidez escalada por su
+        #: diagonal (norma 1; no depende de las unidades). Cuenta cuántas cifras
+        #: pueden perder los esfuerzos de las barras más rígidas, alrededor de
+        #: ``log10(condicion)``. Con ``1e12`` o más el motor lanza
+        #: :class:`nervi.CondicionamientoError` en vez de devolver resultados.
+        self.condicion: float = float(crudo.get("condicion", float("nan")))
         self._casos = {
             nombre: ResultadoCaso(
                 nombre,

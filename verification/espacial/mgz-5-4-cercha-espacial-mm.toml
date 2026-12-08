@@ -1,0 +1,155 @@
+titulo = "Cercha espacial de cuatro barras en kN y mm (McGuire, Gallagher y Ziemian, ejemplo 5.4)"
+fuente = "McGuire, Gallagher y Ziemian, Matrix Structural Analysis, 2.ª ed., 2000, ejemplo 5.4, p. 104-106"
+descripcion = "El mismo caso que mgz-5-4-cercha-espacial.toml, en las unidades del libro: comprueba que la biela no depende de las unidades. Nudo a en (2, 4, 8) m unido por cuatro bielas a apoyos fijos en (0, 0, 0), (8, 0, 0), (8, 6, 0) y (0, 6, 0); carga (200, 600, -800) kN en a."
+unidades = "kN, mm (las del libro)"
+# El libro resuelve con los productos de cosenos directores redondeados a 4 cifras
+# (p. 105). Con esa matriz se obtienen exactamente sus resultados
+# (derivaciones.py, mgz_5_4_redondeo()); la solución exacta difiere hasta 0,24 % en
+# u_a, la componente más chica, y menos de 0,08 % en el resto.
+tolerancia = 1e-3
+derechos = "Se usan solo los datos y los resultados numéricos, con la cita. El libro lo distribuyen gratis sus autores en el repositorio de Bucknell University."
+consulta = "https://digitalcommons.bucknell.edu/books/7/"
+
+[referencia]
+libro = "McGuire, W., Gallagher, R. H. y Ziemian, R. D., Matrix Structural Analysis"
+edicion = "2.ª"
+seccion = "cap. 5, transformaciones de coordenadas (cercha espacial)"
+datos = "libro"
+pagina = 104
+ejemplo = "5.4"
+
+[parametros]
+E = 200.0    # 200 000 MPa = 200 kN/mm²
+
+[modelo]
+dimension = 3
+nudos = [[2000, 4000, 8000], [0, 0, 0], [8000, 0, 0], [8000, 6000, 0], [0, 6000, 0]]
+barras = [
+    { i = 0, j = 1, biela = true, E = "E", A = 20000 },  # ab, 20 × 10³ mm²
+    { i = 0, j = 2, biela = true, E = "E", A = 30000 },  # ac
+    { i = 0, j = 3, biela = true, E = "E", A = 40000 },  # ad
+    { i = 0, j = 4, biela = true, E = "E", A = 30000 },  # ae
+]
+apoyos = [
+    { nudo = 1, ux = true, uy = true, uz = true },
+    { nudo = 2, ux = true, uy = true, uz = true },
+    { nudo = 3, ux = true, uy = true, uz = true },
+    { nudo = 4, ux = true, uy = true, uz = true },
+]
+
+[[cargas]]
+caso = "P"
+tipo = "nodal"
+nudo = 0
+fx = 200
+fy = 600
+fz = -800
+
+[[esperado]]
+caso = "P"
+que = "desplazamiento"
+nudo = 0
+componente = "ux"
+valor = 0.1783
+descripcion = "u_a = 0.1783 mm"
+tolerancia = 0.003  # libro: 0.1783 mm con la matriz redondeada; exacto 0.17787 mm
+
+[[esperado]]
+caso = "P"
+que = "desplazamiento"
+nudo = 0
+componente = "uy"
+valor = 2.722
+descripcion = "v_a = 2.722 mm"
+
+[[esperado]]
+caso = "P"
+que = "desplazamiento"
+nudo = 0
+componente = "uz"
+valor = -0.4863
+descripcion = "w_a = -0.4863 mm"
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 1
+componente = "Rx"
+valor = -76.4
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 1
+componente = "Ry"
+valor = -152.8
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 1
+componente = "Rz"
+valor = -305.6
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 2
+componente = "Rx"
+valor = 170.8
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 2
+componente = "Ry"
+valor = -113.8
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 2
+componente = "Rz"
+valor = -227.7
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 3
+componente = "Rx"
+valor = -470.7
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 3
+componente = "Ry"
+valor = -156.9
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 3
+componente = "Rz"
+valor = 627.8
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 4
+componente = "Rx"
+valor = 176.3
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 4
+componente = "Ry"
+valor = -176.3
+
+[[esperado]]
+caso = "P"
+que = "reaccion"
+nudo = 4
+componente = "Rz"
+valor = 705.5
