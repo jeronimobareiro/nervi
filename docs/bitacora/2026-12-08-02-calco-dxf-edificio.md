@@ -15,7 +15,7 @@ Con la Idea 10, *Importar DXF* había quedado apagado en los edificios porque ar
 - **Proyecto** (`nervi.proyecto`): `Proyecto.calco`, `editar_calco` (con deshacer y sin tocar los resultados) y el evento `calco` (señal `Sesion.calco_cambiado`).
 - **Importador** (`nervi.importar.dxf`): `importar_edificio(dibujo, roles, …)` lleva cada capa a un rol de `ROLES` (*Calco*, *Ejes*, *Columnas*, *Vigas*, *Muros*, *No usar*). Hoy funcionan *Calco* y *No usar* (`ROLES_DISPONIBLES`). Los demás lanzan `DXFError` con un mensaje que manda a C13, y el resultado ya trae `fisico` para que C13 lo llene sin cambiar la API. `rol_por_nombre` y `rol_sugerido` proponen un rol por el nombre de la capa, `capas_edificio` lista las capas y `no_usado` dice lo que no se usa. El lector suma arcos y círculos en tramos de 10° (`Dibujo.curvas`), solo para el calco: la estructura de barras no cambia.
 - **Enganche** (`nervi.enganche`): `geometria_planta(…, calco=…)` suma las capas del calco al índice de Rust sin recorrerlas en Python (`IndiceEnganche.desde_arreglos`), y `GeometriaPlanta.origen` dice de qué capa sale el punto («Extremo · calco ARQ-MUROS»).
-- **Interfaz:**
+- **Interfaz** (el calco se declara en `etapas.CONTROLES_BARRA` de Modelo):
   - En un edificio, *Archivo › Importar DXF* abre `gui.importar.DialogoCalcoDXF`, con capas y su rol, la planta donde se ve, la unidad, *Llevar el dibujo al origen*, la planta real como vista previa y *Avisos (N)*. *Ejes*, *Columnas*, *Vigas* y *Muros* están en la lista, apagados.
   - `PlantaEdificio` dibuja el calco detrás de todo, solo en Modelo (`ver_calco`), con un camino armado una vez por capa.
   - La lista *Calco* de la barra contextual (`Ventana.b_calco`) muestra u oculta cada capa y quita un calco entero.

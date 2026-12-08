@@ -1948,7 +1948,7 @@ class Ventana(QMainWindow):
             vista == "planta" if vista is not None else self.vistas.currentWidget() is self.planta
         )
         calcos = est.calcos_del_piso() if self.modo == "edificio" else []
-        self.b_calco.setVisible(bool(calcos) and en_planta and self._etapa == MODELO)
+        self.b_calco.setVisible(bool(calcos) and en_planta and self.planta.ver_calco)
         menu = self.b_calco.menu()
         clave = [(c["id"], c["nombre"], tuple(k["nombre"] for k in c["capas"])) for c in calcos]
         total = sum(len(c["capas"]) for c in calcos)
@@ -2132,7 +2132,7 @@ class Ventana(QMainWindow):
                     dibujo.elegir("seleccionar")
         self.planta.solo_lectura = self.vista.solo_lectura = not editable
         # El calco se ve y se engancha solo en Modelo, donde se dibuja encima (M30).
-        self.planta.ver_calco = n == MODELO
+        self.planta.ver_calco = "calco" in et.CONTROLES_BARRA.get(n, ())
         self.planta.dibujo._invalidar()
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
         en_calculo = n == CALCULO
