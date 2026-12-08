@@ -258,6 +258,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | panel acoplable, acoplar, desacoplar (`nervi.gui.paneles`) | dock widget, dock, undock (float) | painel acoplável, acoplar, desacoplar | закрепляемая панель, закрепить, открепить |
 | barra de título propia, botones de la ventana (`nervi.gui.marco`) | custom title bar, window controls | barra de título própria, botões da janela | собственный заголовок окна, кнопки окна |
 | distribución (de los paneles) | layout (workspace) | disposição (dos painéis) | раскладка панелей |
+| tipo de proyecto (`Documento.tipo`, `formato.TIPOS`): edificio (`"edificio"`), estructura de barras (`"barras"`) | project type: building, frame structure | tipo de projeto: edifício, estrutura de barras | тип проекта: здание, стержневая система |
+| modelo físico / modelo analítico (*Mostrar* Físico · Analítico · Ambos) | physical model / analytical model | modelo físico / modelo analítico | физическая модель / расчётная (аналитическая) модель |
 | etapa (`nervi.gui.etapas`): Modelo, Cargas, Cálculo, Dimensionamiento, Memoria | (work) stage: model, loads, analysis, design, report | etapa: modelo, cargas, cálculo, dimensionamento, memorial | этап: модель, нагрузки, расчёт, армирование, пояснительная записка |
 | preferencias (`ajustes.Preferencias`, `PREFERENCIAS`) | preferences (per user) | preferências | настройки пользователя |
 | configuración del proyecto (`ConfiguracionProyecto`) | project settings | configuração do projeto | параметры проекта |

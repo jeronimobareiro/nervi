@@ -16,12 +16,15 @@ módulo tiene su propia versión y sus migraciones (``docs/formato-nrv.md`` §3.
 >>> doc = formato.Documento.nuevo()
 >>> doc.modelo["tipo"]
 'portico_2d'
+>>> doc.tipo, formato.Documento.nuevo("edificio").tipo
+('barras', 'edificio')
 """
 
 from . import dinamica, diseno, edificio, fisico, historial, proyecto
 from .contenedor import (
     MIMETYPE,
     MODULOS,
+    TIPOS,
     VERSION_ESQUEMA,
     Documento,
     FormatoError,
@@ -33,6 +36,7 @@ from .modelo import construir_modelo, desde_modelo, validar
 __all__ = [
     "MIMETYPE",
     "MODULOS",
+    "TIPOS",
     "VERSION_ESQUEMA",
     "Documento",
     "FormatoError",

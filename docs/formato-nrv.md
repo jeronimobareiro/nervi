@@ -113,6 +113,17 @@ Reglas del lector:
 
 Un módulo no requerido que hace referencia a `id` del modelo (diseño, resultados) guarda el SHA-256 del `modelo.json` con el que se armó. Si al leerlo no coincide, el programa que lo conoce sabe que el modelo cambió después (por ejemplo, porque lo editó una versión que no conocía el módulo) y lo trata como desactualizado, nunca como válido.
 
+### 3.2 Tipo de proyecto
+
+Cada proyecto es un **Edificio** o una **Estructura de barras** (Idea 10, 08/12/2026). El tipo **no se guarda en una clave propia: se deduce de los módulos**, así que todo archivo guardado antes ya lo tiene y no hizo falta subir ninguna versión ni escribir migraciones:
+
+| Tipo | Valor (`Documento.tipo`) | Cuándo | Qué manda |
+|---|---|---|---|
+| Edificio | `"edificio"` | el proyecto tiene el módulo `fisico` (§4f), aunque esté vacío | El modelo físico. El modelo de cálculo se genera desde él al calcular; `modelo.json` no se usa y queda como lo dejó `Documento.nuevo`. |
+| Estructura de barras | `"barras"` | el proyecto no tiene el módulo `fisico` | `modelo.json`: nudos, barras, apoyos y cargas armados a mano (pórticos, cerchas, vigas continuas). |
+
+`formato.Documento.nuevo(tipo)` crea un proyecto vacío de cada tipo y `formato.TIPOS` da el nombre de cada uno. En la interfaz el tipo se elige al crear el proyecto y no cambia; desde Python, `Proyecto.editar_fisico` puede todavía agregar un modelo físico a un proyecto y volverlo edificio. Una subestructura de barras dentro de un edificio (por ejemplo una cercha de cubierta) irá en un módulo propio del edificio, sin cambiar esta regla.
+
 ## 4. Módulo `modelo` (`modelo.json`), versión 1
 
 Cubre lo que hoy modela `nervi.Modelo` (Fase 1, pórtico plano). El esquema formal está en [`esquemas/nrv-modelo-v1.schema.json`](esquemas/nrv-modelo-v1.schema.json) (JSON Schema 2020-12).
