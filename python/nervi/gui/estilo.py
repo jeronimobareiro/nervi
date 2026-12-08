@@ -433,6 +433,9 @@ QLabel#aviso {{
     border-radius: {r}px; padding: 4px 8px;
 }}
 QLabel#etiqueta {{ border: 1px solid {t.borde}; border-radius: {rc}px; padding: 0 6px; }}
+/* Tipo de proyecto en la barra de título (Idea 10): rótulo, no botón */
+QWidget#tipo_proyecto {{ border: 1px solid {t.borde}; border-radius: {rc}px; }}
+QLabel#tipo {{ color: {t.texto_2}; font-size: {t.tamano - 1}pt; }}
 /* Etiqueta del diagrama sobre el visor 3D: la misma que dibuja la vista de frente (Idea 9) */
 QLabel#etiqueta_lienzo {{ background: {t.panel}; color: {t.texto}; border: 1px solid {t.borde}; border-radius: 5px; padding: 0 10px; min-height: 22px; max-height: 22px; font-size: 8pt; }}
 QSplitter::handle {{ background: {t.borde}; }}

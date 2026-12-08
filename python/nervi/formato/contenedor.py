@@ -90,6 +90,10 @@ def _ahora() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+#: Tipos de proyecto (Idea 10) y su nombre en la interfaz.
+TIPOS = {"edificio": "Edificio", "barras": "Estructura de barras"}
+
+
 @dataclass
 class Documento:
     """Un proyecto de Nervi en memoria.
@@ -121,8 +125,23 @@ class Documento:
     edificio: dict | None = None
 
     @classmethod
-    def nuevo(cls) -> Documento:
-        return cls(_modelo.nuevo(), {"formato": FORMATO, "version_esquema": VERSION_ESQUEMA})
+    def nuevo(cls, tipo: str = "barras") -> Documento:
+        """Un proyecto vacío del ``tipo`` dado (:data:`TIPOS`): ``"barras"`` (estructura
+        de barras, solo ``modelo.json``) o ``"edificio"`` (con ``fisico.json`` vacío)."""
+        if tipo not in TIPOS:
+            raise ValueError(f"tipo de proyecto desconocido: {tipo!r}; válidos {tuple(TIPOS)}")
+        doc = cls(_modelo.nuevo(), {"formato": FORMATO, "version_esquema": VERSION_ESQUEMA})
+        if tipo == "edificio":
+            doc.fisico = _fisico.nuevo()
+        return doc
+
+    @property
+    def tipo(self) -> str:
+        """Tipo de proyecto (Idea 10, ``docs/formato-nrv.md`` §3.2): ``"edificio"`` si
+        tiene modelo físico (``fisico.json``), del que se genera el modelo de cálculo;
+        si no, ``"barras"``, una estructura de barras armada a mano en ``modelo.json``.
+        Se deduce de los módulos, así que todo archivo guardado antes lo tiene."""
+        return "edificio" if self.fisico is not None else "barras"
 
     @classmethod
     def desde_modelo(cls, m, combinaciones: dict[str, dict[str, float]] | None = None):

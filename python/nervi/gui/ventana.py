@@ -317,6 +317,8 @@ class Ventana(QMainWindow):
         self.edificio.cambiado.connect(self._actualizar_edificio)
         self.edificio.cambiado.connect(self._resaltar_en_3d)
         s.fisico_cambiado.connect(self._resaltar_en_3d)
+        # Un script o la consola pueden volver edificio un proyecto (editar_fisico).
+        s.fisico_cambiado.connect(self._seguir_tipo)
         self.edificio.mensaje.connect(lambda t: self.statusBar().showMessage(f"✕ {t}", 6000))
         self.vista.dibujo.mensaje.connect(lambda t: self.statusBar().showMessage(f"✕ {t}", 6000))
         # Barra de título propia (nervi.gui.marco): la fila superior hace de barra de
@@ -450,7 +452,7 @@ class Ventana(QMainWindow):
     def _acciones(self) -> None:
         self.a_nuevo = self._accion("Nuevo edificio", self.nuevo, QKeySequence.New)
         self.a_nuevo_portico = self._accion(
-            "Nuevo pórtico plano", lambda: self.nuevo(edificio=False)
+            "Nueva estructura de barras", lambda: self.nuevo(edificio=False)
         )
         self.a_ejemplo = self._accion("Abrir ejemplo: pórtico simple", self.abrir_ejemplo)
         self.a_abrir = self._accion("Abrir", self.abrir_dialogo, QKeySequence.Open)
@@ -596,6 +598,18 @@ class Ventana(QMainWindow):
         self.lbl_titulo = EtiquetaRecortable(objectName="titulo")
         self.lbl_guardado = EtiquetaRecortable(objectName="tenue")
         capa.addWidget(self.lbl_titulo)
+        # Tipo de proyecto (Idea 10): siempre a la vista junto al nombre. Es un rótulo,
+        # no un control: el tipo se elige al crear el proyecto y no cambia.
+        self.tipo_proyecto = QWidget(objectName="tipo_proyecto")
+        ct = QHBoxLayout(self.tipo_proyecto)
+        ct.setContentsMargins(6, 0, 8, 0)
+        ct.setSpacing(5)
+        self.tipo_proyecto.setFixedHeight(22)
+        self.ico_tipo = QLabel()
+        self.lbl_tipo = EtiquetaRecortable(objectName="tipo")
+        ct.addWidget(self.ico_tipo)
+        ct.addWidget(self.lbl_tipo)
+        capa.addWidget(self.tipo_proyecto, 0, Qt.AlignVCenter)
         capa.addWidget(self.lbl_guardado)
         capa.addStretch()
 
@@ -715,9 +729,12 @@ class Ventana(QMainWindow):
         self.menu_recientes.aboutToShow.connect(self._llenar_recientes)
         modelo = QMenu(self)
         modelo.addAction(self.a_plantas)
-        modelo.addSeparator()
+        #: Tablas del modelo de cálculo armado a mano: solo en una estructura de barras.
+        self._acciones_tablas = [modelo.addSeparator()]
         for lista, (titulo, _cols) in LISTAS.items():
-            modelo.addAction(titulo, lambda l=lista: self.mostrar_tabla(l))
+            self._acciones_tablas.append(
+                modelo.addAction(titulo, lambda l=lista: self.mostrar_tabla(l))
+            )
         modelo.addSeparator()
         modelo.addAction(self.a_revision)
         modelo.addAction(self.a_configuracion)
@@ -756,7 +773,31 @@ class Ventana(QMainWindow):
             "ayuda": menu(self.a_codigo, self.a_informar, None, self.a_acerca),
         }
 
+    #: Ícono del catálogo de cada tipo de proyecto (Idea 10).
+    ICONOS_TIPO = {"edificio": "plantas", "barras": "barras"}
+
+    def _pintar_tipo(self) -> None:
+        """Rótulo del tipo de proyecto en la barra de título, con el color del tema."""
+        if not hasattr(self, "tipo_proyecto"):
+            return
+        s = self.sesion
+        self.lbl_tipo.setText(s.nombre_tipo)
+        self.ico_tipo.setPixmap(
+            iconos.pixmap(
+                self.ICONOS_TIPO[s.tipo], estilo.TEXTO_2, 14, self.devicePixelRatioF()
+            )
+        )
+        ayuda = {
+            "edificio": "Edificio: se dibujan ejes, columnas, vigas, losas y muros, y el "
+            "modelo de cálculo se genera solo",
+            "barras": "Estructura de barras: pórticos, cerchas y vigas continuas armados "
+            "con nudos, barras y apoyos",
+        }[s.tipo]
+        self.tipo_proyecto.setToolTip(ayuda)
+        self.tipo_proyecto.setAccessibleName(f"Tipo de proyecto: {s.nombre_tipo}")
+
     def _iconos_riel(self) -> None:
+        self._pintar_tipo()
         self._iconos_dibujo()
         for dock in getattr(self, "paneles", {}).values():
             dock.titleBarWidget().actualizar_iconos()
@@ -1077,6 +1118,10 @@ class Ventana(QMainWindow):
         """Elige una herramienta de dibujo de la planta del edificio o, con ``calculo``,
         de la vista 2D (pasa al modo y a la vista que corresponde)."""
         modo = "calculo" if calculo else "edificio"
+        if (modo == "edificio") != self.sesion.es_edificio:
+            # Idea 10: cada tipo de proyecto tiene sus herramientas. En un edificio el
+            # modelo de cálculo no se dibuja; en una estructura de barras no hay planta.
+            return
         if self.modo != modo:
             self.elegir_modo(modo)
         etapa = et.etapa_de_herramienta(clave, edificio=not calculo)
@@ -1305,6 +1350,7 @@ class Ventana(QMainWindow):
     def _actualizar_titulo(self) -> None:
         s = self.sesion
         self.lbl_titulo.setText(s.titulo)
+        self._pintar_tipo()
         self.lbl_guardado.setText("Sin guardar" if s.modificado or s.ruta is None else "Guardado")
         self.setWindowTitle(f"{'• ' if s.modificado else ''}{s.titulo} — Nervi")
 
@@ -1349,7 +1395,7 @@ class Ventana(QMainWindow):
                 b.setText("✓" if listo else "")
         # Compacta, la fila también deja los puntos entre etapas y el «Sin guardar» y
         # junta un poco los controles.
-        for w in (*self._separadores_etapa, self.lbl_guardado, self._rapidos):
+        for w in (*self._separadores_etapa, self.lbl_guardado, self._rapidos, self.lbl_tipo):
             w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
             self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
@@ -1794,16 +1840,31 @@ class Ventana(QMainWindow):
         self.arbol.marcar_activo("cargas" if nombre in casos else "combinaciones", nombre)
 
     def mostrar_tabla(self, lista: str) -> None:
-        """Tabla ``lista`` del pórtico plano, en la etapa que le toca (Geometría o
-        Cargas)."""
+        """Tabla ``lista`` de la estructura de barras, en la etapa que le toca (Modelo o
+        Cargas). En un edificio no hace nada: su modelo de cálculo no se edita."""
+        if self.sesion.es_edificio:
+            return
         self.ir_a_etapa(CARGAS if lista in LISTAS_CARGAS else MODELO)
         self.tabs_modelo.setCurrentIndex(list(LISTAS).index(lista))
 
     # --- Modelo físico del edificio (#73) ------------------------------------------
     def _modo_del_proyecto(self) -> None:
-        """Edificio si el proyecto tiene modelo físico; si no, pórtico plano. No hay
-        selector: el edificio manda y su modelo de cálculo se genera solo (#74)."""
-        self.elegir_modo("edificio" if self.sesion.es_edificio else "calculo")
+        """Pone la ventana para el tipo del proyecto (Idea 10): *Edificio* o *Estructura
+        de barras*. No hay selector: el tipo se elige al crear el proyecto. En un
+        edificio el modelo de cálculo se genera solo (#74) y no se edita, así que no
+        están las tablas de nudos y barras ni Importar DXF (que arma barras); en una
+        estructura de barras no hay plantas."""
+        edificio = self.sesion.es_edificio
+        self.a_plantas.setVisible(edificio)
+        for a in getattr(self, "_acciones_tablas", ()):
+            a.setVisible(not edificio)
+        self.a_importar_dxf.setEnabled(not edificio)
+        self.elegir_modo("edificio" if edificio else "calculo")
+        self._pintar_tipo()
+
+    def _seguir_tipo(self) -> None:
+        if self.sesion.es_edificio != (self.modo == "edificio"):
+            self._modo_del_proyecto()
 
     def elegir_modo(self, modo: str) -> None:
         """Pone la ventana para un edificio (``"edificio"``) o para un pórtico plano
@@ -1846,6 +1907,8 @@ class Ventana(QMainWindow):
 
     def gestionar_plantas(self) -> GestorPlantas:
         """Abre el gestor de plantas (no modal: lo aplica *Aceptar*)."""
+        if not self.sesion.es_edificio:
+            return None
         if self.modo != "edificio":
             self.elegir_modo("edificio")
         dialogo = GestorPlantas(self.edificio, self)
@@ -2124,12 +2187,10 @@ class Ventana(QMainWindow):
 
     def nuevo(self, edificio: bool = True) -> None:
         """*Nuevo edificio* (Ctrl+N): un proyecto con el modelo físico vacío, que se
-        dibuja en planta. ``edificio=False``: *Nuevo pórtico plano*, armado a mano."""
+        dibuja en planta. ``edificio=False``: *Nueva estructura de barras* (pórticos,
+        cerchas y vigas continuas), armada a mano. El tipo no cambia después (Idea 10)."""
         if self._seguir_si_hay_cambios():
-            doc = formato.Documento.nuevo()
-            if edificio:
-                doc.fisico = formato.fisico.nuevo()
-            self.sesion.nuevo(doc)
+            self.sesion.nuevo(formato.Documento.nuevo("edificio" if edificio else "barras"))
             self._modo_del_proyecto()
             self._encuadrar_vistas()
             self.ir_a_etapa(0)
@@ -2314,11 +2375,13 @@ class Ventana(QMainWindow):
         self.statusBar().showMessage(texto, 8000)
 
     def entradas_paleta(self) -> list[Entrada]:
+        # Solo los comandos del tipo de proyecto (Idea 10): los ocultos o apagados no.
         entradas = [
             Entrada(a.text().replace("&", ""), "Comando", a.shortcut().toString(), a.trigger)
             for a in self.actions()
+            if a.isVisible() and a.isEnabled()
         ]
-        for lista, (titulo, _c) in LISTAS.items():
+        for lista, (titulo, _c) in ({} if self.sesion.es_edificio else LISTAS).items():
             entradas.append(
                 Entrada(
                     f"Editar {titulo.lower()}", "Tabla", "", lambda l=lista: self.mostrar_tabla(l)
