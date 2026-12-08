@@ -87,3 +87,31 @@ def combinar(actual: list[Elemento], nuevos: list[Elemento], modo: str) -> list[
             base.append(e)
             vistos.add(e)
     return base
+
+
+#: Listas que se eligen por filtro (M2) y la clave de su piso en la planta.
+PISO_DE = {"columnas": "hasta", "vigas": "piso", "losas": "piso", "muros": "hasta"}
+
+
+def filtrar(
+    mf,
+    lista: str,
+    piso: int | None = None,
+    seccion: int | None = None,
+    material: int | None = None,
+) -> list[Elemento]:
+    """Los elementos de ``lista`` (columnas, vigas, losas o muros) que cumplen todo lo
+    dado (Idea 5, M2): en la planta ``piso`` (``None``: en todos), con la sección
+    ``seccion`` (solo columnas y vigas) y con el material ``material``."""
+    if lista not in PISO_DE:
+        raise ValueError(f"lista {lista!r}; válidas {tuple(PISO_DE)}")
+    if seccion is not None and lista not in ("columnas", "vigas"):
+        raise ValueError(f"las {lista} no tienen sección")
+    clave = PISO_DE[lista]
+    return [
+        (lista, e["id"])
+        for e in mf.lista(lista)
+        if (piso is None or e[clave] == piso)
+        and (seccion is None or e["seccion"] == seccion)
+        and (material is None or e["material"] == material)
+    ]

@@ -62,7 +62,7 @@ from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..reparto import CASOS, RepartoCargas
-from . import arbol, avisos, estilo
+from . import arbol, avisos, estilo, iconos
 from .dibujo import DibujoEdificio
 from .navegacion import (
     METROS,
@@ -1333,6 +1333,9 @@ class PropiedadesEdificio(QWidget):
         #: En ``"lectura"``: función ``(lista, id) -> (título, [(nombre, valor)])`` con
         #: los esfuerzos del elemento, o ``None`` si no hay resultados.
         self.esfuerzos: Callable[[str, int], tuple | None] | None = None
+        #: Lo elegido en *Elegir por filtro* (M2): se conserva al rehacer el panel.
+        self.filtro: dict = {"lista": "vigas", "seccion": None, "material": None, "todos": False}
+        self.boton_filtro: QPushButton | None = None
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
@@ -1383,11 +1386,13 @@ class PropiedadesEdificio(QWidget):
         self.lbl_error.hide()
         mf = self.estado.modelo()
         el = self.estado.eleccion
-        if el is None:
-            self._piso(mf)
-            return
-        if len(self.estado.elegidos) > 1:
-            self._varios(mf, self.estado.elegidos)
+        if el is None or len(self.estado.elegidos) > 1:
+            if el is None:
+                self._piso(mf)
+            else:
+                self._varios(mf, self.estado.elegidos)
+            if self.etapa == "modelo" and self.estado.piso is not None:
+                self._filtro(mf)
             return
         lista, id = el
         datos = mf.elemento(lista, id)
@@ -1518,6 +1523,65 @@ class PropiedadesEdificio(QWidget):
 
         campo.editingFinished.connect(terminado)
         return campo
+
+    def _filtro(self, mf: ModeloFisico) -> None:
+        """*Elegir por filtro* (Idea 5, M2): tipo, sección, material y pisos, y un botón
+        que elige los que cumplen (*Elegir N vigas*)."""
+        from ..seleccion import PISO_DE, filtrar
+
+        f = self.filtro
+        titulo = QWidget()
+        fila = QHBoxLayout(titulo)
+        fila.setContentsMargins(0, 8, 0, 0)
+        fila.setSpacing(6)
+        icono = QLabel()
+        icono.setPixmap(iconos.pixmap("filtro", estilo.TEXTO_2, 14, self.devicePixelRatioF()))
+        fila.addWidget(icono)
+        fila.addWidget(QLabel("ELEGIR POR FILTRO", objectName="seccion"))
+        fila.addStretch()
+        self.form.addRow(titulo)
+
+        def combo(opciones: list[tuple[str, object]], actual, clave: str) -> QComboBox:
+            c = QComboBox()
+            for texto, dato in opciones:
+                c.addItem(texto, dato)
+            c.setCurrentIndex(max(c.findData(actual), 0))
+
+            def cambiar(i: int) -> None:
+                f[clave] = c.itemData(i)
+                if clave == "lista" and f["lista"] not in ("columnas", "vigas"):
+                    f["seccion"] = None
+                self.actualizar()
+
+            c.activated.connect(cambiar)
+            return c
+
+        tipos = [(TITULOS[lista], lista) for lista in PISO_DE]
+        self.form.addRow("Tipo", combo(tipos, f["lista"], "lista"))
+        if f["lista"] in ("columnas", "vigas"):
+            secciones = [("Todas", None)] + [(x["nombre"], x["id"]) for x in mf.lista("secciones")]
+            self.form.addRow("Sección", combo(secciones, f["seccion"], "seccion"))
+        materiales = [("Todos", None)] + [(x["nombre"], x["id"]) for x in mf.lista("materiales")]
+        self.form.addRow("Material", combo(materiales, f["material"], "material"))
+        pisos = [("Este piso", False), ("Todos", True)]
+        self.form.addRow("Pisos", combo(pisos, f["todos"], "todos"))
+        try:
+            hallados = filtrar(
+                mf,
+                f["lista"],
+                None if f["todos"] else self.estado.piso,
+                f["seccion"],
+                f["material"],
+            )
+        except (KeyError, ValueError):
+            hallados = []
+        n = len(hallados)
+        nombre = TITULOS[f["lista"]].lower()
+        boton = QPushButton(f"Elegir {n} {nombre if n != 1 else SINGULAR[f['lista']].lower()}")
+        boton.setEnabled(n > 0)
+        boton.clicked.connect(lambda: self.estado.elegir_varios(hallados))
+        self.form.addRow(boton)
+        self.boton_filtro = boton
 
     def _titulo_seccion(self, texto: str) -> None:
         etiqueta = QLabel(texto.upper(), objectName="seccion")

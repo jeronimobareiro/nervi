@@ -1013,8 +1013,9 @@ class Ventana(QMainWindow):
             )
             grupo_h.addButton(b)
             botones_h[clave] = b
-            if clave == "grilla_ejes":
-                g.addSpacing(10)  # generación automática (Idea 5), aparte del dibujo
+            if clave in ("grilla_ejes", "mover"):
+                # Generación automática y edición de lo elegido (Idea 5), aparte.
+                g.addSpacing(10)
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(6)

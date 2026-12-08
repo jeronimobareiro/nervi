@@ -70,6 +70,19 @@ def _arrastrar(v, desde, hasta, mods=Qt.NoModifier):
             v.arrastre_en_curso = planta.rectangulo_arrastrado()
 
 
+def _filas(prop):
+    """Filas ``(etiqueta, campo)`` de Propiedades antes de *Elegir por filtro*."""
+    filas = []
+    for k in range(prop.form.rowCount()):
+        etiqueta = prop.form.itemAt(k, QFormLayout.LabelRole)
+        if etiqueta is None:
+            break  # el título de Elegir por filtro ocupa la fila entera
+        filas.append(
+            (etiqueta.widget().text(), prop.form.itemAt(k, QFormLayout.FieldRole).widget())
+        )
+    return filas
+
+
 def test_ventana_y_cruce_con_el_mouse(ventana):
     v, ids = ventana, ventana.ids
     # De izquierda a derecha: ventana, solo lo que queda entero dentro.
@@ -113,13 +126,7 @@ def test_propiedades_de_varios_y_un_ctrl_z(ventana):
     v.edificio.elegir_varios([("vigas", i) for i in ids["vigas"]])
     prop = v.prop_edificio
     assert prop.lbl_tipo.text() == "2 VIGAS ELEGIDAS"
-    combos = {
-        prop.form.itemAt(k, QFormLayout.LabelRole).widget().text(): prop.form.itemAt(
-            k, QFormLayout.FieldRole
-        ).widget()
-        for k in range(prop.form.rowCount())
-        if prop.form.itemAt(k, QFormLayout.LabelRole) is not None
-    }
+    combos = dict(_filas(prop))
     # Solo lo que comparten: sin coordenadas ni nombre.
     assert set(combos) == {"Sección", "Material"}
     material = combos["Material"]
@@ -138,9 +145,7 @@ def test_varios_con_valores_distintos_dicen_varios(ventana):
     v.edificio.aplicar(lambda mf: mf.editar("vigas", ids["vigas"][1], material=h30), "x")
     v.edificio.elegir_varios([("vigas", i) for i in ids["vigas"]])
     prop = v.prop_edificio
-    campos = [
-        prop.form.itemAt(k, QFormLayout.FieldRole).widget() for k in range(prop.form.rowCount())
-    ]
+    campos = [w for _, w in _filas(prop)]
     combo = next(c for c in campos if isinstance(c, QComboBox) and c.currentText() == VARIOS)
     assert combo.itemText(0) == VARIOS
     # Elegir de nuevo «(varios)» no cambia nada.
@@ -154,7 +159,7 @@ def test_tipos_mezclados_y_supr_borra_todos(ventana, qtbot):
     v.edificio.elegir_varios([("vigas", ids["vigas"][0]), ("losas", ids["losa"])])
     prop = v.prop_edificio
     assert prop.lbl_tipo.text() == "2 ELEMENTOS ELEGIDOS"
-    assert prop.form.rowCount() == 0
+    assert _filas(prop) == []  # nada que editar juntos
     assert not any(isinstance(w, QLineEdit) for w in prop.findChildren(QLineEdit) if w.isVisible())
     v.planta.setFocus()
     qtbot.keyClick(v.planta, Qt.Key_Delete)

@@ -67,6 +67,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | tolerancia (`tolerancia`) | tolerance | tolerância | допуск |
 | elegir con ventana, con cruce (`en_rectangulo`, `cruce`) | window selection, crossing selection | seleção por janela, por cruzamento | выбор рамкой, секущей рамкой |
 | (varios) (`VARIOS`) | (varies), multiple values | (vários) | (разные) |
+| elegir por filtro (`filtrar`) | select by filter | selecionar por filtro | выбор по фильтру |
+| mover, copiar, punto base (`mover`, `copiar`) | move, copy, base point | mover, copiar, ponto base | переместить, копировать, базовая точка |
 | losa (`losas`, `maciza`) | slab (solid) | laje (maciça) | плита (сплошная) |
 | muro (`muros`) | wall | parede, pilar-parede | стена |
 | contorno (`contorno`) | outline, boundary | contorno | контур |
