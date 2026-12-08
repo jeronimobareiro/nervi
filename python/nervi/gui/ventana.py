@@ -207,6 +207,9 @@ def icono() -> QIcon:
     return QIcon(str(RECURSOS / "nervi.svg"))
 
 
+#: Ícono del catálogo de cada tipo de proyecto (Idea 10).
+ICONOS_TIPO = {"edificio": "plantas", "barras": "barras"}
+
 #: Nombres viejos de las vistas (antes había una vista 2D y una 3D separadas).
 ALIAS_VISTAS = {"2D": "frente", "2d": "frente", "3D": "3d"}
 
@@ -773,9 +776,6 @@ class Ventana(QMainWindow):
             "ayuda": menu(self.a_codigo, self.a_informar, None, self.a_acerca),
         }
 
-    #: Ícono del catálogo de cada tipo de proyecto (Idea 10).
-    ICONOS_TIPO = {"edificio": "plantas", "barras": "barras"}
-
     def _pintar_tipo(self) -> None:
         """Rótulo del tipo de proyecto en la barra de título, con el color del tema."""
         if not hasattr(self, "tipo_proyecto"):
@@ -783,9 +783,7 @@ class Ventana(QMainWindow):
         s = self.sesion
         self.lbl_tipo.setText(s.nombre_tipo)
         self.ico_tipo.setPixmap(
-            iconos.pixmap(
-                self.ICONOS_TIPO[s.tipo], estilo.TEXTO_2, 14, self.devicePixelRatioF()
-            )
+            iconos.pixmap(ICONOS_TIPO[s.tipo], estilo.TEXTO_2, 14, self.devicePixelRatioF())
         )
         ayuda = {
             "edificio": "Edificio: se dibujan ejes, columnas, vigas, losas y muros, y el "
