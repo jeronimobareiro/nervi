@@ -27,7 +27,7 @@ La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas
 | 2 | **Barra contextual** | El selector de vista primero; después los controles de la etapa (piso, caso, combinación, diagrama, norma, acciones de la etapa) | Solo controles que cambian **qué se ve** o que lanzan una acción de la etapa. Se declaran por etapa (`etapas.CONTROLES_BARRA`). |
 | 3 | **Barra de dibujo** | Herramientas que crean o cambian el modelo y la lista de enganches | Solo en las etapas que editan (Modelo y Cargas). Una herramienta marcada a la vez; Esc vuelve a Seleccionar. |
 | 4 | **Riel de menús** | Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA; abajo Ayuda y Preferencias | **Transversal**. Un menú muestra solo lo que ya existe ([`diseno-interfaz.md`](diseno-interfaz.md) §Menús y ajustes). |
-| 5 | **Árbol** | Las colecciones de la etapa; el título del panel es el nombre de la etapa (en Modelo, *Edificio* o *Estructura*) | Secciones por etapa (`etapas.SECCIONES_PORTICO`, `filas_cargas`, `filas_calculo`). Elegir una fila elige en toda la ventana (P2). |
+| 5 | **Árbol** | Las colecciones de la etapa; el título del panel es el nombre de la etapa (en Modelo, *Edificio* o *Estructura*; cada tipo de proyecto tiene el suyo, Idea 10) | Secciones por etapa (`etapas.SECCIONES_PORTICO`, `filas_cargas`, `filas_calculo`). Elegir una fila elige en toda la ventana (P2). |
 | 6 | **Lienzo** (visor) | Planta, frente o 3D con lo que la etapa dibuja | Los superpuestos van en sus cuatro esquinas fijas: arriba a la izquierda, qué se muestra (*Mostrar*); arriba a la derecha, zoom y encuadre; abajo a la izquierda, la etiqueta del piso o del diagrama; abajo a la derecha, brújula y escala. Nada más flota sobre el dibujo. |
 | 7 | **Propiedades** | Lo elegido, o la herramienta activa (panel de la herramienta) | Edita en Modelo y Cargas; texto de solo lectura en Cálculo y Dimensionamiento. Lo que no entra en una columna de campos va a una ventana emergente (zona 10). |
 | 8 | **Tablas** (panel inferior) | Las listas de la etapa, en pestañas de la etapa | Sin pestañas de primer nivel: la etapa elige cuáles se ven y qué columnas (`etapas.TABLAS_EDIFICIO`, `COLUMNAS_CARGA`). *Agregar* y *Eliminar* solo donde se edita. |
@@ -94,7 +94,7 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 |---|---|---|---|
 | Logo y menú Archivo | logo | `Ventana` | hecho |
 | Guardar, Abrir, Deshacer, Rehacer (Idea 3) | `guardar`, `abrir`, `deshacer`, `rehacer` | `Ventana.botones_rapidos` | hecho |
-| Tipo de proyecto, Edificio o Estructura de barras (Idea 10) | — (etiqueta) | — | aprobado |
+| Tipo de proyecto, Edificio o Estructura de barras (Idea 10; rótulo, no control) | `plantas`, `barras` | `Ventana.tipo_proyecto`, `Ventana._pintar_tipo` | hecho |
 | Etapas | `modelo`, `cargas_planta`, `momento_flector`, `armadura`, `memoria` | `etapas.ICONOS` | hecho (Memoria apagada) |
 | Buscar (Ctrl+K) | `buscar` | `Ventana` | hecho |
 | Calcular (F5) | `calcular` | `Ventana` | hecho |
@@ -142,7 +142,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 
 | Control | Esquina | Código | Estado |
 |---|---|---|---|
-| *Mostrar* Edificio, Cálculo, Ambos | arriba a la izquierda, solo 3D del edificio | `gui.vista3d` | hecho (pasa a Físico, Analítico, Ambos con la Idea 10) |
+| *Mostrar* Físico, Analítico, Ambos (Idea 10) | arriba a la izquierda, solo 3D del edificio en Cálculo | `gui.vista3d`, `escena3d.MOSTRAR` | hecho |
 | Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
 | Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` (`QLabel#etiqueta_lienzo`) | hecho (el 3D usa la etiqueta chica desde la Idea 9, 04/12/2026) |
 | Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |
@@ -159,7 +159,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Ventana | Etapa | Código | Estado |
 |---|---|---|---|
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
-| Importar DXF | Modelo | `gui.importar` | hecho |
+| Importar DXF | Modelo | `gui.importar` | hecho en Estructura de barras; apagado en Edificio hasta reformularlo para el edificio (Idea 10) |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
 | Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6): doble clic sobre una columna de la planta o *Columna completa…* de Propiedades | Modelo (`etapas.EMERGENTES`) | `gui.columna.DialogoColumna` | hecho, parte hormigón (U4, 08/12/2026) |

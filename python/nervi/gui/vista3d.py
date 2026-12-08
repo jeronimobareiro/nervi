@@ -829,7 +829,7 @@ class Vista3D(QWidget):
         # abajo a la izquierda, con la fuente de la interfaz (Idea 9).
         self.etiqueta = QLabel(self, objectName="etiqueta_lienzo")
         self.etiqueta.hide()
-        # Mostrar: Edificio · Cálculo · Ambos, solo con el edificio.
+        # Mostrar: Físico · Analítico · Ambos, solo con el edificio y en Cálculo (Idea 10).
         self.grupo_mostrar = QWidget(self)
         m = QHBoxLayout(self.grupo_mostrar)
         m.setContentsMargins(0, 0, 0, 0)
@@ -878,13 +878,14 @@ class Vista3D(QWidget):
         if activo != self.edificio:
             self.edificio = activo
             self.camara = None
-        self.grupo_mostrar.setVisible(activo)
+        self.grupo_mostrar.setVisible(activo and self.ver_resultados)
         # Las cargas del pórtico no van en el edificio: se ven en la planta.
         self.b_cargas.setVisible(not activo)
         self.actualizar()
 
     def elegir_mostrar(self, clave: str) -> None:
-        """*Mostrar* del edificio: ``"edificio"``, ``"calculo"`` o ``"ambos"``."""
+        """*Mostrar* del edificio en Cálculo: ``"edificio"`` (*Físico*), ``"calculo"``
+        (*Analítico*) o ``"ambos"``."""
         self.mostrar = clave
         self.botones_mostrar[clave].setChecked(True)
         self.actualizar()
@@ -907,6 +908,9 @@ class Vista3D(QWidget):
     def _actualizar_edificio(self) -> None:
         s = self.sesion
         texto = ""
+        # Idea 10: el modelo analítico del edificio se mira en Cálculo; en Modelo y
+        # Cargas (sin resultados) se ve solo el edificio que se dibuja.
+        self.grupo_mostrar.setVisible(self.ver_resultados)
         try:
             mc = s.modelo_calculo() if s.es_edificio else None
         except (ValueError, KeyError) as e:
@@ -927,7 +931,7 @@ class Vista3D(QWidget):
             s.resultados_edificio if s.edificio_al_dia and self.ver_resultados else None,
             res,
             self.diagrama,
-            self.mostrar,
+            self.mostrar if self.ver_resultados else "edificio",
             self.mostrar_valores,
         )
         self.escena.resaltadas = set(self.resaltadas)

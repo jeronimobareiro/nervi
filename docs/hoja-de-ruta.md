@@ -178,6 +178,7 @@ La bitácora de ideas es la lista de mejoras que propone el responsable del proy
 | 8 · Brújula como cubo de vistas | Medio | Media | Hecha el 03/12/2026 (`gui.brujula`) |
 | 11 · Propiedades debajo del árbol | Poco | Media | Hecha el 03/12/2026 (distribución de fábrica 2) |
 | E2 · Ctrl+P no exportaba la memoria | Poco | Alta: es un error | Corregido el 03/12/2026 |
+| 10 · Separar Edificio y Estructura de barras | Poco a medio: el tipo sale de los módulos del `.nrv`, sin migraciones | Alta: ordena las dos formas de trabajar | Hecha el 08/12/2026; falta reformular Importar DXF para el edificio |
 
 ### Dependencias
 

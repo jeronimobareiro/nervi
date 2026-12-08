@@ -436,8 +436,9 @@ def armar(
 
 
 # --- Edificio: el modelo de cálculo generado y sus piezas (#74) ------------------------
-#: Qué se ve del edificio en 3D: sus piezas, el modelo de cálculo o los dos.
-MOSTRAR = {"edificio": "Edificio", "calculo": "Cálculo", "ambos": "Ambos"}
+#: *Mostrar* del edificio en Cálculo (Idea 10): el modelo físico, el analítico generado
+#: desde él o los dos superpuestos.
+MOSTRAR = {"edificio": "Físico", "calculo": "Analítico", "ambos": "Ambos"}
 #: Esfuerzo del pórtico espacial que dibuja cada diagrama: el del plano ``x-y`` local,
 #: que en las vigas es el de flexión vertical (``y`` local hacia arriba).
 ESFUERZO_3D = {"M": "Mz", "V": "Vy", "N": "N"}

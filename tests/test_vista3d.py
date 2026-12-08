@@ -576,11 +576,14 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     v.mostrar_vista("3d")
     w = v.vista3d
     assert isinstance(w, Vista3D) and w.edificio and v.vistas.currentWidget() is w
-    assert w.grupo_mostrar.isVisible() and not w.b_cargas.isVisible()
+    # Mostrar Físico · Analítico · Ambos va en Cálculo (Idea 10): en Modelo se ve el
+    # edificio que se dibuja.
+    assert not w.grupo_mostrar.isVisible() and not w.b_cargas.isVisible()
     # Diagrama y Combinación: en la etapa Cálculo y, en un edificio, en 3D.
     assert not v.ctx_calculo.isVisible()
     v.ir_a_etapa(etapas.CALCULO)
     assert v.vista_visible() == "3d" and v.ctx_calculo.isVisible()
+    assert w.grupo_mostrar.isVisible()
     assert len(w.escena.cajas) and not w.escena.rellenos  # sin calcular todavía
     assert v.calcular()
     assert w.escena.rellenos and w.escena.escala_diagrama > 0

@@ -586,11 +586,22 @@ class Proyecto:
 
     # --- Edificio: modelo de cálculo generado (#74) -----------------------------------
     @property
+    def tipo(self) -> str:
+        """Tipo de proyecto (Idea 10): ``"edificio"`` o ``"barras"``
+        (:attr:`nervi.formato.Documento.tipo`). Se elige al crearlo y no cambia."""
+        return self.doc.tipo
+
+    @property
+    def nombre_tipo(self) -> str:
+        """Nombre del tipo en la interfaz: *Edificio* o *Estructura de barras*."""
+        return formato.TIPOS[self.tipo]
+
+    @property
     def es_edificio(self) -> bool:
-        """El proyecto tiene modelo físico: manda el edificio y el modelo de cálculo
-        se genera desde él (``docs/diseno-interfaz.md`` §Un solo modelo). Sin modelo
-        físico, el proyecto es un pórtico plano armado a mano."""
-        return self.doc.fisico is not None
+        """El proyecto es un edificio: manda el modelo físico y el modelo de cálculo
+        se genera desde él, sin editarlo (``docs/diseno-interfaz.md`` §Un solo modelo
+        y §Tipo de proyecto). Si no, es una estructura de barras armada a mano."""
+        return self.tipo == "edificio"
 
     def modelo_calculo(self):
         """El modelo de cálculo generado desde el edificio
@@ -953,6 +964,12 @@ class Proyecto:
 
         if not isinstance(origen, str) or not origen.strip() or origen == PERSONA:
             raise ValueError("una propuesta tiene que decir de dónde viene (no de la persona)")
+        if self.es_edificio:
+            # Idea 10: en un edificio el modelo de cálculo se genera, no se edita.
+            raise ValueError(
+                "el proyecto es un edificio: su modelo de cálculo se genera desde el modelo "
+                "físico y no admite cambios de nudos y barras"
+            )
         formato.validar(nuevo_modelo)
         propuesta = Propuesta(
             next(self._ids_propuesta),
