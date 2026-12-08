@@ -29,6 +29,7 @@ Aplicar la Idea 10 según el diseño aprobado el 02/12/2026: separar el pórtico
 - **El tipo se deduce de los módulos y no se guarda en una clave.** Un proyecto con `fisico.json` ya era un edificio en la interfaz desde el 28/11/2026. Una clave `tipo` en `proyecto.json` obligaba a subir ese módulo, a escribir una migración que no podía deducir el tipo sin mirar otro módulo y a mantener dos fuentes que podían contradecirse. Así no cambia ninguna versión del `.nrv` y no se cruza con el `fisico` 4 de la Idea 6, que se hace en paralelo.
 - **El tipo no cambia en la interfaz.** Desde Python, `editar_fisico` puede todavía volver edificio un proyecto (lo usan las pruebas y los scripts).
 - **Importar DXF queda apagado en el edificio.** Hoy arma nudos y barras, que el edificio no usa. Jerónimo pidió no perderlo en el edificio, porque sirve para copiar los elementos ya dibujados en los planos. Hay que reformularlo para el edificio y está en consulta si va en un hilo aparte.
+- **Firma DCO:** Jerónimo Bareiro autorizó por escrito en el hilo del proyecto (08/12/2026, «firmalo al 131») que el agente agregue su `Signed-off-by` a los commits de este PR, con su correo `noreply` de GitHub (AGENTS.md §3.5).
 - Ajustar apoyos, articulaciones y brazos rígidos como propiedades del elemento físico (punto 2 de la idea) queda para U5, que ya lo tenía en la hoja de ruta.
 
 ## Documentación actualizada
