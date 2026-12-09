@@ -2,8 +2,9 @@
 
 - **Agente:** Claude (Claude Code, Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro
-- **Rama / PR / commit:** `claude/project-thread-r6waj6`, sobre el PR 131 (Idea 10)
+- **Rama / PR / commit:** `claude/project-thread-r6waj6`, PR 133 (sobre la Idea 10, ya unida)
 - **Fase de la hoja de ruta:** U15, primera parte (Idea 5, M30); prepara C13
+- **Firma DCO:** Jerónimo Bareiro autorizó por escrito en el proyecto (09/12/2026, «Firmalos a mi nombre y pushealos») que el agente agregue su `Signed-off-by` a los commits de este PR, con su correo `noreply` de GitHub (AGENTS.md §3.5).
 
 ## Qué se pidió
 
@@ -50,7 +51,6 @@ Con la Idea 10, *Importar DXF* había quedado apagado en los edificios porque ar
 - **Reconocer** ejes, columnas, vigas y muros (tarea C13, en Rust), y después prender esos roles en `ROLES_DISPONIBLES` y llenar `ImportacionEdificio.fisico`.
 - El calco no se puede mover ni girar una vez importado: se ubica al importar, en sus coordenadas o con *Llevar el dibujo al origen*.
 - Los bloques (`INSERT`), los sombreados y las elipses no se ven en el calco: se cuentan en *No se usan*.
-- Los commits los tiene que firmar Jerónimo (`git rebase --signoff origin/main`).
 
 ## Para quien siga
 
