@@ -10,6 +10,10 @@ use nervi_core::diseno::columna::{
     capacidades, elegir_armadura, seccion_en, verificar, Candidata, MaterialColumna,
     SeccionColumna, Solicitacion,
 };
+use nervi_core::diseno::cortante::{
+    armadura_cortante, elegir_estribos, separacion_maxima, ErrorCortante, MaterialCortante,
+    ResultadoCortante,
+};
 use nervi_core::diseno::norma::{Aci318_19, NormaHormigon};
 use nervi_core::diseno::viga::{
     armadura_simple, elegir_barras, resistencia, MaterialViga, ResistenciaFlexion, SeccionViga,
@@ -351,4 +355,121 @@ fn material_viga(fc: f64, fy: f64) -> PyResult<MaterialViga> {
         return Err(PyValueError::new_err("f'c y fy tienen que ser positivos"));
     }
     Ok(MaterialViga::new(fc, fy))
+}
+
+// --- Cortante de vigas (`nervi_core::diseno::cortante`) -------------------------
+
+/// `(Vu, φ, Vc, Vs_req, Av/s_req, Av/s_min, Av/s, requiere_estribos, s_max,
+/// Vu_max_seccion)`, en el orden de `ResultadoCortante` de Python.
+type TuplaCortante = (f64, f64, f64, f64, f64, f64, f64, bool, f64, f64);
+
+fn tupla_cortante(r: &ResultadoCortante) -> TuplaCortante {
+    (
+        r.vu,
+        r.phi,
+        r.vc,
+        r.vs_req,
+        r.av_s_req,
+        r.av_s_min,
+        r.av_s,
+        r.requiere_estribos,
+        r.s_max,
+        r.vu_max_seccion,
+    )
+}
+
+fn material_cortante(fc: f64, fyt: f64, lam: f64) -> PyResult<MaterialCortante<Aci318_19>> {
+    if !(fc > 0.0 && fyt > 0.0 && lam > 0.0) {
+        return Err(PyValueError::new_err(
+            "f'c, fyt y λ tienen que ser positivos",
+        ));
+    }
+    Ok(MaterialCortante {
+        fc,
+        fyt,
+        lam,
+        norma: Aci318_19,
+    })
+}
+
+/// El error de cortante como `ValueError((tipo, a, b))`; el mensaje lo arma
+/// Python, que es quien conoce los artículos que cita.
+fn error_cortante(e: ErrorCortante) -> PyErr {
+    match e {
+        ErrorCortante::Fyt { fyt, maximo } => PyValueError::new_err(("fyt", fyt, maximo)),
+        ErrorCortante::Seccion { vu, vu_max } => PyValueError::new_err(("seccion", vu, vu_max)),
+        ErrorCortante::SinEstribo => PyValueError::new_err(("sin_estribo", 0.0, 0.0)),
+    }
+}
+
+/// Estribos necesarios para `vu` (kN) en una sección `b` × `d` (mm).
+#[pyfunction]
+#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w=None))]
+#[allow(clippy::too_many_arguments)]
+pub fn viga_armadura_cortante(
+    version: u32,
+    vu: f64,
+    b: f64,
+    d: f64,
+    fc: f64,
+    fyt: f64,
+    lam: f64,
+    rho_w: Option<f64>,
+) -> PyResult<TuplaCortante> {
+    verificar_version(version)?;
+    let m = material_cortante(fc, fyt, lam)?;
+    armadura_cortante(&m, vu, b, d, rho_w)
+        .map(|r| tupla_cortante(&r))
+        .map_err(error_cortante)
+}
+
+/// Estribos elegidos: `None` si no hacen falta, o `(diámetro, ramas, s, Av,
+/// Av/s, Vs, φVn, requerido)`.
+#[pyfunction]
+#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w, diametros, ramas, s_min, paso))]
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
+pub fn viga_elegir_estribos(
+    version: u32,
+    vu: f64,
+    b: f64,
+    d: f64,
+    fc: f64,
+    fyt: f64,
+    lam: f64,
+    rho_w: Option<f64>,
+    diametros: Vec<u32>,
+    ramas: Vec<u32>,
+    s_min: f64,
+    paso: f64,
+) -> PyResult<Option<(u32, u32, f64, f64, f64, f64, f64, TuplaCortante)>> {
+    verificar_version(version)?;
+    if paso.is_nan() || paso <= 0.0 {
+        return Err(PyValueError::new_err(
+            "el paso de los estribos tiene que ser positivo",
+        ));
+    }
+    let m = material_cortante(fc, fyt, lam)?;
+    let r = elegir_estribos(&m, vu, b, d, rho_w, &diametros, &ramas, s_min, paso)
+        .map_err(error_cortante)?;
+    Ok(r.map(|e| {
+        (
+            e.diametro,
+            e.ramas,
+            e.s,
+            e.av,
+            e.av_s,
+            e.vs,
+            e.phi_vn,
+            tupla_cortante(&e.requerido),
+        )
+    }))
+}
+
+/// Separación máxima de estribos verticales, mm, con `vs` en kN.
+#[pyfunction]
+pub fn viga_separacion_maxima(version: u32, vs: f64, b: f64, d: f64, fc: f64) -> PyResult<f64> {
+    verificar_version(version)?;
+    let m = material_cortante(fc, 1.0, 1.0)?;
+    Ok(separacion_maxima(&m, vs, b, d))
 }

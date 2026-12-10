@@ -20,6 +20,11 @@ Método (ACI 318-19, se cita el artículo y no se transcriben tablas):
   ``Vs > 0.33 √f'c bw d``.
 - Sección crítica a ``d`` de la cara del apoyo (§9.4.3.2): ver
   :func:`nervi.design.aci318.disenar_viga`.
+
+El cálculo va en Rust (``nervi_core::diseno::cortante``, con lo propio de la
+norma en ``NormaHormigon``) desde la entrada 2026-12-10-02, con bit a bit los
+mismos resultados que la versión anterior en Python. Aquí quedan la API, las
+validaciones y los mensajes.
 """
 
 from __future__ import annotations
@@ -27,16 +32,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .materiales import DIAMETROS_ESTRIBO, Materiales, area_barra, avisar
+from ... import _core
+from .materiales import DIAMETROS_ESTRIBO, Materiales, avisar
 
 #: Factor de reducción de cortante (§21.2.1).
 PHI_CORTANTE = 0.75
 #: Fluencia máxima de la armadura de cortante, MPa (§20.2.2.4).
 FYT_MAX_CORTANTE = 420.0
-
-
-def _raiz_fc(mat: Materiales) -> float:
-    return min(math.sqrt(mat.fc), 8.3)  # §22.5.3.1
 
 
 def factor_tamano(d: float) -> float:
@@ -46,9 +48,27 @@ def factor_tamano(d: float) -> float:
 
 def separacion_maxima(Vs: float, b: float, d: float, mat: Materiales) -> float:
     """Separación máxima de estribos verticales, mm (§9.7.6.2.2). ``Vs`` en kN."""
-    if Vs * 1e3 <= 0.33 * _raiz_fc(mat) * b * d:
-        return min(d / 2.0, 600.0)
-    return min(d / 4.0, 300.0)
+    return _core.viga_separacion_maxima(_core.VERSION_CONTRATO_DISENO, Vs, b, d, mat.fc)
+
+
+def _verificar_fyt(mat: Materiales) -> None:
+    fyt = mat.fyt_efectivo
+    if fyt > FYT_MAX_CORTANTE:
+        raise ValueError(f"fyt = {fyt} MPa; para cortante el límite es 420 MPa (§20.2.2.4)")
+
+
+def _error(e: ValueError, Vu: float, diametros=None, ramas=None, s_min=None) -> ValueError:
+    """El error de Rust ``(tipo, a, b)`` con el mensaje de siempre."""
+    tipo, a, b = e.args if len(e.args) == 3 else e.args[0]
+    if tipo == "seccion":
+        return ValueError(
+            f"Vu = {a:g} kN supera φ(Vc + 0.66√f'c·bw·d) = {b:.4g} kN "
+            "(§22.5.1.2): hay que agrandar la sección"
+        )
+    return ValueError(
+        f"ningún estribo de {diametros} mm con {ramas} ramas cumple con s ≥ {s_min:g} mm "
+        f"para Vu = {abs(Vu):g} kN"
+    )
 
 
 @dataclass(frozen=True)
@@ -87,44 +107,14 @@ def armadura_cortante(
     estribos mínimos. Lanza ``ValueError`` si la sección no alcanza (§22.5.1.2).
     """
     avisar()
-    fyt = mat.fyt_efectivo
-    if fyt > FYT_MAX_CORTANTE:
-        raise ValueError(f"fyt = {fyt} MPa; para cortante el límite es 420 MPa (§20.2.2.4)")
-    vu = abs(Vu) * 1e3  # N
-    phi = PHI_CORTANTE
-    rf = _raiz_fc(mat)
-    vc_a = 0.17 * mat.lam * rf * b * d  # §22.5.5.1a
-    vu_max = phi * (vc_a + 0.66 * rf * b * d)  # §22.5.1.2
-    if vu > vu_max * (1 + 1e-12):
-        raise ValueError(
-            f"Vu = {vu / 1e3:g} kN supera φ(Vc + 0.66√f'c·bw·d) = {vu_max / 1e3:.4g} kN "
-            "(§22.5.1.2): hay que agrandar la sección"
+    _verificar_fyt(mat)
+    try:
+        r = _core.viga_armadura_cortante(
+            _core.VERSION_CONTRATO_DISENO, Vu, b, d, mat.fc, mat.fyt_efectivo, mat.lam, rho_w
         )
-    umbral = phi * 0.083 * mat.lam * rf * b * d  # §9.6.3.1
-    sin_estribos = False
-    if rho_w is not None and vu <= umbral:
-        vc_c = 0.66 * factor_tamano(d) * mat.lam * rho_w ** (1 / 3) * rf * b * d  # §22.5.5.1c
-        vc_c = min(vc_c, 0.42 * mat.lam * rf * b * d)  # §22.5.5.1.1
-        sin_estribos = vu <= phi * vc_c
-    if sin_estribos:
-        return ResultadoCortante(
-            Vu, phi, vc_c / 1e3, 0.0, 0.0, 0.0, 0.0, False, min(d / 2, 600.0), vu_max / 1e3
-        )
-    vs_req = max(vu / phi - vc_a, 0.0)
-    av_s_req = vs_req / (fyt * d)  # §22.5.8.5.3
-    av_s_min = max(0.062 * rf, 0.35) * b / fyt  # §9.6.3.4
-    return ResultadoCortante(
-        Vu,
-        phi,
-        vc_a / 1e3,
-        vs_req / 1e3,
-        av_s_req,
-        av_s_min,
-        max(av_s_req, av_s_min),
-        True,
-        separacion_maxima(vs_req / 1e3, b, d, mat),
-        vu_max / 1e3,
-    )
+    except ValueError as e:
+        raise _error(e, Vu) from None
+    return ResultadoCortante(Vu, *r[1:])
 
 
 @dataclass(frozen=True)
@@ -167,28 +157,26 @@ def elegir_estribos(
     ``s_min``. Se elige la opción con menor acero por metro (``Av/s``) y, a igualdad,
     la de mayor separación. Devuelve ``None`` si no hacen falta estribos.
     """
-    req = armadura_cortante(Vu, b, d, mat, rho_w=rho_w)
-    if not req.requiere_estribos:
-        return None
-    fyt = mat.fyt_efectivo
-    mejor: Estribos | None = None
-    for db in diametros:
-        for n in ramas:
-            av = n * area_barra(db)
-            s_lim = av / req.Av_s if req.Av_s > 0 else math.inf
-            s = math.floor(min(s_lim, req.s_max) / paso + 1e-9) * paso
-            # La separación máxima depende del Vs provisto (§9.7.6.2.2).
-            while s >= s_min and s > separacion_maxima(av * fyt * d / s / 1e3, b, d, mat):
-                s -= paso
-            if s < s_min:
-                continue
-            vs = av * fyt * d / s / 1e3
-            cand = Estribos(db, n, s, av, av / s, vs, req.phi * (req.Vc + vs), req)
-            if mejor is None or (cand.Av_s, -cand.s) < (mejor.Av_s, -mejor.s):
-                mejor = cand
-    if mejor is None:
-        raise ValueError(
-            f"ningún estribo de {diametros} mm con {ramas} ramas cumple con s ≥ {s_min:g} mm "
-            f"para Vu = {abs(Vu):g} kN"
+    avisar()
+    _verificar_fyt(mat)
+    try:
+        r = _core.viga_elegir_estribos(
+            _core.VERSION_CONTRATO_DISENO,
+            Vu,
+            b,
+            d,
+            mat.fc,
+            mat.fyt_efectivo,
+            mat.lam,
+            rho_w,
+            [int(x) for x in diametros],
+            [int(x) for x in ramas],
+            s_min,
+            paso,
         )
-    return mejor
+    except ValueError as e:
+        raise _error(e, Vu, diametros, ramas, s_min) from None
+    if r is None:
+        return None
+    *datos, req = r
+    return Estribos(*datos, requerido=ResultadoCortante(Vu, *req[1:]))
