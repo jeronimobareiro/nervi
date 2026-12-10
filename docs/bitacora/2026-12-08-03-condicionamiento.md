@@ -1,4 +1,4 @@
-# 2026-12-08-02 · Condicionamiento del sistema de ecuaciones
+# 2026-12-08-03 · Condicionamiento del sistema de ecuaciones
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro
