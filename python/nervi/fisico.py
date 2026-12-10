@@ -52,6 +52,19 @@ _REFERENCIAS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
 }
 
 
+def _tramos(tramos) -> list[dict] | None:
+    """``[(piso, seccion), ...]`` o ``[{"piso":, "seccion":}, ...]`` a la forma del
+    ``.nrv``; vacío o ``None`` quedan sin la clave."""
+    if not tramos:
+        return None
+    return [
+        {"piso": int(t["piso"]), "seccion": int(t["seccion"])}
+        if isinstance(t, dict)
+        else {"piso": int(t[0]), "seccion": int(t[1])}
+        for t in tramos
+    ]
+
+
 def _punto(p: Punto) -> list[float]:
     return [float(p[0]), float(p[1])] if len(p) == 2 else [*p]
 
@@ -127,19 +140,54 @@ class ModeloFisico:
         return self._ctx.ids["pisos"][piso]["nivel"]
 
     def en_piso(self, piso: int) -> dict[str, list[dict]]:
-        """Vigas y losas de un piso, y columnas y muros que llegan a él desde abajo."""
+        """Vigas y losas de un piso, y columnas y muros que llegan a él desde abajo o lo
+        atraviesan (los de varios tramos se ven en la planta de cada piso que cruzan)."""
         if piso not in self._ctx.ids["pisos"]:
             raise KeyError(f"no existe el piso {piso}")
+        nivel = {p["id"]: p["nivel"] for p in self._datos["pisos"]}
+        z = nivel[piso]
+
+        def llega(e: dict) -> bool:
+            # Nace abajo y llega al piso o lo atraviesa (columna de varios tramos).
+            return nivel[e["desde"]] < z <= nivel[e["hasta"]]
+
         return {
-            "columnas": [e for e in self.lista("columnas") if e["hasta"] == piso],
+            "columnas": [e for e in self.lista("columnas") if llega(e)],
             "vigas": [e for e in self.lista("vigas") if e["piso"] == piso],
             "losas": [e for e in self.lista("losas") if e["piso"] == piso],
-            "muros": [e for e in self.lista("muros") if e["hasta"] == piso],
+            "muros": [e for e in self.lista("muros") if llega(e)],
         }
 
     def altura_columna(self, id: int) -> float:
         c = self._ctx.ids["columnas"][id]
         return self.nivel(c["hasta"]) - self.nivel(c["desde"])
+
+    def tramos_columna(self, id: int) -> list[dict]:
+        """Tramos de sección constante de la columna, de abajo hacia arriba: cada uno
+        con ``desde`` y ``hasta`` (pisos), ``z1`` y ``z2`` (niveles) y ``seccion``.
+        Una columna sin ``tramos`` tiene uno solo."""
+        c = self._ctx.ids["columnas"][id]
+        nivel = {p["id"]: p["nivel"] for p in self._datos["pisos"]}
+        por_nivel = {p["nivel"]: p["id"] for p in self._datos["pisos"]}
+        return [
+            {"desde": por_nivel[z1], "hasta": por_nivel[z2], "z1": z1, "z2": z2, "seccion": s}
+            for z1, z2, s in _formato.secciones_por_tramo(c, nivel)
+        ]
+
+    def seccion_columna(self, id: int, piso: int | None = None) -> int:
+        """Sección de la columna en el tramo que llega a ``piso`` desde abajo (por
+        omisión, el de su cabeza): la que se ve en la planta de ese piso."""
+        c = self._ctx.ids["columnas"][id]
+        if not c.get("tramos"):
+            return c["seccion"]
+        tramos = self.tramos_columna(id)
+        if piso is None:
+            return tramos[-1]["seccion"]
+        z = self.nivel(piso)
+        for t in tramos:
+            if t["z1"] < z <= t["z2"]:
+                return t["seccion"]
+        raise KeyError(f"la columna {id} no llega al piso {piso}")
 
     def largo_viga(self, id: int) -> float:
         v = self._ctx.ids["vigas"][id]
@@ -295,6 +343,9 @@ class ModeloFisico:
         resortes: Sequence[float] | None = None,
         articulada_base: bool = False,
         articulada_cabeza: bool = False,
+        tramos: Sequence[tuple[int, int]] | None = None,
+        pandeo: Sequence[float] | None = None,
+        recubrimiento: float | None = None,
     ) -> int:
         """Columna en ``punto`` (planta) entre los pisos ``desde`` y ``hasta``.
         ``angulo``: giro de la sección en planta, en grados, antihorario desde X.
@@ -303,7 +354,13 @@ class ModeloFisico:
         ``"empotrado"`` (por omisión), ``"articulado"`` o ``"elastico"`` con
         ``resortes`` ``[kx, ky, kz, krx, kry, krz]`` (kN/m y kN·m/rad, ejes
         globales). ``articulada_base`` y ``articulada_cabeza`` liberan los dos
-        momentos de flexión en ese extremo de la columna (el torsor pasa)."""
+        momentos de flexión en ese extremo de la columna (el torsor pasa).
+
+        Datos para el diseño (Idea 6): ``tramos`` son pares ``(piso, seccion)``: desde
+        ese piso hacia arriba la columna cambia a esa sección (abajo del primero vale
+        ``seccion``); ``pandeo`` es ``[kx, ky]``, el factor de longitud efectiva
+        alrededor de cada eje de la sección, y ``recubrimiento`` el recubrimiento
+        libre hasta el estribo en mm. Sin ellos valen los del diseño del proyecto."""
         return self._agregar(
             "columnas",
             {
@@ -318,6 +375,9 @@ class ModeloFisico:
                 "resortes": None if resortes is None else [float(k) for k in resortes],
                 "articulada_base": articulada_base or None,
                 "articulada_cabeza": articulada_cabeza or None,
+                "tramos": _tramos(tramos),
+                "pandeo": None if pandeo is None else [float(k) for k in pandeo],
+                "recubrimiento": None if recubrimiento is None else float(recubrimiento),
             },
         )
 
@@ -414,9 +474,12 @@ class ModeloFisico:
         """Quita un elemento. Un piso, material o sección que algo usa no se quita."""
         if id not in self._ctx.ids.get(lista, {}):
             raise KeyError(f"no existe {id} en {lista}")
+        clave_tramo = {"pisos": "piso", "secciones": "seccion"}.get(lista)
         for otra, claves in _REFERENCIAS.get(lista, ()):
             for el in self._datos[otra]:
-                if any(el[c] == id for c in claves):
+                if any(el[c] == id for c in claves) or (
+                    clave_tramo and any(t[clave_tramo] == id for t in el.get("tramos", ()))
+                ):
                     raise FormatoError(
                         f"no se puede quitar: lo usa {otra} {el['id']}",
                         _formato.MIEMBRO,
@@ -571,6 +634,13 @@ class ModeloFisico:
         datos = copy.deepcopy(self._datos)
         for lista in ("columnas", "vigas", "losas", "muros"):
             datos[lista] = [e for e in datos[lista] if (lista, e["id"]) not in usan]
+        # Una columna que pasa por el piso pierde el cambio de sección de ese piso: el
+        # tramo de abajo sigue hasta el cambio siguiente.
+        for c in datos["columnas"]:
+            if any(t["piso"] == piso for t in c.get("tramos", ())):
+                c["tramos"] = [t for t in c["tramos"] if t["piso"] != piso]
+                if not c["tramos"]:
+                    del c["tramos"]
         datos["pisos"] = [p for p in datos["pisos"] if p["id"] != piso]
         self._probar(datos)
         return len(usan)
@@ -623,6 +693,10 @@ class ModeloFisico:
                         continue  # el piso más bajo no tiene de dónde nacer
                     else:
                         nuevo["desde"], nuevo["hasta"] = abajo, destino
+                        if lista == "columnas" and "tramos" in nuevo:
+                            # La copia es de un piso: lleva la sección que se ve.
+                            nuevo["seccion"] = self.seccion_columna(el["id"], origen)
+                            del nuevo["tramos"]
                     nuevo["id"] = max((e["id"] for e in datos[lista]), default=0) + 1
                     datos[lista].append(nuevo)
                     agregados += 1

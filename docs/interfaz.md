@@ -163,7 +163,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Importar DXF | Modelo | `gui.importar` (`DialogoImportarDXF` en Estructura de barras; `DialogoCalcoDXF` en Edificio) | hecho. En un edificio cada capa queda de calco o no se usa; ejes, columnas, vigas y muros están en la lista, apagados, hasta la tarea C13. Los avisos van en una lista *Avisos (N)* con el ícono `aviso`, como la revisión de geometría, y la ayuda en el ícono «?» de la cabecera (§3.1) |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
 | Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
-| Columna completa (Idea 6) | Modelo | — | aprobado en maqueta (U4) |
+| Columna completa (Idea 6): doble clic sobre una columna de la planta o *Columna completa…* de Propiedades | Modelo (`etapas.EMERGENTES`) | `gui.columna.DialogoColumna` | hecho, parte hormigón (U4, 08/12/2026) |
 | Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
 | Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 corregido el 03/12/2026) |

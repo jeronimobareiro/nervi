@@ -34,7 +34,7 @@ def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
     cerradas: list[bool] = []
     for c in en["columnas"]:
         x, y = c["punto"]
-        m = lado_columna(secciones[c["seccion"]], mf.longitud)
+        m = lado_columna(secciones[mf.seccion_columna(c["id"], piso)], mf.longitud)
         elementos.append(("columnas", c["id"]))
         formas.append([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m)])
         cerradas.append(True)

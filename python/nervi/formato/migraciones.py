@@ -64,6 +64,14 @@ def fisico_2_a_3(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def fisico_3_a_4(datos: Datos) -> Datos:
+    """``fisico`` 3 → 4: la versión 4 solo suma claves opcionales de las columnas
+    (``tramos``, ``pandeo`` y ``recubrimiento``, Idea 6). Sin ellas, cada columna
+    tiene una sola sección en toda su altura, como en la versión 3, y el diseño usa
+    sus valores por defecto: el ``fisico.json`` no cambia."""
+    return dict(datos)
+
+
 #: módulo -> versión de origen -> función que lleva a la versión siguiente.
 MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "modelo": {},
@@ -71,7 +79,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "dinamica": {},
     "proyecto": {},
     "historial": {},
-    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3},
+    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3, 3: fisico_3_a_4},
     "edificio": {},
     "calco": {},
 }

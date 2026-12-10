@@ -71,7 +71,7 @@ MODULOS: dict[str, Modulo] = {
     # muros. Solo si el proyecto lo tiene; no cambia el modelo analítico.
     # Versión 3: vínculo con la fundación de columnas y muros y articulaciones en los
     # extremos de vigas y columnas (C4). Migración en migraciones.py.
-    "fisico": Modulo("fisico", 3, (_fisico.MIEMBRO,), requerido=False),
+    "fisico": Modulo("fisico", 4, (_fisico.MIEMBRO,), requerido=False),
     # Cálculo del edificio (C4): combinaciones propias y datos del análisis modal del
     # modelo generado. Solo si el proyecto los tiene.
     "edificio": Modulo("edificio", 1, (_edificio.MIEMBRO,), requerido=False),

@@ -2134,6 +2134,7 @@ class Ventana(QMainWindow):
         # El calco se ve y se engancha solo en Modelo, donde se dibuja encima (M30).
         self.planta.ver_calco = "calco" in et.CONTROLES_BARRA.get(n, ())
         self.planta.dibujo._invalidar()
+        self.planta.emergentes = et.EMERGENTES.get(n, ())
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
         en_calculo = n == CALCULO
         self.vista.ver_resultados = en_calculo
