@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from . import calco as _calco
 from . import dinamica as _dinamica
 from . import diseno as _diseno
 from . import edificio as _edificio
@@ -74,6 +75,9 @@ MODULOS: dict[str, Modulo] = {
     # Cálculo del edificio (C4): combinaciones propias y datos del análisis modal del
     # modelo generado. Solo si el proyecto los tiene.
     "edificio": Modulo("edificio", 1, (_edificio.MIEMBRO,), requerido=False),
+    # Calcos del edificio (Idea 5, M30): capas de un DXF que se ven detrás de una planta
+    # para dibujar encima. Solo si el proyecto tiene alguno.
+    "calco": Modulo("calco", 1, (_calco.MIEMBRO,), requerido=False),
 }
 
 
@@ -110,7 +114,8 @@ class Documento:
     cambió el proyecto), ``proyecto`` el de ``proyecto.json`` (``None`` sin datos
     del proyecto), ``fisico`` el de ``fisico.json`` (``None`` sin modelo físico) y
     ``edificio`` el de ``edificio.json`` (``None`` si el edificio se calcula con las
-    combinaciones de la norma y la masa por defecto)."""
+    combinaciones de la norma y la masa por defecto) y ``calco`` el de ``calco.json``
+    (``None`` sin calcos)."""
 
     modelo: dict
     manifiesto: dict = field(default_factory=dict)
@@ -123,6 +128,7 @@ class Documento:
     proyecto: dict | None = None
     fisico: dict | None = None
     edificio: dict | None = None
+    calco: dict | None = None
 
     @classmethod
     def nuevo(cls, tipo: str = "barras") -> Documento:
@@ -305,6 +311,9 @@ def abrir(ruta: str | os.PathLike) -> Documento:
         edificio = leidos.get(_edificio.MIEMBRO)
         if edificio is not None:
             _edificio.validar(edificio)
+        calco = leidos.get(_calco.MIEMBRO)
+        if calco is not None:
+            _calco.validar(calco)
         propios = {"mimetype", MANIFIESTO, *leidos}
         otros = {
             i.filename: zf.read(i.filename)
@@ -324,6 +333,7 @@ def abrir(ruta: str | os.PathLike) -> Documento:
         proyecto=proyecto,
         fisico=fisico,
         edificio=edificio,
+        calco=calco,
     )
 
 
@@ -344,6 +354,8 @@ def guardar(doc: Documento, ruta: str | os.PathLike, copia_bak: bool = False) ->
         _fisico.validar(doc.fisico)
     if doc.edificio is not None:
         _edificio.validar(doc.edificio)
+    if doc.calco is not None:
+        _calco.validar(doc.calco)
     ruta = Path(ruta)
     ahora = _ahora()
     manifiesto = {k: v for k, v in doc.manifiesto.items()}
@@ -367,6 +379,7 @@ def guardar(doc: Documento, ruta: str | os.PathLike, copia_bak: bool = False) ->
     presentes |= {"proyecto"} if doc.proyecto is not None else set()
     presentes |= {"fisico"} if doc.fisico is not None else set()
     presentes |= {"edificio"} if doc.edificio is not None else set()
+    presentes |= {"calco"} if doc.calco is not None else set()
     modulos.update(
         {n: m.entrada() for n, m in MODULOS.items() if n not in modulos and n in presentes}
     )
@@ -395,6 +408,8 @@ def guardar(doc: Documento, ruta: str | os.PathLike, copia_bak: bool = False) ->
         miembros[_fisico.MIEMBRO] = _json(doc.fisico)
     if doc.edificio is not None and modulos["edificio"]["version"] <= MODULOS["edificio"].version:
         miembros[_edificio.MIEMBRO] = _json(doc.edificio)
+    if doc.calco is not None and modulos["calco"]["version"] <= MODULOS["calco"].version:
+        miembros[_calco.MIEMBRO] = _json(doc.calco)
 
     tmp = ruta.with_name(ruta.name + ".tmp")
     with open(tmp, "wb") as f:

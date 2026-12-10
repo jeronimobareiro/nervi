@@ -24,6 +24,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
 from PySide6.QtCore import (
     QAbstractTableModel,
     QItemSelectionModel,
@@ -34,7 +35,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -202,7 +203,14 @@ class EstadoEdificio(QObject):
         #: (x, y))``. Se borra al cambiar el modelo.
         self.marca: tuple[int | None, tuple[float, float]] | None = None
         self._reparto: RepartoCargas | None = None
+        #: Capas de calco ocultas, como ``(id del calco, capa)`` (Idea 5, M30). Es un
+        #: estado de la vista: no se guarda ni se deshace.
+        self.calco_oculto: set[tuple[int, str]] = set()
+        #: Segmentos (``m x 4``) y camino para dibujar de cada capa de calco, por
+        #: ``(id, capa)``; se arman una vez y se tiran cuando cambian los calcos.
+        self._calco: dict[tuple[int, str], tuple[np.ndarray, QPainterPath]] | None = None
         sesion.fisico_cambiado.connect(self._revisar)
+        sesion.calco_cambiado.connect(self._calco_cambiado)
         self._revisar()
 
     # -- datos ------------------------------------------------------------------
@@ -252,6 +260,54 @@ class EstadoEdificio(QObject):
             self.elegidos = [(lista, id) for lista, id in self.elegidos if id in ids[lista]]
             self.eleccion = self.elegidos[-1] if self.elegidos else None
         self.cambiado.emit()
+
+    # -- calco (Idea 5, M30) ------------------------------------------------------
+    def _calco_cambiado(self) -> None:
+        self._calco = None
+        ids = {c["id"] for c in self.sesion.calco["calcos"]}
+        self.calco_oculto = {k for k in self.calco_oculto if k[0] in ids}
+        self.cambiado.emit()
+
+    def _capas_calco(self) -> dict[tuple[int, str], tuple[np.ndarray, QPainterPath]]:
+        if self._calco is None:
+            self._calco = {}
+            for calco in self.sesion.calco["calcos"]:
+                for capa in calco["capas"]:
+                    segs = np.asarray(capa["segmentos"], dtype=float).reshape(-1, 4)
+                    camino = QPainterPath()
+                    for x1, y1, x2, y2 in segs.tolist():
+                        camino.moveTo(x1, y1)
+                        camino.lineTo(x2, y2)
+                    self._calco[(calco["id"], capa["nombre"])] = (segs, camino)
+        return self._calco
+
+    def calcos_del_piso(self, piso: int | None = None) -> list[dict]:
+        """Calcos que se ven en la planta ``piso`` (la que se ve si es ``None``): los
+        de esa planta y los de todas."""
+        piso = self.piso if piso is None else piso
+        return [c for c in self.sesion.calco["calcos"] if c["piso"] in (None, piso)]
+
+    def calco_visible(self) -> list[tuple[str, np.ndarray, QPainterPath]]:
+        """Capas de calco que se ven en la planta: nombre, segmentos y camino."""
+        capas = self._capas_calco()
+        return [
+            (capa["nombre"], *capas[(c["id"], capa["nombre"])])
+            for c in self.calcos_del_piso()
+            for capa in c["capas"]
+            if (c["id"], capa["nombre"]) not in self.calco_oculto
+        ]
+
+    def mostrar_capa_calco(self, calco: int, capa: str, visible: bool) -> None:
+        """Muestra u oculta una capa de calco (no se guarda ni se deshace)."""
+        (self.calco_oculto.discard if visible else self.calco_oculto.add)((calco, capa))
+        self.cambiado.emit()
+
+    def quitar_calco(self, calco: int) -> None:
+        """Quita el calco ``calco`` del proyecto (un paso de Ctrl+Z)."""
+        datos = copy.deepcopy(self.sesion.calco)
+        quitado = next(c for c in datos["calcos"] if c["id"] == calco)
+        datos["calcos"].remove(quitado)
+        self.sesion.editar_calco(datos, f"Quitar el calco {quitado['nombre']}")
 
     # -- navegación ---------------------------------------------------------------
     def ir_a_piso(self, piso: int | None) -> None:
@@ -428,6 +484,8 @@ class PlantaEdificio(Navegable, QWidget):
         self.iniciar_navegacion()
         #: En Cálculo y Dimensionamiento la planta no se edita: Supr no borra.
         self.solo_lectura = False
+        #: El calco se ve solo en la etapa Modelo, donde se dibuja encima (Idea 5, M30).
+        self.ver_calco = True
         #: Ventanas emergentes de la etapa (``etapas.EMERGENTES``): con ``"columna"``,
         #: doble clic sobre una columna abre la ventana *Columna* (Idea 6).
         self.emergentes: tuple[str, ...] = ("columna",)
@@ -439,6 +497,13 @@ class PlantaEdificio(Navegable, QWidget):
 
     def _puntos(self, mf: ModeloFisico) -> list[tuple[float, float]]:
         pts: list[tuple[float, float]] = []
+        if self.ver_calco:
+            # El encuadre abarca el calco de la planta: con el edificio vacío, se dibuja
+            # encima desde el primer momento.
+            for _, segs, _camino in self.estado.calco_visible():
+                if len(segs):
+                    xs, ys = segs[:, 0::2], segs[:, 1::2]
+                    pts += [(float(xs.min()), float(ys.min())), (float(xs.max()), float(ys.max()))]
         for e in mf.lista("ejes"):
             pts += [tuple(e["p1"]), tuple(e["p2"])]
         for c in mf.lista("columnas"):
@@ -499,6 +564,8 @@ class PlantaEdificio(Navegable, QWidget):
                 "Dibujá ejes, columnas, vigas, losas o muros con las herramientas de Dibujar",
             )
         p.setFont(QFont(self.font().family(), 8))
+        if self.ver_calco:
+            self._pintar_calco(p, t)
         self._ejes(p, t, mf)
         en = mf.en_piso(piso)
         elegido = set(self.estado.elegidos)
@@ -539,6 +606,24 @@ class PlantaEdificio(Navegable, QWidget):
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor(estilo.AVISO_TEXTO), 2, Qt.DotLine))
         p.drawEllipse(c, RADIO_MARCA, RADIO_MARCA)
+
+    def _pintar_calco(self, p: QPainter, t: _Transformacion) -> None:
+        """Calco detrás de todo, en líneas finas grises: la referencia de un plano de
+        fondo se dibuja tenue, como en el dibujo técnico (P10)."""
+        capas = self.estado.calco_visible()
+        if not capas:
+            return
+        color = QColor(estilo.TEXTO_3)
+        color.setAlphaF(0.6)
+        pluma = QPen(color, 1)
+        pluma.setCosmetic(True)
+        p.save()
+        p.setTransform(QTransform(t.escala, 0, 0, -t.escala, t.ox, t.oy), True)
+        p.setPen(pluma)
+        p.setBrush(Qt.NoBrush)
+        for _, _segs, camino in capas:
+            p.drawPath(camino)
+        p.restore()
 
     def _ejes(self, p: QPainter, t: _Transformacion, mf: ModeloFisico) -> None:
         for e in mf.lista("ejes"):

@@ -221,6 +221,7 @@ class Proyecto:
         "dinamica",
         "historial",
         "fisico",
+        "calco",
     )
 
     def __init__(self, doc: formato.Documento | None = None, **kwargs) -> None:
@@ -327,6 +328,7 @@ class Proyecto:
         self._avisar("dinamica")
         self._avisar("historial")
         self._avisar("fisico")
+        self._avisar("calco")
 
     # --- Edición -----------------------------------------------------------------
     @property
@@ -668,6 +670,31 @@ class Proyecto:
         self.avisos.append(Aviso("ok", "Estructura estable: el sistema de ecuaciones se resolvió."))
         self._avisar("resultados")
 
+    # --- Calcos del edificio (Idea 5, M30) ---------------------------------------------
+    @property
+    def calco(self) -> dict:
+        """Datos de ``calco.json``: las capas de un DXF que se ven detrás de una planta
+        (vacío si el proyecto no tiene calcos). No son parte de la estructura."""
+        return self.doc.calco if self.doc.calco is not None else formato.calco.nuevo()
+
+    def editar_calco(self, nuevo: dict | None, descripcion: str = "Editar los calcos") -> None:
+        """Reemplaza los calcos (``None`` o sin calcos los quita del ``.nrv``). Lanza
+        ``FormatoError`` si no son válidos. Se puede deshacer. No toca los resultados:
+        un calco es solo una referencia para dibujar."""
+        if nuevo is not None:
+            formato.calco.validar(nuevo)
+            if not nuevo["calcos"]:
+                nuevo = None
+        self._registrar("calco", self.doc.calco, nuevo, PERSONA, descripcion)
+        self._poner_calco(nuevo)
+        self._avisar("historial")
+
+    def _poner_calco(self, nuevo: dict | None) -> None:
+        self.doc.calco = nuevo
+        self.modificado = True
+        self._avisar("archivo")
+        self._avisar("calco")
+
     # --- Edificio: combinaciones y análisis modal (C4) -----------------------------
     @property
     def edificio(self) -> dict:
@@ -927,6 +954,8 @@ class Proyecto:
             self._poner_fisico(valor)
         elif parte == "edificio":
             self._poner_edificio(valor)
+        elif parte == "calco":
+            self._poner_calco(valor)
         else:
             self._poner_dinamica(valor)
 

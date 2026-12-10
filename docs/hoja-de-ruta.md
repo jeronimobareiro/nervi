@@ -148,14 +148,14 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | U5 | Combinaciones del edificio editables | Cargas | C4 | feb 2027 |
 | U6 | *Frente* y *Lateral* de un pórtico del edificio, `My` y `Vz`, modal del edificio, visor con `Modelo3D` (#30) | Cálculo | C4 | feb – mar 2027 |
 | U7 | **Etapa Dimensionamiento del edificio**: vigas y columnas, cumple o no cumple, armaduras | Dimensionamiento | C5, U4 | mar – abr 2027 |
-| U8 | 🚧 Idea 5, *Modelo esencial* (decidido el 03/12/2026: M1 a M5, M14 a M16, M26, M32, M33, M36 y M37; M30 va con U15), en tandas chicas. Muestra aprobada el 04/12/2026. Hechas: grilla de ejes, vigas y losas automáticas (M14 a M16) en el motor (`nervi.generacion`) y en la ventana; revisión de geometría y fusionar nudos cercanos (M32, M33, `nervi.revision_geometria`); elegir con ventana y cruce, por filtro, y editar, mover y copiar varios a la vez (M1 a M5, `nervi.seleccion`) | Modelo | — | en paralelo, desde dic 2026 |
+| U8 | 🚧 Idea 5, *Modelo esencial* (decidido el 03/12/2026: M1 a M5, M14 a M16, M26, M32, M33, M36 y M37; M30 va con U15 y su calco está hecho desde el 08/12/2026), en tandas chicas. Muestra aprobada el 04/12/2026. Hechas: grilla de ejes, vigas y losas automáticas (M14 a M16) en el motor (`nervi.generacion`) y en la ventana; revisión de geometría y fusionar nudos cercanos (M32, M33, `nervi.revision_geometria`); elegir con ventana y cruce, por filtro, y editar, mover y copiar varios a la vez (M1 a M5, `nervi.seleccion`) | Modelo | — | en paralelo, desde dic 2026 |
 | U9 | Idea 1: cotas y medición rápida que quedan en el dibujo | Modelo | — | feb – mar 2027 |
 | U10 | Activar la etapa *Memoria* con los capítulos del edificio y cerrar la revisión de formato (#28) | Memoria | C7, U7 | abr – may 2027 |
 | U11 | Cargas por uso y predimensionado en la ventana | Modelo, Cargas | C8 | may 2027 |
 | U12 | Idea 6, parte acero: selector de sección por material con perfiles del catálogo | Modelo, Dimensionamiento | C9 | jun 2027 |
 | U13 | Armado y planillas en *Dimensionamiento* | Dimensionamiento | C10 | jul 2027 |
 | U14 | Primera versión `v0.1.0`: instaladores probados en equipos reales y firmados | Transversal | U7 | jul 2027 |
-| U15 | DXF de arquitectura de fondo con enganche (M30) y reconocimiento de ejes, columnas y muros | Modelo | C13 | 2.º sem 2027 |
+| U15 | 🚧 DXF de arquitectura de fondo con enganche (M30) y reconocimiento de ejes, columnas y muros. Hecho el 08/12/2026: el calco (*Importar DXF* en un edificio, módulo `calco` del `.nrv`, enganche a sus líneas y lista *Calco*), sin esperar a C13 porque no reconoce nada. Falta el reconocimiento: la ventana ya lista *Ejes*, *Columnas*, *Vigas* y *Muros* apagados, y `importar.dxf.importar_edificio` devuelve `fisico` para que C13 lo llene | Modelo | C13 (solo el reconocimiento) | calco: dic 2026; reconocimiento: 2.º sem 2027 |
 | U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
 | U17 | IA: complementos y chat dentro de Nervi (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
 | U18 | Idea 6, partes madera y mixta | Modelo | C16 (mixta); la madera no está en esta hoja de ruta | 2028 o a decidir |
@@ -178,7 +178,7 @@ La bitácora de ideas es la lista de mejoras que propone el responsable del proy
 | 8 · Brújula como cubo de vistas | Medio | Media | Hecha el 03/12/2026 (`gui.brujula`) |
 | 11 · Propiedades debajo del árbol | Poco | Media | Hecha el 03/12/2026 (distribución de fábrica 2) |
 | E2 · Ctrl+P no exportaba la memoria | Poco | Alta: es un error | Corregido el 03/12/2026 |
-| 10 · Separar Edificio y Estructura de barras | Poco a medio: el tipo sale de los módulos del `.nrv`, sin migraciones | Alta: ordena las dos formas de trabajar | Hecha el 08/12/2026; falta reformular Importar DXF para el edificio |
+| 10 · Separar Edificio y Estructura de barras | Poco a medio: el tipo sale de los módulos del `.nrv`, sin migraciones | Alta: ordena las dos formas de trabajar | Hecha el 08/12/2026; Importar DXF en el edificio reformulado el mismo día como calco (U15, primera parte) |
 
 ### Dependencias
 

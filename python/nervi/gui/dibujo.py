@@ -631,14 +631,24 @@ class DibujoEdificio(Dibujo):
         return super().tecla(evento)
 
     def _armar_geometria(self) -> GeometriaPlanta:
+        calco = (
+            [(nombre, segs) for nombre, segs, _ in self.estado.calco_visible()]
+            if self.lienzo.ver_calco
+            else []
+        )
         return geometria_planta(
-            self.estado.modelo(), self.estado.piso, ejes=self.opciones.enganches["ejes"]
+            self.estado.modelo(),
+            self.estado.piso,
+            ejes=self.opciones.enganches["ejes"],
+            calco=calco,
         )
 
     def _unidad(self) -> str:
         return self.estado.modelo().longitud
 
     def _nombre_origen(self, lista: str, id: int) -> str:
+        if lista == "calco":
+            return f"calco {self.geometria().capas_calco[id]}"
         return _nombre(self.estado.modelo(), lista, id)
 
     def _al_mover(self) -> None:

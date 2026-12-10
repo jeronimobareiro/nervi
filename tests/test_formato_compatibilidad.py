@@ -351,3 +351,13 @@ def test_migracion_de_un_modulo(tmp_path, monkeypatch):
     assert doc.modelo["extensiones"] == {"prueba.migrado": True}
     formato.guardar(doc, tmp_path / "p.nrv")
     assert formato.abrir(tmp_path / "p.nrv").manifiesto["modulos"]["modelo"]["version"] == 2
+
+
+def test_referencia_del_modulo_calco():
+    # calco-v1.nrv (Idea 5, M30): el edificio de edificio-v1.nrv con un calco de dos
+    # capas en el Piso 1 y otro en todas las plantas; se leen igual y no cambian la
+    # estructura.
+    esperado = _esperado(DATOS / "calco-v1.nrv")
+    doc = formato.abrir(DATOS / "calco-v1.nrv")
+    assert doc.calco == esperado["calco"]
+    assert doc.fisico == formato.abrir(DATOS / "edificio-v1.nrv").fisico

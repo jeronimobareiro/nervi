@@ -76,6 +76,17 @@ class IndiceEnganche:
         s = np.asarray([(a[0], a[1], b[0], b[1]) for a, b in segmentos], dtype=float).reshape(-1, 4)
         self._indice = _core.IndiceEnganche(p, s)
 
+    @classmethod
+    def desde_arreglos(cls, puntos: np.ndarray, segmentos: np.ndarray) -> IndiceEnganche:
+        """Lo mismo, con los puntos (``n x 2``) y los segmentos (``m x 4``: x1, y1, x2,
+        y2) ya en arreglos, sin recorrerlos en Python (calcos de miles de líneas)."""
+        indice = cls.__new__(cls)
+        indice._indice = _core.IndiceEnganche(
+            np.ascontiguousarray(puntos, dtype=float).reshape(-1, 2),
+            np.ascontiguousarray(segmentos, dtype=float).reshape(-1, 4),
+        )
+        return indice
+
     @property
     def cantidad(self) -> tuple[int, int]:
         """Cantidad de puntos y de segmentos."""
@@ -138,6 +149,12 @@ class GeometriaPlanta:
     origen_puntos: list[tuple[str, int]] = field(default_factory=list)
     #: ``(lista, id)`` de cada segmento del índice.
     origen_segmentos: list[tuple[str, int]] = field(default_factory=list)
+    #: Capas de calco enganchables. Sus segmentos van al final del índice, después de
+    #: los de :attr:`origen_segmentos`, y su origen es ``("calco", k)``, con ``k`` la
+    #: capa en esta lista.
+    capas_calco: list[str] = field(default_factory=list)
+    #: Primer segmento del índice de cada capa de :attr:`capas_calco`.
+    inicio_calco: list[int] = field(default_factory=list)
 
     def origen(self, e: Enganche) -> tuple[str, int] | None:
         """El elemento del modelo al que se enganchó, o ``None``."""
@@ -147,13 +164,19 @@ class GeometriaPlanta:
             return self.origen_puntos[e.elemento]
         if e.tipo in ("polar", "grilla", "libre"):
             return None
-        return self.origen_segmentos[e.elemento]
+        if e.elemento < len(self.origen_segmentos):
+            return self.origen_segmentos[e.elemento]
+        k = int(np.searchsorted(self.inicio_calco, e.elemento, side="right")) - 1
+        return ("calco", k)
 
 
-def geometria_planta(mf, piso: int | None, ejes: bool = True) -> GeometriaPlanta:
+def geometria_planta(
+    mf, piso: int | None, ejes: bool = True, calco: Sequence[tuple[str, np.ndarray]] = ()
+) -> GeometriaPlanta:
     """Geometría enganchable de la planta ``piso`` de ``mf`` (un
     :class:`nervi.fisico.ModeloFisico`): columnas como puntos; vigas, muros y bordes de
-    losas como segmentos por su eje; y los ejes de replanteo si ``ejes``."""
+    losas como segmentos por su eje; los ejes de replanteo si ``ejes``; y las capas de
+    ``calco`` (nombre y segmentos ``m x 4``) que se ven en la planta (Idea 5, M30)."""
     puntos: list[Punto] = []
     segmentos: list[tuple[Punto, Punto]] = []
     o_p: list[tuple[str, int]] = []
@@ -176,7 +199,21 @@ def geometria_planta(mf, piso: int | None, ejes: bool = True) -> GeometriaPlanta
             for k in range(len(c)):
                 segmentos.append((c[k], c[(k + 1) % len(c)]))
                 o_s.append(("losas", losa["id"]))
-    return GeometriaPlanta(IndiceEnganche(puntos, segmentos), o_p, o_s)
+    if not calco:
+        return GeometriaPlanta(IndiceEnganche(puntos, segmentos), o_p, o_s)
+    propios = np.asarray([(a[0], a[1], b[0], b[1]) for a, b in segmentos], dtype=float)
+    arreglos = [propios.reshape(-1, 4)]
+    nombres, inicios = [], []
+    n = len(segmentos)
+    for nombre, segs in calco:
+        nombres.append(nombre)
+        inicios.append(n)
+        arreglos.append(np.asarray(segs, dtype=float).reshape(-1, 4))
+        n += len(arreglos[-1])
+    indice = IndiceEnganche.desde_arreglos(
+        np.asarray(puntos, dtype=float).reshape(-1, 2), np.concatenate(arreglos)
+    )
+    return GeometriaPlanta(indice, o_p, o_s, nombres, inicios)
 
 
 def _segmentos(segmentos) -> np.ndarray:

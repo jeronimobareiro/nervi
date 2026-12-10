@@ -43,7 +43,7 @@ Las etapas son *Modelo › Cargas › Cálculo › Dimensionamiento* y *Memoria*
 | 2 · Barra contextual | Vista (Planta o Frente, 3D), Piso, Plantas con subir y bajar | Vista, Piso, Plantas con subir y bajar, Caso | Vista (3D, Paralela o Perspectiva), Diagrama, Combinación, Valores | Vista, Norma (ícono y desplegable), Editar armado (Idea 12) | Vista previa (Fase 4) |
 | 3 · Barra de dibujo | Edificio: Seleccionar, Eje, Columna, Viga, Losa, Muro; aparte, Grilla de ejes, Vigas automáticas y Losas automáticas, y aparte Mover y Copiar (Idea 5). Barras: Nudo, Barra, Apoyo. Lista de enganches y Orto | Seleccionar, Puntual, Repartida (barras: sobre nudos y barras; edificio: sobre vigas, columnas y losas de la planta que se ve, pendiente), Lineal en losa (pendiente). Enganches y Orto | No se ve | No se ve | No se ve |
 | 5 · Árbol | *Edificio*: pisos, ejes, columnas, vigas, losas, muros, materiales y secciones. *Estructura*: nudos, barras, apoyos, secciones | *Cargas*: casos, cargas por piso, losas del piso, combinaciones y variables del proyecto (barras: cargas y combinaciones) | *Cálculo*: estado, combinaciones (eligen el diagrama), casos y modelo de cálculo | *Dimensionamiento*: elementos con su estado cumple o no cumple, secciones | Capítulos |
-| 6 · Lienzo | Planta o frente sin resultados; dibujo y enganche | Planta con zonas tributarias y cargas del caso | 3D con diagramas; *Mostrar* Físico, Analítico o Ambos | Planta o frente con el estado de cada elemento | Páginas |
+| 6 · Lienzo | Planta o frente sin resultados; dibujo y enganche; en un edificio, el calco de la planta detrás de todo (M30) | Planta con zonas tributarias y cargas del caso | 3D con diagramas; *Mostrar* Físico, Analítico o Ambos | Planta o frente con el estado de cada elemento | Páginas |
 | 7 · Propiedades | Geometría del elemento o panel de la herramienta | Solo las cargas (de la planta, la losa, la viga o el muro) | Datos y esfuerzos en la combinación que se ve (lectura) | Resumen del diseño del elemento (lectura); se edita en la ventana de armado | Datos de la carátula |
 | 8 · Tablas | Pisos, ejes, columnas, vigas, losas, muros, materiales y secciones, sin columnas de carga; *Revisión de geometría* (edificio, Idea 5) | Pisos y losas con sus cargas; casos, cargas y combinaciones | Por elemento, reacciones, desplazamientos, derivas, modelo de cálculo, revisión y dinámica | Diseño por elemento y verificaciones | — |
 | 10 · Emergentes | Gestor de plantas, Grilla de ejes, Importar DXF, Columna completa (Idea 6) | — | — | Editor de armado (Idea 12) | Exportar PDF (hoy transversal con Ctrl+P) |
@@ -108,6 +108,7 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 | Paralela, Perspectiva | todas, en 3D | `proyeccion_paralela`, `proyeccion_perspectiva` | `Ventana` | hecho |
 | Piso, Plantas, Subir, Bajar | Modelo, Cargas | `plantas`, `subir`, `bajar` | `Ventana.combo_planta`, `ICONO_PLANTAS` | hecho |
 | Caso | Cargas | — (desplegable) | `Ventana.combo_caso` | hecho |
+| Calco (Idea 5, M30): lista desplegable (P4) con una opción por capa, que se muestra u oculta sin cerrar la lista, y *Quitar el calco* (un Ctrl+Z). Solo si la planta que se ve tiene calco | Modelo (edificio, en planta) | `capas`; opciones `capas` y `borrar` | `Ventana.b_calco`, `EstadoEdificio.calco_oculto` | hecho |
 | Diagrama M, V, N, deformada | Cálculo | `momento_flector`, `cortante`, `axil`, `deformada` | `ICONOS_DIAGRAMA` | hecho |
 | Combinación | Cálculo | — (desplegable) | `Ventana.combo` | hecho |
 | Valores | Cálculo | `valores` | `Ventana.b_valores` | hecho |
@@ -159,7 +160,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Ventana | Etapa | Código | Estado |
 |---|---|---|---|
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
-| Importar DXF | Modelo | `gui.importar` | hecho en Estructura de barras; apagado en Edificio hasta reformularlo para el edificio (Idea 10) |
+| Importar DXF | Modelo | `gui.importar` (`DialogoImportarDXF` en Estructura de barras; `DialogoCalcoDXF` en Edificio) | hecho. En un edificio cada capa queda de calco o no se usa; ejes, columnas, vigas y muros están en la lista, apagados, hasta la tarea C13. Los avisos van en una lista *Avisos (N)* con el ícono `aviso`, como la revisión de geometría, y la ayuda en el ícono «?» de la cabecera (§3.1) |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
 | Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6): doble clic sobre una columna de la planta o *Columna completa…* de Propiedades | Modelo (`etapas.EMERGENTES`) | `gui.columna.DialogoColumna` | hecho, parte hormigón (U4, 08/12/2026) |

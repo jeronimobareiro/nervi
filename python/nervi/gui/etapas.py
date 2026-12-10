@@ -40,7 +40,11 @@ SECCIONES_PORTICO = {
 }
 #: Controles propios de la barra contextual en cada etapa (además de los del visor).
 #: ``"norma"``: ícono y desplegable de la norma de hormigón activa (capa de normas).
-CONTROLES_BARRA = {DIMENSIONAMIENTO: ("norma",)}
+CONTROLES_BARRA = {
+    # Calco (Idea 5, M30): el DXF detrás de la planta se ve y engancha donde se dibuja.
+    MODELO: ("calco",),
+    DIMENSIONAMIENTO: ("norma",),
+}
 #: Tablas del edificio en cada etapa que se edita.
 TABLAS_EDIFICIO = {
     MODELO: (

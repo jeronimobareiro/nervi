@@ -62,7 +62,9 @@ jobs:
 
   python:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # Fijo en 24.04: en ubuntu-26.04 (al que pasa ubuntu-latest desde dic 2026) no
+    # están libegl1 ni libosmesa6, que piden Qt y VTK para las pruebas sin pantalla.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python: ["3.10", "3.13"]

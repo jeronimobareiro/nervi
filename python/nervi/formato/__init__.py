@@ -8,7 +8,8 @@ proyecto tiene datos de diseño (módulo ``diseno``, versión 3), el de
 versión 1), el de ``proyecto.json`` si tiene datos para la carátula (módulo
 ``proyecto``, versión 1), el de ``fisico.json`` si tiene modelo físico (módulo
 ``fisico``, versión 3), el de ``edificio.json`` si tiene combinaciones o datos
-modales propios del edificio (módulo ``edificio``, versión 1) y los miembros del
+modales propios del edificio (módulo ``edificio``, versión 1), el de ``calco.json``
+si tiene calcos de un DXF (módulo ``calco``, versión 1) y los miembros del
 ZIP que este programa no interpreta, que se conservan al volver a guardar. Cada
 módulo tiene su propia versión y sus migraciones (``docs/formato-nrv.md`` §3.1 y §6).
 
@@ -20,7 +21,7 @@ módulo tiene su propia versión y sus migraciones (``docs/formato-nrv.md`` §3.
 ('barras', 'edificio')
 """
 
-from . import dinamica, diseno, edificio, fisico, historial, proyecto
+from . import calco, dinamica, diseno, edificio, fisico, historial, proyecto
 from .contenedor import (
     MIMETYPE,
     MODULOS,
@@ -41,6 +42,7 @@ __all__ = [
     "Documento",
     "FormatoError",
     "abrir",
+    "calco",
     "construir_modelo",
     "desde_modelo",
     "dinamica",
