@@ -420,6 +420,7 @@ class Modelo3D:
         self,
         n_estaciones: int = 11,
         combinaciones: dict[str, dict[str, float]] | None = None,
+        envolvente: bool = False,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -430,6 +431,11 @@ class Modelo3D:
         Son exactos por superposición: los diagramas se evalúan en cada sección,
         sin interpolar, e incluyen los puntos de carga de los casos que
         intervienen y los de cortante nulo de la combinación.
+
+        Con ``envolvente=True`` calcula además, en la misma llamada, la
+        envolvente de esfuerzos de cada barra sobre las ``combinaciones``
+        (:meth:`Resultados3D.envolvente`): en la unión de las estaciones de todas
+        ellas, cada combinación evaluada exacta.
         """
         if not self._casos:
             raise ValueError("el modelo no tiene casos de carga")
@@ -445,7 +451,9 @@ class Modelo3D:
                 if caso not in nombres:
                     raise ValueError(f"la combinación {nombre!r} usa el caso inexistente {caso!r}")
                 matriz[k, nombres.index(caso)] += float(f)
-        extra = {"combinaciones": matriz} if combinaciones else {}
+        if envolvente and not combinaciones:
+            raise ValueError("la envolvente necesita al menos una combinación")
+        extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if combinaciones else {}
         arreglos = self.arreglos()
         crudo = _core.resolver_portico_3d(
             _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
@@ -589,6 +597,7 @@ class Resultados3D:
             )
             for k, nombre in enumerate(self._factores)
         }
+        self._envolvente: dict[str, np.ndarray] | None = crudo.get("envolvente")
 
     @property
     def casos(self) -> list[str]:
@@ -598,6 +607,62 @@ class Resultados3D:
     def combinaciones(self) -> list[str]:
         """Nombres de las combinaciones resueltas junto con el modelo."""
         return list(self._combinaciones)
+
+    @property
+    def tiene_envolvente(self) -> bool:
+        """Si se resolvió con ``envolvente=True``."""
+        return self._envolvente is not None
+
+    def envolvente(self, barra: int | None = None) -> dict[str, np.ndarray]:
+        """Envolvente de esfuerzos sobre las combinaciones resueltas.
+
+        Devuelve ``barra`` (sin ``barra``), ``x``, ``lado_derecho`` (en una carga
+        puntual hay una estación a cada lado del salto) y, por cada esfuerzo
+        ``E`` de ``N, Vy, Vz, T, My, Mz``, ``E_max`` y ``E_min`` con la
+        combinación que los da, ``E_max_comb`` y ``E_min_comb``. Las estaciones
+        son la unión de las de cada combinación, así que el máximo y el mínimo
+        de cada una están entre ellas, y cada valor es exacto (calculado en Rust
+        por superposición, sin interpolar). A igual valor manda la primera
+        combinación. Se pide con ``Modelo3D.resolver(..., envolvente=True)``.
+        """
+        if self._envolvente is None:
+            raise ValueError(
+                "no se calculó la envolvente: resolvé con Modelo3D.resolver(..., envolvente=True)"
+            )
+        if barra is None:
+            return self._envolvente_en(slice(None), con_barra=True)
+        return self._envolvente_en(self._rango_envolvente(barra), con_barra=False)
+
+    def envolvente_barras(self, barras: Sequence[int]) -> dict[str, np.ndarray]:
+        """:meth:`envolvente` de varias barras juntas, en el orden dado y con la
+        columna ``barra``. Recorta por rangos (las estaciones vienen agrupadas
+        por barra), sin recorrer toda la envolvente por cada pedido."""
+        if self._envolvente is None:
+            raise ValueError(
+                "no se calculó la envolvente: resolvé con Modelo3D.resolver(..., envolvente=True)"
+            )
+        if len(barras) == 0:
+            return self._envolvente_en(slice(0, 0), con_barra=True)
+        indices = np.concatenate(
+            [np.arange(r.start, r.stop) for r in map(self._rango_envolvente, barras)]
+        )
+        return self._envolvente_en(indices, con_barra=True)
+
+    def _rango_envolvente(self, barra: int) -> slice:
+        b = self._envolvente["barra"]
+        return slice(
+            int(np.searchsorted(b, barra, "left")), int(np.searchsorted(b, barra, "right"))
+        )
+
+    def _envolvente_en(self, sel, con_barra: bool) -> dict[str, np.ndarray]:
+        nombres = np.array(self.combinaciones, dtype=object)
+        salida: dict[str, np.ndarray] = {}
+        for k, v in self._envolvente.items():
+            if k == "barra" and not con_barra:
+                continue
+            v = v[sel]
+            salida[k] = nombres[v] if k.endswith("_comb") else v
+        return salida
 
     def factores(self, combinacion: str) -> dict[str, float]:
         """Factores ``{caso: factor}`` de una combinación resuelta."""

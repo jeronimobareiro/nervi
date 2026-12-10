@@ -6,8 +6,8 @@
 
 use nervi_core::espacial::{
     analizar_3d, analizar_espectro_3d, analizar_modal_3d, Barra3d, CargaBarra3d, CasoCarga3d,
-    CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, ResultadosCaso3d,
-    ResultadosModal3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
+    CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, PuntoEnvolvente3d,
+    ResultadosCaso3d, ResultadosModal3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
 };
 use nervi_core::{
     analizar, Barra, CargaBarra, CasoCarga, Ejes, ErrorNervi, Modelo, TipoCargaBarra,
@@ -555,7 +555,7 @@ fn construir_modelo_3d(
 #[pyo3(signature = (
     version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes,
     cargas_nodales, cargas_barra, despl_impuestos, n_estaciones = 11, brazos = None,
-    diafragmas = None, maestros = None, combinaciones = None
+    diafragmas = None, maestros = None, combinaciones = None, envolvente = false
 ))]
 #[allow(clippy::too_many_arguments)]
 fn resolver_portico_3d<'py>(
@@ -576,6 +576,7 @@ fn resolver_portico_3d<'py>(
     diafragmas: Option<PyReadonlyArray1<'py, i64>>,
     maestros: Option<PyReadonlyArray1<'py, i64>>,
     combinaciones: Option<PyReadonlyArray2<'py, f64>>,
+    envolvente: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     if version != VERSION_CONTRATO_3D {
         return Err(PyValueError::new_err(format!(
@@ -616,7 +617,12 @@ fn resolver_portico_3d<'py>(
             a.rows().into_iter().map(|r| r.to_vec()).collect()
         }
     };
-    let (res, combinadas, diagramas_todos) = py
+    if envolvente && factores.is_empty() {
+        return Err(PyValueError::new_err(
+            "la envolvente necesita al menos una combinación",
+        ));
+    }
+    let (res, combinadas, diagramas_todos, envolventes) = py
         .detach(|| -> Result<_, ErrorNervi> {
             let res = analizar_3d(&modelo)?;
             let combinadas: Vec<ResultadosCaso3d> = if nc == 0 {
@@ -634,7 +640,12 @@ fn resolver_portico_3d<'py>(
                         .map(|f| res.diagramas_combinados(f, n_estaciones)),
                 );
             }
-            Ok((res, combinadas, diagramas))
+            let envolventes = if envolvente && nc > 0 {
+                Some(res.envolventes(&factores, n_estaciones))
+            } else {
+                None
+            };
+            Ok((res, combinadas, diagramas, envolventes))
         })
         .map_err(|e| error_a_python(py, e))?;
 
@@ -701,7 +712,52 @@ fn resolver_portico_3d<'py>(
     out.set_item("gdl_sin_rigidez", sin_rigidez)?;
     out.set_item("condicion", res.condicion)?;
     out.set_item("diagramas", diagramas)?;
+    if let Some(env) = envolventes {
+        out.set_item("envolvente", envolvente_a_python(py, &env)?)?;
+    }
     Ok(out)
+}
+
+/// Envolventes de todas las barras como columnas alineadas: `barra`, `x`,
+/// `lado_derecho` y, por cada esfuerzo `E`, `E_max`, `E_min` y los índices de
+/// combinación `E_max_comb`, `E_min_comb`.
+fn envolvente_a_python<'py>(
+    py: Python<'py>,
+    env: &[Vec<PuntoEnvolvente3d>],
+) -> PyResult<Bound<'py, PyDict>> {
+    let total: usize = env.iter().map(Vec::len).sum();
+    let mut barra = Vec::with_capacity(total);
+    let mut x = Vec::with_capacity(total);
+    let mut lado = Vec::with_capacity(total);
+    let mut max: [Vec<f64>; 6] = Default::default();
+    let mut min: [Vec<f64>; 6] = Default::default();
+    let mut cmax: [Vec<i64>; 6] = Default::default();
+    let mut cmin: [Vec<i64>; 6] = Default::default();
+    for (k, puntos) in env.iter().enumerate() {
+        for p in puntos {
+            barra.push(k as i64);
+            x.push(p.x);
+            lado.push(p.lado_derecho);
+            for e in 0..6 {
+                max[e].push(p.max[e]);
+                min[e].push(p.min[e]);
+                cmax[e].push(p.comb_max[e] as i64);
+                cmin[e].push(p.comb_min[e] as i64);
+            }
+        }
+    }
+    let dic = PyDict::new(py);
+    dic.set_item("barra", barra.into_pyarray(py))?;
+    dic.set_item("x", x.into_pyarray(py))?;
+    dic.set_item("lado_derecho", lado.into_pyarray(py))?;
+    let nombres = ["N", "Vy", "Vz", "T", "My", "Mz"];
+    for ((((nombre, mx), mn), cx), cn) in nombres.iter().zip(max).zip(min).zip(cmax).zip(cmin) {
+        dic.set_item(format!("{nombre}_max"), mx.into_pyarray(py))?;
+        dic.set_item(format!("{nombre}_min"), mn.into_pyarray(py))?;
+        dic.set_item(format!("{nombre}_max_comb"), cx.into_pyarray(py))?;
+        dic.set_item(format!("{nombre}_min_comb"), cn.into_pyarray(py))?;
+    }
+    Ok(dic)
 }
 
 fn verificar_version_dinamica(version: u32) -> PyResult<()> {

@@ -8,7 +8,9 @@ idealización en Rust y el armado del ``Modelo3D``. Con ``--resolver`` mide adem
 el cálculo con las combinaciones de la norma (``ModeloCalculo.resolver``, casos y
 combinaciones en Rust en una sola llamada, C4) y el análisis modal del edificio, y
 comprueba el equilibrio: las reacciones verticales suman el peso de las losas y de
-las barras.
+las barras. También mide la envolvente 3D de las combinaciones (C5, tanda 1):
+resolver con ``envolvente=True`` y armarla por elemento físico para todas las vigas
+y columnas.
 
     python scripts/medir_modelo_calculo.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_modelo_calculo.py --vanos 4 --pisos 3 --resolver
@@ -110,6 +112,22 @@ def main() -> None:
             escena3d.armar_edificio(mc, mf, r, c, "M", "ambos")
         t2 = time.perf_counter()
         print(f"resumen por elemento: {t1 - t0:.3f} s; escena 3D: {t2 - t1:.3f} s")
+        # Envolvente 3D sobre las combinaciones, calculada en Rust en la misma
+        # llamada, y por elemento físico (C5, tanda 1).
+        t0 = time.perf_counter()
+        re = mc.resolver(combs, envolvente=True)
+        t1 = time.perf_counter()
+        n_el = 0
+        for lista in ("vigas", "columnas"):
+            for e in mf.lista(lista):
+                mc.envolvente(re, lista, e["id"])
+                n_el += 1
+        t2 = time.perf_counter()
+        print(
+            f"resolver con envolvente: {t1 - t0:.3f} s "
+            f"({len(re.envolvente()['x'])} estaciones); "
+            f"envolvente de {n_el} elementos: {t2 - t1:.3f} s"
+        )
 
 
 if __name__ == "__main__":

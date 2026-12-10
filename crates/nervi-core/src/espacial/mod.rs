@@ -38,7 +38,7 @@ pub mod elemento;
 pub mod modelo;
 pub(crate) mod restricciones;
 
-pub use analisis::{analizar_3d, Resultados3d, ResultadosCaso3d, Seccion3d};
+pub use analisis::{analizar_3d, PuntoEnvolvente3d, Resultados3d, ResultadosCaso3d, Seccion3d};
 pub use dinamica::{
     analizar_espectro_3d, analizar_modal_3d, coeficiente_cqc, CombinacionModal, Espectro,
     MasaDiafragma, Masas3d, MetodoModal, ResultadosEspectro3d, ResultadosModal3d, TipoMasa,

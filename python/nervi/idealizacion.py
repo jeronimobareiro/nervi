@@ -33,7 +33,7 @@ import numpy as np
 
 from . import _core
 from .formato import fisico as _fisico_fmt
-from .modelo3d import Modelo3D, ResultadoCaso3D
+from .modelo3d import Modelo3D, ResultadoCaso3D, Resultados3D
 from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA
 from .secciones import circular, rectangular
 
@@ -176,15 +176,20 @@ class ModeloCalculo:
         self,
         combinaciones: dict[str, dict[str, float]] | None = None,
         n_estaciones: int = 11,
+        envolvente: bool = False,
     ):
         """Resuelve los casos ``D`` y ``L`` y las ``combinaciones`` (``{nombre:
         {caso: factor}}``; por omisión las de :func:`combinaciones`) en Rust, en una
         sola llamada. Los resultados de una combinación se piden con
         ``res[nombre]`` como los de un caso y sus diagramas son exactos
-        (:meth:`nervi.Modelo3D.resolver`)."""
+        (:meth:`nervi.Modelo3D.resolver`). Con ``envolvente=True`` calcula además
+        la envolvente de las combinaciones en la misma llamada, para
+        :meth:`envolvente`."""
         if combinaciones is None:
             combinaciones = globals()["combinaciones"]()
-        return self.modelo.resolver(n_estaciones, combinaciones=combinaciones)
+        return self.modelo.resolver(
+            n_estaciones, combinaciones=combinaciones, envolvente=envolvente
+        )
 
     def modal(
         self,
@@ -222,6 +227,26 @@ class ModeloCalculo:
             return {}
         claves = [c for c in partes[0] if c != "x"]
         return {c: np.concatenate([p[c] for p in partes]) for c in claves}
+
+    def envolvente(self, resultados: Resultados3D, lista: str, id: int) -> dict[str, np.ndarray]:
+        """Envolvente 3D de un elemento físico (viga, columna o muro) sobre las
+        combinaciones, armada con la de sus barras en el orden de su eje.
+
+        ``resultados`` viene de :meth:`resolver` con ``envolvente=True``. Devuelve
+        lo mismo que :meth:`nervi.modelo3d.Resultados3D.envolvente` con ``s``
+        (abscisa sobre el eje del elemento, desde ``p1`` o la base) en lugar de
+        ``x`` y la ``barra`` de cada estación. Entre brazos rígidos no hay
+        estaciones. Vacío si el elemento no tiene barras."""
+        barras = self.barras_de(lista, id)
+        if not barras:
+            return {}
+        env = resultados.envolvente_barras(barras)
+        b = env.pop("barra")
+        x = env.pop("x")
+        inicio = np.array([self.origenes[k].s0 + self.origenes[k].brazo_i for k in barras])
+        lugar = {k: i for i, k in enumerate(barras)}
+        posicion = np.array([lugar[k] for k in b.tolist()], dtype=np.int64)
+        return {"s": x + inicio[posicion], "barra": b, **env}
 
     def resumen(self, resultado: ResultadoCaso3D, lista: str) -> dict[str, np.ndarray]:
         """Esfuerzos de cada elemento físico de ``lista`` leídos sobre todas sus barras.
