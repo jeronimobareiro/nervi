@@ -2069,6 +2069,7 @@ class Ventana(QMainWindow):
                 if dibujo.activo:
                     dibujo.elegir("seleccionar")
         self.planta.solo_lectura = self.vista.solo_lectura = not editable
+        self.planta.emergentes = et.EMERGENTES.get(n, ())
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
         en_calculo = n == CALCULO
         self.vista.ver_resultados = en_calculo

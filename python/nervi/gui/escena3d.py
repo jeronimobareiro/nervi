@@ -472,13 +472,14 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
         return (s["d"], s["d"]) if s["forma"] == "circular" else (s["b"], s["h"])
 
     partes = []
-    cols = mf.lista("columnas")
+    # Un prisma por tramo de sección constante (Idea 6).
+    cols = [(c, t) for c in mf.lista("columnas") for t in mf.tramos_columna(c["id"])]
     if cols:
-        p = np.array([c["punto"] for c in cols], dtype=float)
-        z1 = np.array([nivel[c["desde"]] for c in cols])
-        z2 = np.array([nivel[c["hasta"]] for c in cols])
-        d = np.array([bh(c["seccion"]) for c in cols], dtype=float) * mm / 2
-        a = np.radians([c.get("angulo") or 0.0 for c in cols])
+        p = np.array([c["punto"] for c, _ in cols], dtype=float)
+        z1 = np.array([t["z1"] for _, t in cols])
+        z2 = np.array([t["z2"] for _, t in cols])
+        d = np.array([bh(t["seccion"]) for _, t in cols], dtype=float) * mm / 2
+        a = np.radians([c.get("angulo") or 0.0 for c, _ in cols])
         u = np.column_stack([np.cos(a), np.sin(a), np.zeros(len(a))]) * d[:, :1]
         v = np.column_stack([-np.sin(a), np.cos(a), np.zeros(len(a))]) * d[:, 1:]
         partes.append(cajas(np.column_stack([p, z1]), np.column_stack([p, z2]), u, v))

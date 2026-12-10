@@ -53,8 +53,9 @@ def test_editar_invalido_no_cambia_nada(edificio):
 
 def test_elementos_en_piso_y_piso_de_abajo(edificio):
     p1, pb = _piso(edificio, "Piso 1"), _piso(edificio, "Planta baja")
-    # 6 columnas que llegan desde abajo, 7 vigas y 2 losas.
-    assert edificio.elementos_en_piso(p1) == 15
+    # 6 columnas que llegan desde abajo, 7 vigas, 2 losas y el muro de Planta baja a
+    # Piso 3, que atraviesa el piso 1 y se ve en su planta (Idea 6).
+    assert edificio.elementos_en_piso(p1) == 16
     assert edificio.piso_de_abajo(p1) == pb
     assert edificio.piso_de_abajo(pb) is None
 

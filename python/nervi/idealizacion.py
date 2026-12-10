@@ -301,20 +301,25 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
             return s["d"] * mm, s["d"] * mm, 1.0
         return s["b"] * mm, s["h"] * mm, 0.0
 
-    f_col = np.array(
-        [
-            [
-                *c["punto"],
-                nivel[c["desde"]],
-                nivel[c["hasta"]],
-                *dims(secciones[c["seccion"]])[:2],
-                math.radians(c.get("angulo") or 0.0),
-                dims(secciones[c["seccion"]])[2],
-            ]
-            for c in columnas
-        ],
-        dtype=float,
-    ).reshape(-1, 8)
+    # Una fila por tramo de sección constante (Idea 6): una columna sin ``tramos`` es
+    # una sola fila, igual que antes. ``tramo_col[k]`` es (índice de la columna,
+    # sección, distancia del pie del tramo al pie de la columna).
+    tramo_col: list[tuple[int, int, float]] = []
+    filas_col = []
+    for k, c in enumerate(columnas):
+        for z1, z2, sid in _fisico_fmt.secciones_por_tramo(c, nivel):
+            tramo_col.append((k, sid, z1 - nivel[c["desde"]]))
+            filas_col.append(
+                [
+                    *c["punto"],
+                    z1,
+                    z2,
+                    *dims(secciones[sid])[:2],
+                    math.radians(c.get("angulo") or 0.0),
+                    dims(secciones[sid])[2],
+                ]
+            )
+    f_col = np.array(filas_col, dtype=float).reshape(-1, 8)
     f_muro = np.array(
         [
             [*m["p1"], *m["p2"], nivel[m["desde"]], nivel[m["hasta"]], m["espesor"] * mm]
@@ -361,19 +366,23 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
     props: dict[int, dict] = {}
     areas: dict[tuple[str, int], float] = {}
     pesos: dict[tuple[str, int], float] = {}
+    # Peso por unidad de largo de cada viga y muro y de cada tramo de columna (fila).
     for lista, filas in (("columnas", columnas), ("vigas", vigas), ("muros", muros)):
-        for el in filas:
+        if lista == "columnas":
+            secciones_de = [(fila, columnas[k], sid) for fila, (k, sid, _) in enumerate(tramo_col)]
+        else:
+            secciones_de = [(el["id"], el, el.get("seccion")) for el in filas]
+        for clave, el, sid in secciones_de:
             if lista == "muros":
                 area = el["espesor"] * mm * math.dist(el["p1"], el["p2"])
             else:
-                sid = el["seccion"]
                 if sid not in props:
                     b, h, circ = dims(secciones[sid])
                     props[sid] = circular(b) if circ else rectangular(b, h)
                 area = props[sid]["A"]
-            areas[lista, el["id"]] = area
+            areas[lista, clave] = area
             # kN/m³ · (unidad)² -> kN por unidad de longitud: · a_m³
-            pesos[lista, el["id"]] = peso_especifico(materiales[el["material"]]) * area * a_m**3
+            pesos[lista, clave] = peso_especifico(materiales[el["material"]]) * area * a_m**3
     if peso_propio and vigas:
         w = np.array([pesos["vigas", v["id"]] for v in vigas])
         largos = np.hypot(f_viga[:, 2] - f_viga[:, 0], f_viga[:, 3] - f_viga[:, 1])
@@ -408,7 +417,16 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
     filas_de = {"columnas": columnas, "muros": muros, "vigas": vigas}
     for fila in s["barras"]:
         lista = TIPOS[int(fila[0])]
-        el = filas_de[lista][int(fila[1])]
+        if lista == "columnas":
+            fila_col = int(fila[1])
+            k_col, sid, dz = tramo_col[fila_col]
+            el = columnas[k_col]
+            # Abscisas desde el pie de la columna, no del tramo.
+            s0, s1 = float(fila[4]) + dz, float(fila[5]) + dz
+        else:
+            el = filas_de[lista][int(fila[1])]
+            sid = el.get("seccion")
+            s0, s1 = float(fila[4]), float(fila[5])
         i, j = int(fila[2]), int(fila[3])
         mat = materiales[el["material"]]
         E = modulo_elasticidad(mat) * 1e3 * a_m**2  # MPa -> kN/(unidad)²
@@ -422,8 +440,8 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                 i, j, E, G, seccion=rectangular(el["espesor"] * mm, largo), referencia=(dx, dy, 0)
             )
         else:
-            circ = secciones[el["seccion"]]["forma"] == "circular"
-            sec = props[el["seccion"]]
+            circ = secciones[sid]["forma"] == "circular"
+            sec = props[sid]
             ref = None
             if lista == "columnas" and not circ:
                 # h sobre y local: la dirección girada 90° de la del ancho b.
@@ -437,8 +455,8 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                 else:
                     largo = math.dist(el["p1"], el["p2"])
                 # Solo en los extremos del elemento físico, no donde se partió.
-                en_i = bool(el.get(claves[0])) and float(fila[4]) <= tol
-                en_j = bool(el.get(claves[1])) and float(fila[5]) >= largo - tol
+                en_i = bool(el.get(claves[0])) and s0 <= tol
+                en_j = bool(el.get(claves[1])) and s1 >= largo - tol
                 if en_i or en_j:
                     lib = [False] * 12
                     lib[4] = lib[5] = en_i
@@ -455,14 +473,18 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                 brazo_j=bj or None,
             )
         if peso_propio and lista != "vigas":
-            m.carga_uniforme("D", k, qz=-pesos[lista, el["id"]], ejes="global")
-        origenes.append(OrigenBarra(lista, el["id"], float(fila[4]), float(fila[5]), bi, bj))
+            clave = fila_col if lista == "columnas" else el["id"]
+            m.carga_uniforme("D", k, qz=-pesos[lista, clave], ejes="global")
+        origenes.append(OrigenBarra(lista, el["id"], s0, s1, bi, bj))
     # Vínculo con la fundación: el del elemento que arranca en cada apoyo.
     # Resortes de kN/m y kN·m/rad a kN/(unidad) y kN·(unidad)/rad.
     escala_k = (a_m, a_m, a_m, 1.0 / a_m, 1.0 / a_m, 1.0 / a_m)
     apoyos: list[int] = []
     for n, (tipo, origen) in zip(s["apoyos"].tolist(), s["origen_apoyos"].tolist(), strict=True):
-        el = filas_de[TIPOS[int(tipo)]][int(origen)]
+        if TIPOS[int(tipo)] == "columnas":
+            el = columnas[tramo_col[int(origen)][0]]
+        else:
+            el = filas_de[TIPOS[int(tipo)]][int(origen)]
         vinculo = el.get("apoyo", "empotrado")
         if vinculo == "empotrado":
             m.apoyar(int(n))

@@ -113,6 +113,20 @@ Muestra del 27/11/2026 en los dos temas (entrada [2026-11-27-02](bitacora/2026-1
 - **Propiedades:** de la planta, *Permanente* y *Sobrecarga* editables bajo *Cargas de las losas* (en kN/m², además del peso propio). De una losa, sus cargas (vacías toman las del piso, que se ven como texto de ejemplo), el peso propio que resulta y, si no se reparte, el motivo en `aviso`. De una viga o un muro, *Cargas de losas*: el diagrama del caso elegido (`DiagramaCarga`, acento con relleno al 16 % y el máximo arriba), una tabla por caso con la fuerza en kN y el máximo en kN/m (el caso elegido en acento) y el área tributaria.
 - **Tablas:** *Pisos* y *Losas* suman *Permanente* y *Sobrecarga* en kN/m², y *Materiales* el *Peso* en kN/m³. En *Losas*, una carga que se toma del piso se ve en `TEXTO_3` con su explicación al pasar el mouse; al editarla queda vacía.
 
+### Ventana Columna (Idea 6)
+
+Implementada el 08/12/2026 según la maqueta aprobada (`nervi/gui/columnas/` en los archivos del proyecto), parte hormigón (entrada [2026-12-08-02](bitacora/2026-12-08-02-columnas-por-tramo.md)).
+
+![Ventana Columna con tres tramos de 40, 35 y 30 cm y el tramo de arriba elegido](img/columna.png)
+
+- **Se abre** en la etapa Modelo con doble clic sobre una columna de la planta o con *Columna completa…* de Propiedades (`etapas.EMERGENTES`). Patrón P3: trabaja sobre una copia y *Aceptar* es un solo Ctrl+Z; Enter acepta y Esc cancela.
+- **Cabecera:** ícono `columnas` en acento, nombre editable y la ubicación en planta en una etiqueta.
+- **Izquierda**, en cajas con su título: *Plantas* (desde y hasta), *Ubicación* (ángulo), *Vínculo en la base* (segmentado Empotrada, Articulada, Elástica con los íconos `empotramiento`, `apoyo_articulado` y `resorte`; con Elástica aparecen los seis resortes; si la columna no nace en la base, el segmentado queda deshabilitado con una nota) y *Datos para el diseño* (pandeo `k` en X e Y, recubrimiento en mm y hormigón). Lo que viene del proyecto se ve como texto de ayuda en gris; al escribir un valor queda propio de la columna, y vacío vuelve al del proyecto.
+- **Centro:** *Sección por tramo*, una fila por entrepiso de arriba hacia abajo con el nombre del piso, sus niveles y la sección con su ícono (`seccion_rectangular` o `seccion_circular`); *Igual en todos* (`copiar`); y la caja *Tramo elegido* con el tipo (segmentado Rectangular o Circular) y las medidas en cm, como se nombran las secciones.
+- **Derecha:** alzado con los niveles a trazos, nombre y cota de cada piso, la altura de cada entrepiso, cada tramo con su ancho a escala y su sección escrita (el elegido en acento) y el símbolo del vínculo en la base con la convención habitual (rayado, triángulo o resorte, P10); abajo, la mini planta con el ángulo.
+- **Pie:** *Copiar de…* (menú con las otras columnas: ángulo, hormigón, vínculo, datos para el diseño y la sección de los entrepisos que comparten), la ayuda de teclado, el aviso de un dato inválido (deshabilita *Aceptar*), *Cancelar* y *Aceptar*.
+- Fuera de esta primera versión: anclaje al eje, alinear tramos, coeficientes de empotramiento y rigidez axil, desnivel y altura de apoyo, vínculo *Ninguno*, sección libre dibujada y el selector de otros materiales (acero U12, madera y mixta U18).
+
 ### Dibujar en la planta
 
 Muestra del 28/11/2026 (entrada [2026-11-28-05](bitacora/2026-11-28-05-dibujar-edificio.md)), según la muestra aprobada del plan de dibujo con el mouse.
