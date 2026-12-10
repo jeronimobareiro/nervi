@@ -42,6 +42,7 @@ pub mod losas;
 mod mecanismo;
 pub mod modelo;
 pub mod planta;
+pub mod solucion;
 
 pub use analisis::{analizar, Resultados, ResultadosCaso, Seccion};
 pub use elemento::CargaLocal;

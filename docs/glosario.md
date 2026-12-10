@@ -124,6 +124,9 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | matriz de rigidez (`rigidez_local`) | stiffness matrix | matriz de rigidez | матрица жёсткости |
 | rigidez | stiffness | rigidez | жёсткость |
 | ensamblaje | assembly | montagem | сборка (ансамблирование) |
+| número de condición (`condicion`) | condition number | número de condição | число обусловленности |
+| mal condicionada (`MalCondicionada`, `CondicionamientoError`) | ill-conditioned | mal condicionada | плохо обусловленная |
+| refinamiento iterativo (`Refinamiento`) | iterative refinement | refinamento iterativo | итерационное уточнение |
 | resultados (`Resultados`) | results | resultados | результаты |
 | desplazamiento (`desplazamientos`) | displacement | deslocamento | перемещение |
 | giro (`rz`) | rotation | rotação | угол поворота |

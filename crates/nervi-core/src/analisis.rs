@@ -9,21 +9,16 @@
 //!    Si falla (mecanismo), `mecanismo::diagnosticar` localiza el nudo y el GDL.
 //! 5. Fuerzas de extremo `f = k u - F_eq`, reacciones por equilibrio de nudos.
 
-use faer::linalg::solvers::Solve;
-use faer::sparse::{SparseColMat, Triplet};
-use faer::{Mat, Side};
+use faer::sparse::Triplet;
+use faer::Mat;
 
 use crate::elemento::{
     a_global, a_local, carga_a_local, cargas_equivalentes, flecha_biempotrada, resultantes_hasta,
     BarraAnalisis, CargaLocal, Vec6,
 };
-use crate::error::{DiagnosticoMecanismo, ErrorNervi, Gdl, Resultado};
-use crate::mecanismo;
+use crate::error::{ErrorNervi, Gdl, Resultado};
 use crate::modelo::Modelo;
-
-/// Umbral del cociente `max|u| · max(K_ii) / max|F|` por encima del cual se
-/// considera que la matriz es numéricamente singular (mecanismo).
-const LIMITE_FLEXIBILIDAD: f64 = 1e12;
+use crate::solucion::resolver_sistema;
 
 /// Resultados de un caso de carga.
 #[derive(Clone, Debug)]
@@ -67,6 +62,11 @@ pub struct Resultados {
     /// fijaron automáticamente porque no tenían carga.
     pub gdl_sin_rigidez: Vec<(usize, Gdl)>,
     pub barras: Vec<BarraAnalisis>,
+    /// Número de condición estimado de la matriz de rigidez escalada por su
+    /// diagonal (norma 1, ver [`crate::solucion`]). No depende de las unidades;
+    /// cuenta cuántas cifras se pueden perder en los esfuerzos de las barras más
+    /// rígidas (alrededor de `log10(condicion)`). Es 1 si no hay GDL libres.
+    pub condicion: f64,
 }
 
 /// Analiza el modelo para todos sus casos de carga.
@@ -222,8 +222,8 @@ pub fn analizar(modelo: &Modelo) -> Resultado<Resultados> {
 
     // Solución.
     let gdl_global: Vec<usize> = (0..n_gdl).filter(|&g| libre_idx[g] != usize::MAX).collect();
-    let diag_libre_max = gdl_global.iter().fold(0.0_f64, |m, &g| m.max(diag[g]));
-    let u_libres = resolver_sistema(&tripletas, rhs, &gdl_global, diag_libre_max, 3)?;
+    let solucion = resolver_sistema(&tripletas, rhs, &gdl_global, 3)?;
+    let u_libres = solucion.u;
 
     // Post-proceso por caso.
     let mut casos = Vec::with_capacity(n_casos);
@@ -285,61 +285,8 @@ pub fn analizar(modelo: &Modelo) -> Resultado<Resultados> {
         casos,
         gdl_sin_rigidez,
         barras,
+        condicion: solucion.condicion,
     })
-}
-
-/// Resuelve `K_ff U = rhs` (una columna por caso) con Cholesky disperso.
-///
-/// `tripletas` es el triángulo inferior de `K_ff`; `gdl_global[i]` es el GDL
-/// global del GDL libre `i` (`gdl_por_nudo · nudo + d`), que se usa para
-/// localizar el mecanismo si la matriz es singular. `diag_libre_max` es el
-/// mayor término diagonal de los GDL libres, para el control de flexibilidad.
-/// Lo comparten el pórtico plano y el espacial.
-pub(crate) fn resolver_sistema(
-    tripletas: &[Triplet<usize, usize, f64>],
-    rhs: Mat<f64>,
-    gdl_global: &[usize],
-    diag_libre_max: f64,
-    gdl_por_nudo: usize,
-) -> Resultado<Mat<f64>> {
-    let n_libres = gdl_global.len();
-    let n_casos = rhs.ncols();
-    let mut u_libres = rhs.clone();
-    if n_libres == 0 {
-        return Ok(u_libres);
-    }
-    let k_ff = SparseColMat::<usize, f64>::try_new_from_triplets(n_libres, n_libres, tripletas)
-        .map_err(|e| ErrorNervi::Numerico(format!("no se pudo armar la matriz: {e:?}")))?;
-    let mecanismo = |detalle: String| {
-        let d = mecanismo::diagnosticar(n_libres, tripletas, gdl_global, gdl_por_nudo)
-            .map(|mut d| {
-                d.detalle = format!("{detalle}; {}", d.detalle);
-                d
-            })
-            .unwrap_or(DiagnosticoMecanismo {
-                detalle,
-                ubicacion: None,
-                modos: Vec::new(),
-            });
-        ErrorNervi::Mecanismo(d)
-    };
-    let llt = k_ff
-        .sp_cholesky(Side::Lower)
-        .map_err(|_| mecanismo("la matriz de rigidez no es definida positiva".to_string()))?;
-    llt.solve_in_place(u_libres.as_mut());
-
-    for c in 0..n_casos {
-        let f_max = (0..n_libres).fold(0.0_f64, |m, i| m.max(rhs[(i, c)].abs()));
-        let u_max = (0..n_libres).fold(0.0_f64, |m, i| m.max(u_libres[(i, c)].abs()));
-        if !u_max.is_finite()
-            || (f_max > 0.0 && u_max * diag_libre_max > LIMITE_FLEXIBILIDAD * f_max)
-        {
-            return Err(mecanismo(format!(
-                "caso {c}: la matriz de rigidez es numéricamente singular"
-            )));
-        }
-    }
-    Ok(u_libres)
 }
 
 /// Esfuerzos y desplazamientos en la sección `x` de una barra plana (o de uno de

@@ -46,6 +46,7 @@ Diccionario:
 | `reacciones` | `(n_casos, n_nudos, 3)` | `[Rx, Ry, Mz]` globales; cero en GDL libres |
 | `fuerzas_extremo` | `(n_casos, n_barras, 6)` | fuerzas sobre la barra en ejes locales |
 | `gdl_sin_rigidez` | lista de `(nudo, "ux"/"uy"/"rz")` | GDL fijados automáticamente |
+| `condicion` | float | número de condición estimado (norma 1) de la matriz de rigidez escalada por su diagonal ([`nervi_core::solucion`](../crates/nervi-core/src/solucion.rs)); no depende de las unidades. Agregado compatible, sin cambio de versión (entrada 2026-12-08-03) |
 | `diagramas` | lista (por caso) de diccionarios | arreglos planos `barra, x, N, V, M, u, v` |
 | `diagramas_combinaciones` | lista (por combinación) de diccionarios | igual que `diagramas`, exactos por superposición; todas las combinaciones usan las **mismas estaciones** por barra (puntos de carga de todos los casos y cortante nulo de cada combinación), para comparar punto a punto. Vacía sin `combinaciones` |
 
@@ -55,6 +56,7 @@ Diccionario:
 |---|---|
 | `ValueError` | formas incorrectas, índices fuera de rango, propiedades no positivas, barras de longitud nula, combinaciones de liberaciones inestables |
 | `nervi.MecanismoError` | estructura inestable (falta de apoyos o articulaciones de más), o carga sobre un GDL sin rigidez |
+| `nervi.CondicionamientoError` | estructura estable pero con la matriz de rigidez tan mal condicionada (número de condición de la matriz escalada de `1e12` o más, por ejemplo barras con rigidez exagerada) que los esfuerzos perderían casi todas sus cifras. Trae el atributo `condicion` (float). Agregado compatible (entrada 2026-12-08-03) |
 
 `nervi.MecanismoError` trae además estos atributos (issue #9), que no cambian la versión del contrato porque son un agregado compatible:
 
@@ -100,6 +102,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agreg
 | `fuerzas_extremo` | `(n_casos + n_combinaciones, n_barras, 12)` | fuerzas sobre la barra en ejes locales, `[Fx, Fy, Fz, Mx, My, Mz]` en `i` y en `j` |
 | `ejes` | `(n_barras, 3, 3)` | filas: versores `x, y, z` locales de cada barra en globales |
 | `gdl_sin_rigidez` | lista de `(nudo, "ux"…"rz")` | GDL fijados automáticamente |
+| `condicion` | float | número de condición estimado (norma 1) de la matriz de rigidez escalada por su diagonal; no depende de las unidades. Agregado compatible (entrada 2026-12-08-03) |
 | `diagramas` | lista (por caso y después por combinación) de diccionarios | arreglos planos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx` (`u, v, w` desplazamientos y `rx` giro de torsión, en ejes locales); estaciones equidistantes, puntos de carga y puntos donde `Vy` o `Vz` se anulan |
 
 Las combinaciones van después de los casos, en el orden de las filas de `combinaciones`. Sus desplazamientos, reacciones y fuerzas de extremo son la suma de los casos con sus factores, en el orden de los casos. Sus diagramas tienen estaciones propias (las equidistantes, los puntos de carga de los casos con factor distinto de cero y los puntos donde `Vy` o `Vz` **de la combinación** se anulan) y cada sección se evalúa exacta sumando los casos en ella, sin interpolar (`Resultados3d::diagrama_combinado`). Los diagramas de todas las barras se calculan en paralelo por barra; el resultado no depende de la cantidad de hilos.
@@ -145,6 +148,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_DINAMICA` (hoy 2). `modelo`
 | `n_gdl_masa` | int | GDL libres con masa |
 | `metodo` | `"denso"` o `"lanczos"` | método usado |
 | `gdl_sin_rigidez` | lista de `(nudo, gdl)` | GDL libres sin rigidez ni masa fijados automáticamente |
+| `condicion` | float | número de condición estimado (norma 1) de la matriz de rigidez escalada por su diagonal ([`nervi_core::solucion`](../crates/nervi-core/src/solucion.rs)); no depende de las unidades. Agregado compatible, sin cambio de versión (entrada 2026-12-08-03) |
 | `diafragmas` | lista de diccionarios | por diafragma: `maestro`, `masa` `[mx, my]`, `centro_masa` `[x, y]` e `inercia` alrededor del eje vertical por el centro de masa |
 
 ## Entrada y salida de `espectro_3d`
