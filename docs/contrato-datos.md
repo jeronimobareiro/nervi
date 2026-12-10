@@ -203,6 +203,11 @@ Argumentos comunes (mm, mm² y MPa; momentos en kN·m): `b`, `d`, `fc`, `fy`. La
 | `viga_resistencia(version, b, d, As, fc, fy, As_comp, d_comp, dt)` | armaduras traccionada y comprimida, `d_comp` y `dt` (capa más traccionada) | `resistencia` |
 | `viga_armadura_simple(version, Mu, b, d, dt, fc, fy, lim)` | `Mu` en valor absoluto y `lim`, el `εt` mínimo | `(As_lim, c_lim, resistencia con As_lim, simple)`, donde `simple` es `None` si hace falta armadura de compresión o `(As_req, As, resistencia con As)` |
 | `viga_elegir_barras(version, Mu, b, h, recubrimiento, d_estribo, d_agregado, fc, fy, lim, diametros, max_capas, max_barras)` | `diametros (k,)` float64 positivos | `None` o `(capas, As, d, dt, b_nec, s_libre, As_req, resistencia)`, con `capas` como listas de índices en `diametros`, desde la capa más traccionada |
+| `viga_armadura_cortante(version, Vu, b, d, fc, fyt, lam, rho_w=None)` | `Vu` en kN, `lam` factor de hormigón liviano y `rho_w` cuantía traccionada (opcional) | `(Vu, φ, Vc, Vs_req, Av/s_req, Av/s_min, Av/s, requiere_estribos, s_max, Vu_max_seccion)` en kN, mm²/mm y mm |
+| `viga_elegir_estribos(version, Vu, b, d, fc, fyt, lam, rho_w, diametros, ramas, s_min, paso)` | listas de enteros `diametros` y `ramas`, `s_min` y `paso` en mm | `None` si no hacen falta estribos, o `(diámetro, ramas, s, Av, Av/s, Vs, φVn, requerido)` con `requerido` como la salida anterior |
+| `viga_separacion_maxima(version, Vs, b, d, fc)` | `Vs` en kN | separación máxima en mm |
+
+Los errores de cortante son `ValueError((tipo, a, b))` con `tipo` `"fyt"`, `"seccion"` (`a = Vu`, `b = φVn` máximo de la sección, kN) o `"sin_estribo"`; el mensaje lo arma Python.
 
 ### Norma
 
@@ -214,6 +219,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 |---|---|
 | 1 | Versión inicial: flexocompresión biaxial de columnas (antes en NumPy, mismos resultados). |
 | 2 | Flexión de vigas: `viga_resistencia`, `viga_armadura_simple` y `viga_elegir_barras` (antes en Python, mismos resultados). Las funciones de columnas no cambian. |
+| 2 (ampliación compatible) | Cortante de vigas: `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima` (antes en Python, mismos resultados bit a bit; entrada 2026-12-10-02). Son funciones nuevas y las demás no cambian, así que no sube la versión. |
 
 # Reparto de losas (`repartir_losas`)
 

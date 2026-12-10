@@ -51,6 +51,39 @@ pub trait NormaHormigon: Copy + Send + Sync {
 
     /// Separación libre mínima entre capas de barras, mm.
     fn separacion_entre_capas(&self) -> f64;
+
+    // --- Cortante en vigas (ver [`super::cortante`]) ---------------------------
+    // Cada método devuelve una expresión entera de la norma, para que el orden de
+    // las operaciones (y con él cada bit del resultado) quede fijo.
+
+    /// Factor de reducción `φ` a cortante.
+    fn phi_cortante(&self) -> f64;
+
+    /// Fluencia máxima de la armadura de cortante, MPa.
+    fn fyt_max_cortante(&self) -> f64;
+
+    /// `√f'c` que se usa en las fórmulas de cortante, MPa.
+    fn raiz_fc_cortante(&self, fc: f64) -> f64;
+
+    /// `Vc` con estribos de al menos la armadura mínima, N (`rf` es
+    /// [`Self::raiz_fc_cortante`]; `b` y `d` en mm).
+    fn vc_con_estribos(&self, lam: f64, rf: f64, b: f64, d: f64) -> f64;
+
+    /// `Vs` máximo que admite la sección, N.
+    fn vs_tope_seccion(&self, rf: f64, b: f64, d: f64) -> f64;
+
+    /// Coeficiente `k` del umbral `φ k λ √f'c b d` por encima del cual hacen
+    /// falta estribos mínimos.
+    fn coef_estribos_minimos(&self) -> f64;
+
+    /// `Vc` sin estribos con la cuantía `rho_w` de la armadura traccionada, N.
+    fn vc_sin_estribos(&self, lam: f64, rf: f64, rho_w: f64, b: f64, d: f64) -> f64;
+
+    /// Armadura mínima de cortante `Av,min / s`, mm²/mm.
+    fn av_s_minima(&self, rf: f64, b: f64, fyt: f64) -> f64;
+
+    /// Separación máxima de estribos verticales, mm, con `vs` en N.
+    fn separacion_maxima_estribos(&self, vs: f64, rf: f64, b: f64, d: f64) -> f64;
 }
 
 /// ACI 318-19, *Building Code Requirements for Structural Concrete*.
@@ -133,6 +166,72 @@ impl NormaHormigon for Aci318_19 {
     fn separacion_entre_capas(&self) -> f64 {
         25.0
     }
+
+    /// §21.2.1.
+    #[inline(always)]
+    fn phi_cortante(&self) -> f64 {
+        0.75
+    }
+
+    /// §20.2.2.4.
+    #[inline(always)]
+    fn fyt_max_cortante(&self) -> f64 {
+        420.0
+    }
+
+    /// §22.5.3.1: `√f'c ≤ 8.3 MPa`.
+    #[inline(always)]
+    fn raiz_fc_cortante(&self, fc: f64) -> f64 {
+        fc.sqrt().min(8.3)
+    }
+
+    /// §22.5.5.1, opción a: `0.17 λ √f'c bw d`.
+    #[inline(always)]
+    fn vc_con_estribos(&self, lam: f64, rf: f64, b: f64, d: f64) -> f64 {
+        0.17 * lam * rf * b * d
+    }
+
+    /// §22.5.1.2: `0.66 √f'c bw d`.
+    #[inline(always)]
+    fn vs_tope_seccion(&self, rf: f64, b: f64, d: f64) -> f64 {
+        0.66 * rf * b * d
+    }
+
+    /// §9.6.3.1: `φ 0.083 λ √f'c bw d`.
+    #[inline(always)]
+    fn coef_estribos_minimos(&self) -> f64 {
+        0.083
+    }
+
+    /// §22.5.5.1, opción c, con el factor de tamaño `λs` de §22.5.5.1.3 y el
+    /// tope `0.42 λ √f'c bw d` de §22.5.5.1.1. Sin carga axial.
+    #[inline(always)]
+    fn vc_sin_estribos(&self, lam: f64, rf: f64, rho_w: f64, b: f64, d: f64) -> f64 {
+        let vc = 0.66 * factor_tamano_aci318_19(d) * lam * rho_w.powf(1.0 / 3.0) * rf * b * d;
+        vc.min(0.42 * lam * rf * b * d)
+    }
+
+    /// §9.6.3.4: `max(0.062 √f'c, 0.35) bw / fyt`.
+    #[inline(always)]
+    fn av_s_minima(&self, rf: f64, b: f64, fyt: f64) -> f64 {
+        (0.062 * rf).max(0.35) * b / fyt
+    }
+
+    /// §9.7.6.2.2: `min(d/2, 600)`, o `min(d/4, 300)` si `Vs > 0.33 √f'c bw d`.
+    #[inline(always)]
+    fn separacion_maxima_estribos(&self, vs: f64, rf: f64, b: f64, d: f64) -> f64 {
+        if vs <= 0.33 * rf * b * d {
+            (d / 2.0).min(600.0)
+        } else {
+            (d / 4.0).min(300.0)
+        }
+    }
+}
+
+/// Factor de efecto de tamaño `λs` de ACI 318-19 §22.5.5.1.3, con `d` en mm.
+#[inline(always)]
+pub fn factor_tamano_aci318_19(d: f64) -> f64 {
+    (2.0 / (1.0 + 0.004 * d)).sqrt().min(1.0)
 }
 
 #[cfg(test)]
