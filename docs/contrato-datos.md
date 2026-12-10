@@ -90,6 +90,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agreg
 | `diafragmas` (opcional) | int64 | `(n_nudos,)` | índice del diafragma rígido de cada nudo; -1 = ninguno |
 | `maestros` (opcional) | int64 | `(n_diafragmas,)` | nudo maestro de cada diafragma; se da junto con `diafragmas` |
 | `combinaciones` (opcional) | float64 | `(n_combinaciones, n_casos)` | factor de cada caso en cada combinación; se resuelven junto con los casos (versión 3) |
+| `envolvente` (opcional) | bool | — | `True` agrega la salida `envolvente`; necesita `combinaciones`. Agregado compatible (entrada 2026-12-10-01) |
 
 `cargas_barra`: `tipo` 0 = uniforme en toda la luz (`q1`; `a`, `b` y `q2` se ignoran), 1 = puntual `q1 = (px, py, pz)` a la distancia `a` del nudo `i`, 2 = trapezoidal entre `a` y `b` (`0 ≤ a < b ≤ L`) que vale `q1` en `a` y `q2` en `b`. `ejes` 0 = local, 1 = global. Un arreglo con otro número de columnas se rechaza con `ValueError`.
 
@@ -105,7 +106,11 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agreg
 | `condicion` | float | número de condición estimado (norma 1) de la matriz de rigidez escalada por su diagonal; no depende de las unidades. Agregado compatible (entrada 2026-12-08-03) |
 | `diagramas` | lista (por caso y después por combinación) de diccionarios | arreglos planos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx` (`u, v, w` desplazamientos y `rx` giro de torsión, en ejes locales); estaciones equidistantes, puntos de carga y puntos donde `Vy` o `Vz` se anulan |
 
+| `envolvente` (solo con `envolvente=True`) | diccionario de arreglos planos | `barra`, `x`, `lado_derecho` (bool) y, por cada esfuerzo `E` de `N, Vy, Vz, T, My, Mz`, `E_max`, `E_min` (float64) y `E_max_comb`, `E_min_comb` (int64, fila de `combinaciones` que da el extremo; a igual valor, la primera). Ordenado por barra y, dentro de cada una, por `x` (en una puntual, primero el lado izquierdo). Agregado compatible (entrada 2026-12-10-01) |
+
 Las combinaciones van después de los casos, en el orden de las filas de `combinaciones`. Sus desplazamientos, reacciones y fuerzas de extremo son la suma de los casos con sus factores, en el orden de los casos. Sus diagramas tienen estaciones propias (las equidistantes, los puntos de carga de los casos con factor distinto de cero y los puntos donde `Vy` o `Vz` **de la combinación** se anulan) y cada sección se evalúa exacta sumando los casos en ella, sin interpolar (`Resultados3d::diagrama_combinado`). Los diagramas de todas las barras se calculan en paralelo por barra; el resultado no depende de la cantidad de hilos.
+
+La envolvente (`Resultados3d::envolvente_barra`) toma en cada barra la unión de las estaciones de todas las combinaciones, así que el máximo y el mínimo de cada combinación están entre ellas, y en cada estación evalúa todas las combinaciones exactas por superposición. Con una sola combinación da sus mismas estaciones y valores. Se calcula en paralelo por barra.
 
 Errores: los mismos que en el plano. `MecanismoError.gdl` puede valer además `"uz"`, `"rx"` o `"ry"`.
 

@@ -371,6 +371,26 @@ pub(crate) fn recuperar_caso(
     }
 }
 
+/// Un punto de la envolvente de una barra: abscisa local `x`, lado del salto en
+/// una carga puntual y, para cada esfuerzo `[N, Vy, Vz, T, My, Mz]`, el máximo y
+/// el mínimo sobre las combinaciones con el índice de la combinación que los da.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PuntoEnvolvente3d {
+    pub x: f64,
+    pub lado_derecho: bool,
+    pub max: [f64; 6],
+    pub min: [f64; 6],
+    pub comb_max: [usize; 6],
+    pub comb_min: [usize; 6],
+}
+
+/// Ordena las estaciones por abscisa (a igual abscisa, primero el lado
+/// izquierdo) y saca las repetidas.
+fn ordenar_estaciones(xs: &mut Vec<(f64, bool)>) {
+    xs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    xs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+}
+
 impl Resultados3d {
     /// Esfuerzos y desplazamientos en la sección `x` de una barra. En una carga
     /// puntual ubicada exactamente en `x`, `lado_derecho` elige el lado del salto.
@@ -529,6 +549,20 @@ impl Resultados3d {
         barra: usize,
         n_estaciones: usize,
     ) -> Vec<Seccion3d> {
+        self.estaciones_combinadas(factores, barra, n_estaciones)
+            .into_iter()
+            .map(|(x, der)| self.seccion_combinada(factores, barra, x, der))
+            .collect()
+    }
+
+    /// Estaciones `(x, lado_derecho)` de [`Self::diagrama_combinado`], ordenadas y
+    /// sin repetir.
+    pub fn estaciones_combinadas(
+        &self,
+        factores: &[f64],
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Vec<(f64, bool)> {
         let l = self.barras[barra].l;
         let n_est = n_estaciones.max(2);
         let mut xs: Vec<(f64, bool)> = (0..n_est)
@@ -573,10 +607,74 @@ impl Resultados3d {
                 xs.push((x0 + (x1 - x0) * t, false));
             }
         }
-        xs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        xs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+        ordenar_estaciones(&mut xs);
+        xs
+    }
+
+    /// Envolvente de esfuerzos de una barra sobre varias combinaciones
+    /// (`combinaciones[k]` es el vector de factores de la combinación `k`).
+    ///
+    /// Las estaciones son la unión de las de [`Self::diagrama_combinado`] de cada
+    /// combinación (puntos equidistantes, puntos de carga a ambos lados de las
+    /// puntuales y puntos de cortante nulo de cada una), así que el máximo y el
+    /// mínimo de cada combinación quedan siempre entre ellas. En cada estación se
+    /// evalúan todas las combinaciones exactas, por superposición
+    /// ([`Self::seccion_combinada`]), sin interpolar. A igual valor, manda la
+    /// primera combinación.
+    pub fn envolvente_barra(
+        &self,
+        combinaciones: &[Vec<f64>],
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Vec<PuntoEnvolvente3d> {
+        if combinaciones.is_empty() {
+            return Vec::new();
+        }
+        let mut xs: Vec<(f64, bool)> = combinaciones
+            .iter()
+            .flat_map(|f| self.estaciones_combinadas(f, barra, n_estaciones))
+            .collect();
+        ordenar_estaciones(&mut xs);
         xs.into_iter()
-            .map(|(x, der)| self.seccion_combinada(factores, barra, x, der))
+            .map(|(x, der)| {
+                let mut p = PuntoEnvolvente3d {
+                    x,
+                    lado_derecho: der,
+                    max: [f64::NEG_INFINITY; 6],
+                    min: [f64::INFINITY; 6],
+                    comb_max: [0; 6],
+                    comb_min: [0; 6],
+                };
+                for (k, f) in combinaciones.iter().enumerate() {
+                    let s = self.seccion_combinada(f, barra, x, der);
+                    for (e, v) in [s.n, s.vy, s.vz, s.t, s.my, s.mz].into_iter().enumerate() {
+                        if v > p.max[e] {
+                            p.max[e] = v;
+                            p.comb_max[e] = k;
+                        }
+                        if v < p.min[e] {
+                            p.min[e] = v;
+                            p.comb_min[e] = k;
+                        }
+                    }
+                }
+                p
+            })
+            .collect()
+    }
+
+    /// Envolventes de todas las barras ([`Self::envolvente_barra`]), en paralelo
+    /// por barra y en el orden de las barras: el resultado no depende de la
+    /// cantidad de hilos.
+    pub fn envolventes(
+        &self,
+        combinaciones: &[Vec<f64>],
+        n_estaciones: usize,
+    ) -> Vec<Vec<PuntoEnvolvente3d>> {
+        use rayon::prelude::*;
+        (0..self.barras.len())
+            .into_par_iter()
+            .map(|k| self.envolvente_barra(combinaciones, k, n_estaciones))
             .collect()
     }
 
