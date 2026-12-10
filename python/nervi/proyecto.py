@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import MecanismoError, formato
+from . import CondicionamientoError, MecanismoError, formato
 from .modelo import ResultadoCaso, Resultados
 
 
@@ -423,7 +423,8 @@ class Proyecto:
         return nombres
 
     def calcular(self) -> None:
-        """Resuelve el modelo. Lanza ``FormatoError``, ``ValueError`` o ``MecanismoError``.
+        """Resuelve el modelo. Lanza ``FormatoError``, ``ValueError``, ``MecanismoError`` o
+        ``CondicionamientoError``.
         En un edificio resuelve el modelo de cálculo generado desde él
         (:meth:`calcular_edificio`)."""
         if self.es_edificio:
@@ -438,6 +439,11 @@ class Proyecto:
             self._avisar("resultados")
             if self.inestabilidad.nudo is not None:
                 self.seleccionar(Seleccion("nudo", self.inestabilidad.nudo))
+            raise
+        except CondicionamientoError as e:
+            self.inestabilidad = None
+            self.avisos = [Aviso("error", f"Matriz de rigidez mal condicionada: {e}")]
+            self._avisar("resultados")
             raise
         self.inestabilidad = None
         self.resultados = resultados
@@ -651,7 +657,8 @@ class Proyecto:
     def calcular_edificio(self) -> None:
         """Genera el modelo de cálculo del edificio y lo resuelve con sus casos ``D`` y
         ``L`` y las combinaciones de :meth:`combinaciones_edificio`, todo en Rust y en
-        una sola llamada. Lanza ``ValueError`` o ``MecanismoError``."""
+        una sola llamada. Lanza ``ValueError``, ``MecanismoError`` o
+        ``CondicionamientoError``."""
         mc = self.modelo_calculo()
         self.resultados_edificio = mc.resolver(self.combinaciones_edificio())
         self._combinadas.clear()

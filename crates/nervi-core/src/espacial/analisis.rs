@@ -10,7 +10,7 @@
 use faer::sparse::Triplet;
 use faer::Mat;
 
-use crate::analisis::{raices_cuadratica_en_intervalo, resolver_sistema, seccion_plana};
+use crate::analisis::{raices_cuadratica_en_intervalo, seccion_plana};
 use crate::elemento::CargaLocal;
 use crate::error::{ErrorNervi, Gdl, Resultado};
 use crate::espacial::elemento::{
@@ -19,6 +19,7 @@ use crate::espacial::elemento::{
 };
 use crate::espacial::modelo::Modelo3d;
 use crate::espacial::restricciones::Restricciones;
+use crate::solucion::resolver_sistema;
 
 /// Resultados de un caso de carga del pórtico espacial.
 #[derive(Clone, Debug)]
@@ -76,6 +77,11 @@ pub struct Resultados3d {
     /// cercha espacial) fijados automáticamente porque no tenían carga.
     pub gdl_sin_rigidez: Vec<(usize, Gdl)>,
     pub barras: Vec<BarraAnalisis3d>,
+    /// Número de condición estimado de la matriz de rigidez escalada por su
+    /// diagonal (norma 1, ver [`crate::solucion`]). No depende de las unidades;
+    /// cuenta cuántas cifras se pueden perder en los esfuerzos de las barras más
+    /// rígidas (alrededor de `log10(condicion)`). Es 1 si no hay GDL libres.
+    pub condicion: f64,
 }
 
 /// Analiza el pórtico espacial para todos sus casos de carga.
@@ -201,8 +207,8 @@ pub fn analizar_3d(modelo: &Modelo3d) -> Resultado<Resultados3d> {
     }
 
     let gdl_global: Vec<usize> = (0..n_gdl).filter(|&g| libre_idx[g] != usize::MAX).collect();
-    let diag_libre_max = gdl_global.iter().fold(0.0_f64, |m, &g| m.max(diag[g]));
-    let u_libres = resolver_sistema(&tripletas, rhs, &gdl_global, diag_libre_max, 6)?;
+    let solucion = resolver_sistema(&tripletas, rhs, &gdl_global, 6)?;
+    let u_libres = solucion.u;
 
     let mut casos = Vec::with_capacity(n_casos);
     for c in 0..n_casos {
@@ -234,6 +240,7 @@ pub fn analizar_3d(modelo: &Modelo3d) -> Resultado<Resultados3d> {
         casos,
         gdl_sin_rigidez,
         barras,
+        condicion: solucion.condicion,
     })
 }
 

@@ -560,6 +560,12 @@ class Resultados3D:
         self._pisos = pisos
         self._factores = {k: dict(v) for k, v in (combinaciones or {}).items()}
         self.gdl_sin_rigidez: list[tuple[int, str]] = list(crudo["gdl_sin_rigidez"])
+        #: Número de condición estimado de la matriz de rigidez escalada por su
+        #: diagonal (norma 1; no depende de las unidades). Cuenta cuántas cifras
+        #: pueden perder los esfuerzos de las barras más rígidas, alrededor de
+        #: ``log10(condicion)``. Con ``1e12`` o más el motor lanza
+        #: :class:`nervi.CondicionamientoError` en vez de devolver resultados.
+        self.condicion: float = float(crudo.get("condicion", float("nan")))
         #: (n_barras, 3, 3): filas ``x, y, z`` locales de cada barra en globales.
         self.ejes: np.ndarray = crudo["ejes"]
         self._casos = {

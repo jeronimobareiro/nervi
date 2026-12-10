@@ -17,12 +17,13 @@ análisis modal y espectro de respuesta (``Modelo3D.modal``, ``nervi.dinamica``)
 """
 
 from . import dinamica, secciones
-from ._core import MecanismoError
+from ._core import CondicionamientoError, MecanismoError
 from .dinamica import ResultadoEspectro3D, ResultadosModal3D
 from .modelo import Modelo, ResultadoCaso, Resultados
 from .modelo3d import Modelo3D, ResultadoCaso3D, Resultados3D
 
 __all__ = [
+    "CondicionamientoError",
     "MecanismoError",
     "Modelo",
     "Modelo3D",

@@ -1,4 +1,4 @@
-# 2026-12-08-03 · Importar DXF en un edificio: calco detrás de la planta
+# 2026-12-08-04 · Importar DXF en un edificio: calco detrás de la planta
 
 - **Agente:** Claude (Claude Code, Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro

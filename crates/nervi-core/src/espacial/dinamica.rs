@@ -43,7 +43,6 @@ use faer::linalg::solvers::Solve;
 use faer::sparse::{SparseColMat, Triplet};
 use faer::{Mat, Side};
 
-use crate::analisis::resolver_sistema;
 use crate::error::{ErrorNervi, Gdl, Resultado};
 use crate::espacial::analisis::{
     gdl_barra, recuperar_caso, rigidez_reducida, Resultados3d, Seccion3d,
@@ -54,6 +53,7 @@ use crate::espacial::elemento::{
 use crate::espacial::modelo::{Modelo3d, TipoCargaBarra3d};
 use crate::espacial::restricciones::Restricciones;
 use crate::modelo::Ejes;
+use crate::solucion::resolver_sistema;
 
 /// Cantidad máxima de GDL con masa para usar el método denso exacto en
 /// [`MetodoModal::Automatico`]; por encima se usa Lanczos.
@@ -194,6 +194,9 @@ pub struct ResultadosModal3d {
     pub metodo: MetodoModal,
     /// Masa de cada diafragma rígido, en el orden de [`Modelo3d::diafragmas`].
     pub diafragmas: Vec<MasaDiafragma>,
+    /// Número de condición estimado de la matriz de rigidez escalada
+    /// ([`crate::solucion`]).
+    pub condicion: f64,
 }
 
 /// Masa de un diafragma rígido, concentrada en su maestro: la de sus nudos
@@ -447,7 +450,6 @@ pub fn analizar_modal_3d(
             tripletas.push(Triplet::new(la, lb, v));
         }
     }
-    let diag_libre_max = gdl_global.iter().fold(0.0_f64, |m, &g| m.max(diag[g]));
 
     // Masa sobre los GDL libres, por filas.
     let mut filas_m: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_libres];
@@ -477,14 +479,16 @@ pub fn analizar_modal_3d(
     };
 
     // Pares (μ = 1/ω², φ en GDL libres, M φ en GDL libres), μ de mayor a menor.
+    let condicion;
     let pares: Vec<ParModal> = match metodo {
         MetodoModal::Denso => {
             let mut rhs = Mat::<f64>::zeros(n_libres, s);
             for (a, &i) in con_masa.iter().enumerate() {
                 rhs[(i, a)] = 1.0;
             }
-            let x = resolver_sistema(&tripletas, rhs, &gdl_global, diag_libre_max, 6)?;
-            modal_denso(&x, &con_masa, &filas_m)?
+            let sol = resolver_sistema(&tripletas, rhs, &gdl_global, 6)?;
+            condicion = sol.condicion;
+            modal_denso(&sol.u, &con_masa, &filas_m)?
         }
         _ => {
             // Primero se resuelve un sistema con resolver_sistema, que da el
@@ -493,7 +497,7 @@ pub fn analizar_modal_3d(
             for &i in &con_masa {
                 prueba[(i, 0)] = filas_m[i].iter().map(|x| x.1).sum();
             }
-            resolver_sistema(&tripletas, prueba, &gdl_global, diag_libre_max, 6)?;
+            condicion = resolver_sistema(&tripletas, prueba, &gdl_global, 6)?.condicion;
             let k_ff = SparseColMat::<usize, f64>::try_new_from_triplets(
                 n_libres, n_libres, &tripletas,
             )
@@ -599,6 +603,7 @@ pub fn analizar_modal_3d(
         gdl_sin_rigidez,
         n_gdl_masa: s,
         metodo,
+        condicion,
     })
 }
 
@@ -1101,6 +1106,7 @@ pub fn analizar_espectro_3d(
             casos,
             gdl_sin_rigidez: modal.gdl_sin_rigidez.clone(),
             barras,
+            condicion: modal.condicion,
         },
         cortante_basal_modal,
         desplazamientos,

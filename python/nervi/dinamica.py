@@ -91,6 +91,12 @@ class ResultadosModal3D:
         #: ``"denso"`` o ``"lanczos"``.
         self.metodo: str = crudo["metodo"]
         self.gdl_sin_rigidez: list[tuple[int, str]] = list(crudo["gdl_sin_rigidez"])
+        #: Número de condición estimado de la matriz de rigidez escalada por su
+        #: diagonal (norma 1; no depende de las unidades). Cuenta cuántas cifras
+        #: pueden perder los esfuerzos de las barras más rígidas, alrededor de
+        #: ``log10(condicion)``. Con ``1e12`` o más el motor lanza
+        #: :class:`nervi.CondicionamientoError` en vez de devolver resultados.
+        self.condicion: float = float(crudo.get("condicion", float("nan")))
         #: Masa de cada diafragma rígido, concentrada en su maestro: diccionarios
         #: con ``maestro``, ``masa`` ``[mx, my]``, ``centro_masa`` ``[x, y]`` e
         #: ``inercia`` (alrededor del eje vertical por el centro de masa).
