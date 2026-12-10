@@ -31,6 +31,8 @@ Con la Idea 10, *Importar DXF* había quedado apagado en los edificios porque ar
 
 ## Decisiones tomadas
 
+- **CI:** el trabajo *Python* queda fijo en `ubuntu-24.04`. Cuando `ubuntu-latest` empezó a dar `ubuntu-26.04` (10/12/2026), `apt-get` dejó de encontrar `libegl1` y `libosmesa6` y el trabajo falló antes de correr las pruebas.
+
 - **Calco primero** (decisión de Jerónimo, 08/12/2026): sale sin esperar a C13 porque no reconoce nada; solo transforma y dibuja. El reconocimiento recorre y cruza la geometría, así que por la regla de rendimiento irá en Rust con C13.
 - **Qué capas se ven es un estado de la vista**: no se guarda ni se deshace. Importar y quitar un calco sí son pasos de Ctrl+Z.
 - **El calco solo se ve en Modelo**, que es donde se dibuja encima. En Cargas, Cálculo y Dimensionamiento la planta queda limpia.
