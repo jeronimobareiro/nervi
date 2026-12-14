@@ -13,3 +13,4 @@ pub mod columna;
 pub mod cortante;
 pub mod norma;
 pub mod viga;
+pub mod viga_continua;

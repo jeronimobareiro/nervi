@@ -337,6 +337,132 @@ fn candidatas_dos_capas(diametros: &[f64], max_barras: usize) -> Vec<Vec<Vec<usi
 /// Candidata: área, cantidad de barras, capas (índices y diámetros), `d` y `dt`.
 type Candidata = (f64, usize, Vec<Vec<usize>>, Vec<Vec<f64>>, f64, f64);
 
+/// Una disposición posible ya ubicada en la sección: capas (índices), área, `d`,
+/// `dt`, ancho necesario y diámetro mayor.
+#[derive(Clone, Debug)]
+struct Ubicada {
+    capas: Vec<Vec<usize>>,
+    area: f64,
+    d: f64,
+    dt: f64,
+    b_nec: f64,
+    dmax: f64,
+}
+
+/// Las disposiciones posibles de una sección, ordenadas y filtradas por ancho,
+/// que no dependen del momento. Se arman una vez por sección y sirven para
+/// elegir barras con cualquier momento ([`CandidatasViga::elegir`]); da lo mismo
+/// que [`elegir_barras`], que las arma y elige una vez.
+#[derive(Clone, Debug)]
+pub struct CandidatasViga<N: NormaHormigon> {
+    seccion: SeccionViga,
+    mat: MaterialViga<N>,
+    lim: f64,
+    familias: Vec<Vec<Ubicada>>,
+}
+
+impl<N: NormaHormigon> CandidatasViga<N> {
+    pub fn new(
+        seccion: &SeccionViga,
+        mat: &MaterialViga<N>,
+        lim: f64,
+        diametros: &[f64],
+        max_capas: usize,
+        max_barras: usize,
+    ) -> Self {
+        let mut crudas = vec![candidatas_una_capa(diametros, max_barras)];
+        if max_capas == 2 {
+            crudas.push(candidatas_dos_capas(diametros, max_barras));
+        }
+        let familias = crudas
+            .into_iter()
+            .map(|familia| {
+                let mut cands: Vec<Candidata> = familia
+                    .into_iter()
+                    .map(|capas| {
+                        let mm: Vec<Vec<f64>> = capas
+                            .iter()
+                            .map(|c| c.iter().map(|&i| diametros[i]).collect())
+                            .collect();
+                        let (area, d, dt) = geometria(&mm, seccion, &mat.norma);
+                        let n = capas.iter().map(Vec::len).sum();
+                        (area, n, capas, mm, d, dt)
+                    })
+                    .collect();
+                cands.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+                cands
+                    .into_iter()
+                    .filter_map(|(area, _, capas, mm, d, dt)| {
+                        let b_nec = mm
+                            .iter()
+                            .map(|c| ancho_necesario(c, seccion, &mat.norma))
+                            .fold(f64::NEG_INFINITY, f64::max);
+                        if b_nec > seccion.b + 1e-9 {
+                            return None;
+                        }
+                        let dmax = mm
+                            .iter()
+                            .flatten()
+                            .cloned()
+                            .fold(f64::NEG_INFINITY, f64::max);
+                        Some(Ubicada {
+                            capas,
+                            area,
+                            d,
+                            dt,
+                            b_nec,
+                            dmax,
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            seccion: *seccion,
+            mat: *mat,
+            lim,
+            familias,
+        }
+    }
+
+    /// La disposición válida de menor área para `mu` (kN·m), como
+    /// [`elegir_barras`].
+    pub fn elegir(&self, mu: f64) -> Option<Disposicion> {
+        let (seccion, mat, lim) = (&self.seccion, &self.mat, self.lim);
+        // Armadura requerida por altura útil (redondeada a 1e-6 mm), compartida.
+        let mut requerida: HashMap<(i64, i64), Option<ArmaduraSimple>> = HashMap::new();
+        for familia in &self.familias {
+            for c in familia {
+                let clave = ((c.d * 1e6).round() as i64, (c.dt * 1e6).round() as i64);
+                let req = *requerida
+                    .entry(clave)
+                    .or_insert_with(|| armadura_simple(mu, seccion.b, c.d, c.dt, mat, lim).simple);
+                let Some(req) = req else { continue };
+                if c.area < req.as_dis - 1e-9 {
+                    continue;
+                }
+                let r = resistencia(seccion.b, c.d, c.area, mat, 0.0, 0.0, c.dt);
+                if r.phi_mn < mu - 1e-9 || r.eps_t < lim - 1e-12 {
+                    continue;
+                }
+                return Some(Disposicion {
+                    capas: c.capas.clone(),
+                    area: c.area,
+                    d: c.d,
+                    dt: c.dt,
+                    b_nec: c.b_nec,
+                    s_libre: mat
+                        .norma
+                        .separacion_libre_minima(c.dmax, seccion.d_agregado),
+                    as_req: req.as_req,
+                    resistencia: r,
+                });
+            }
+        }
+        None
+    }
+}
+
 /// Elige barras comerciales para `mu` (kN·m) con armadura simple: la disposición
 /// válida de menor área (a igualdad, menos barras), primero en una capa y, solo si
 /// ninguna alcanza y `max_capas` es 2, en dos. Válida: entra en el ancho con la
@@ -351,64 +477,7 @@ pub fn elegir_barras<N: NormaHormigon>(
     max_capas: usize,
     max_barras: usize,
 ) -> Option<Disposicion> {
-    let mut familias = vec![candidatas_una_capa(diametros, max_barras)];
-    if max_capas == 2 {
-        familias.push(candidatas_dos_capas(diametros, max_barras));
-    }
-    // Armadura requerida por altura útil (redondeada a 1e-6 mm), compartida.
-    let mut requerida: HashMap<(i64, i64), Option<ArmaduraSimple>> = HashMap::new();
-    for familia in familias {
-        let mut cands: Vec<Candidata> = familia
-            .into_iter()
-            .map(|capas| {
-                let mm: Vec<Vec<f64>> = capas
-                    .iter()
-                    .map(|c| c.iter().map(|&i| diametros[i]).collect())
-                    .collect();
-                let (area, d, dt) = geometria(&mm, seccion, &mat.norma);
-                let n = capas.iter().map(Vec::len).sum();
-                (area, n, capas, mm, d, dt)
-            })
-            .collect();
-        cands.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-        for (area, _, capas, mm, d, dt) in cands {
-            let b_nec = mm
-                .iter()
-                .map(|c| ancho_necesario(c, seccion, &mat.norma))
-                .fold(f64::NEG_INFINITY, f64::max);
-            if b_nec > seccion.b + 1e-9 {
-                continue;
-            }
-            let clave = ((d * 1e6).round() as i64, (dt * 1e6).round() as i64);
-            let req = *requerida
-                .entry(clave)
-                .or_insert_with(|| armadura_simple(mu, seccion.b, d, dt, mat, lim).simple);
-            let Some(req) = req else { continue };
-            if area < req.as_dis - 1e-9 {
-                continue;
-            }
-            let r = resistencia(seccion.b, d, area, mat, 0.0, 0.0, dt);
-            if r.phi_mn < mu - 1e-9 || r.eps_t < lim - 1e-12 {
-                continue;
-            }
-            let dmax = mm
-                .iter()
-                .flatten()
-                .cloned()
-                .fold(f64::NEG_INFINITY, f64::max);
-            return Some(Disposicion {
-                capas,
-                area,
-                d,
-                dt,
-                b_nec,
-                s_libre: mat.norma.separacion_libre_minima(dmax, seccion.d_agregado),
-                as_req: req.as_req,
-                resistencia: r,
-            });
-        }
-    }
-    None
+    CandidatasViga::new(seccion, mat, lim, diametros, max_capas, max_barras).elegir(mu)
 }
 
 #[cfg(test)]
