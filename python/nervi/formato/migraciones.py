@@ -72,13 +72,20 @@ def fisico_3_a_4(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def historial_1_a_2(datos: Datos) -> Datos:
+    """``historial`` 1 → 2: la versión 2 solo admite dos partes más en cada cambio
+    (``fisico`` y ``edificio``), así que un ``historial.json`` 1 ya es válido como 2
+    y no cambia."""
+    return dict(datos)
+
+
 #: módulo -> versión de origen -> función que lleva a la versión siguiente.
 MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "modelo": {},
     "diseno": {1: diseno_1_a_2, 2: diseno_2_a_3},
     "dinamica": {},
     "proyecto": {},
-    "historial": {},
+    "historial": {1: historial_1_a_2},
     "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3, 3: fisico_3_a_4},
     "edificio": {},
     "calco": {},

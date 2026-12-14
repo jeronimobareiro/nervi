@@ -164,7 +164,8 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
 | Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6): doble clic sobre una columna de la planta o *Columna completa…* de Propiedades | Modelo (`etapas.EMERGENTES`) | `gui.columna.DialogoColumna` | hecho, parte hormigón (U4, 08/12/2026) |
-| Vista previa de una propuesta de la IA | transversal (panel del asistente) | `gui.asistente` | hecho |
+| Vista previa de una propuesta de la IA (solo en las del modelo de barras; las del edificio, el diseño o la dinámica se revisan por su resumen en la tarjeta) | transversal (panel del asistente) | `gui.asistente` | hecho |
+| Configurar en mi IA (registra `nervi-mcp` en la app de IA elegida: Claude Desktop, Claude Code, Gemini CLI, Cursor, VS Code, LM Studio u otra, con copiar configuración) | transversal (panel del asistente, también en el buscador) | `gui.asistente.DialogoConfigurarIA`, `ia.clientes` | hecho (muestra aprobada el 14/12/2026). Solo agrega la entrada `nervi` al archivo de la app elegida, deja `.bak` y no toca un archivo con JSON inválido; el resultado va a la barra de estado y los errores por `avisos` (§3.1) |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
 | Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 corregido el 03/12/2026) |
 | Pantalla de carga al iniciar (Idea 4) | transversal, antes de la ventana | `gui.pantalla_carga` | hecho |

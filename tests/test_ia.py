@@ -17,9 +17,10 @@ import pytest
 from nervi import resultados
 from nervi.design import proyecto as diseno_proyecto
 from nervi.ia.herramientas import (
+    ESCRIBEN,
     NOMBRES,
+    NOMBRES_EDICION,
     NOMBRES_VENTANA,
-    PROPONEN,
     ErrorConsulta,
     FuenteArchivo,
     FuenteProyecto,
@@ -181,10 +182,10 @@ def test_servidor_lista_y_llama(proyecto):
 
     async def probar():
         herramientas = await s.list_tools()
-        assert [t.name for t in herramientas] == [*NOMBRES, *NOMBRES_VENTANA]
+        assert [t.name for t in herramientas] == [*NOMBRES, *NOMBRES_VENTANA, *NOMBRES_EDICION]
         for t in herramientas:
             solo_lectura = t.annotations.model_dump(by_alias=True)["readOnlyHint"]
-            assert solo_lectura is (t.name not in PROPONEN)
+            assert solo_lectura is (t.name not in ESCRIBEN)
         salida = await s.call_tool("leer_nudo", {"nudo": "N2", "resultado": "D"})
         contenido = salida if isinstance(salida, list | tuple) else salida.content
         if isinstance(contenido, tuple):  # SDK 1.x: (contenido, estructurado)

@@ -1,4 +1,4 @@
-# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 1, `fisico` 4 y `edificio` 1, borrador)
+# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 2, `fisico` 4 y `edificio` 1, borrador)
 
 > **Estado: borrador.** Se congela con la primera versión publicada de la GUI (v0.1.0). Hasta entonces se puede cambiar sin migración; después, todo cambio sigue §6.
 >
@@ -98,7 +98,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `diseno` | versión 3 | no | Normas, materiales, criterios y, por barra, tipo de elemento y sección de hormigón (§4b). Solo está si el proyecto tiene datos de diseño. |
 | `dinamica` | versión 1 | no | Casos de los que sale la masa, cantidad de modos y espectros de respuesta del pórtico plano (§4c). Solo está si el proyecto tiene datos de dinámica. |
 | `proyecto` | versión 1 | no | Datos que identifican el proyecto y salen en la carátula de la memoria (§4d). Solo está si se cargó alguno. |
-| `historial` | versión 1 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
+| `historial` | versión 2 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
 | `fisico` | versión 4 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas y muros, con las cargas por planta, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo y el recubrimiento (§4f). Solo está si el proyecto tiene modelo físico. |
 | `edificio` | versión 1 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
 | `calco` | versión 1 | no | Calcos del edificio: capas de un DXF que se ven detrás de una planta para dibujar encima (§4h). No son parte de la estructura. Solo está si el proyecto tiene alguno. |
@@ -264,7 +264,7 @@ Lo escribe **Configuración del proyecto › Datos del proyecto** en la interfaz
 - `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.proyecto.validar`; un error dice `proyecto.json`, la ruta y el motivo.
 
-## 4e. Módulo `historial` (`historial.json`), versión 1
+## 4e. Módulo `historial` (`historial.json`), versión 2
 
 Lo escribe `nervi.proyecto` cuando la persona aplica una **propuesta** de cambio que no hizo ella (un agente de IA, un importador o un complemento), y cuando deshace o rehace uno de esos cambios. Las ediciones a mano no se anotan, y la pila de deshacer no se guarda: vive mientras el proyecto está abierto. Sirve para auditar qué cambió en el proyecto, quién lo propuso y sobre qué modelo.
 
@@ -286,7 +286,7 @@ Lo escribe `nervi.proyecto` cuando la persona aplica una **propuesta** de cambio
 ```
 
 - `fecha`: UTC, `AAAA-MM-DDTHH:MM:SSZ`.
-- `accion` ∈ {`aplicar`, `deshacer`, `rehacer`} y `parte` ∈ {`modelo`, `diseno`, `dinamica`}.
+- `accion` ∈ {`aplicar`, `deshacer`, `rehacer`} y `parte` ∈ {`modelo`, `diseno`, `dinamica`, `fisico`, `edificio`}. La versión 2 suma `fisico` (el edificio) y `edificio` (sus combinaciones y su modal), que desde entonces puede cambiar un agente de IA; un `historial.json` 1 ya es válido como 2 y se migra sin cambios. En un cambio del edificio, `resumen` nombra cada elemento por su código (`Agrega columna C3`, `Cambia viga V2 (seccion)`).
 - `origen`: texto no vacío que dice de dónde vino el cambio, con la forma `tipo: nombre` (`ia: Claude`, `importador: DXF`, `complemento: nombre`). Nunca es `persona`.
 - `descripcion`: lo que dijo quien propuso el cambio (puede estar vacía). `resumen`: qué cambió, en frases cortas con los `id` del usuario (`Agrega N5`, `Cambia B2 (A, I)`, `Cargas en nudos: 1 → 2`), calculado por Nervi y no por quien propuso.
 - `huella_antes` y `huella_despues`: SHA-256 de la parte en forma canónica (claves ordenadas, sin espacios, UTF-8), como `huella_modelo` de [`formato-resultados.md`](formato-resultados.md). En `deshacer` van al revés que en `aplicar`.
@@ -492,6 +492,7 @@ Implementado en `python/nervi/formato/`:
 | `diseno` 3 | 2026-12-01 (borrador) | `normas` reemplaza a `norma`: una norma por familia (cargas, hormigón y acero), §4b y [`normas.md`](normas.md). Migración `diseno_2_a_3`. Archivo de referencia `tests/datos/nrv/diseno-v3.nrv`. |
 | `proyecto` 1 | 2026-11-24 (borrador) | Módulo opcional con los datos de la carátula de la memoria (§4d). Archivo de referencia `tests/datos/nrv/proyecto-v1.nrv`. |
 | `historial` 1 | 2026-11-24 (borrador) | Módulo opcional de auditoría (§4e): cambios propuestos por un agente de IA, un importador o un complemento, con su origen, resumen y huellas. Archivo de referencia `tests/datos/nrv/historial-v1.nrv`. |
+| `historial` 2 | 2026-12-14 (borrador) | `parte` admite `fisico` y `edificio`: los cambios del edificio que hace o propone un agente de IA (`nervi-mcp`). Migración 1 → 2 sin cambios. Archivo de referencia `tests/datos/nrv/historial-v2.nrv`. |
 | `fisico` 1 | 2026-11-25 (borrador) | Módulo opcional con el modelo físico del edificio (§4f): pisos, ejes, materiales, secciones, columnas, vigas, losas macizas y muros. Archivo de referencia `tests/datos/nrv/fisico-v1.nrv`. |
 | `fisico` 2 | 2026-11-27 (borrador) | Cargas por planta (#78): `permanente` y `sobrecarga` opcionales en pisos y losas, y `peso` opcional en materiales. Migración 1 → 2 sin cambios (`fisico_1_a_2`). Archivo de referencia `tests/datos/nrv/fisico-v2.nrv`. |
 | `fisico` 3 | 2026-12-04 (borrador) | Vínculos con la fundación (`apoyo`, `resortes`) de columnas y muros y articulaciones en los extremos de vigas y columnas (tarea C4). Migración 2 → 3 sin cambios (`fisico_2_a_3`). Archivo de referencia `tests/datos/nrv/fisico-v3.nrv`. |

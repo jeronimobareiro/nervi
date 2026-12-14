@@ -609,7 +609,7 @@ def test_app_de_ia_con_la_ventana_abierta(ventana, qtbot, tmp_path, monkeypatch)
     import sys
 
     pytest.importorskip("mcp")
-    from nervi.ia.herramientas import NOMBRES, NOMBRES_VENTANA
+    from nervi.ia.herramientas import NOMBRES, NOMBRES_EDICION, NOMBRES_VENTANA
 
     monkeypatch.setenv("NERVI_CANAL", str(tmp_path / "canal.json"))
     ventana.conectar_ia(True)
@@ -664,7 +664,7 @@ def test_app_de_ia_con_la_ventana_abierta(ventana, qtbot, tmp_path, monkeypatch)
         proceso.stderr.close()
     assert "error" not in r, r.get("error")
     lista, nudo = r["valor"]
-    assert [t["name"] for t in lista] == [*NOMBRES, *NOMBRES_VENTANA]
+    assert [t["name"] for t in lista] == [*NOMBRES, *NOMBRES_VENTANA, *NOMBRES_EDICION]
     datos = json.loads(nudo["result"]["content"][0]["text"])
     assert datos == ventana.canal.herramientas.leer_nudo("N2", "D")
 
@@ -843,7 +843,7 @@ def test_panel_del_asistente(ventana, qtbot, tmp_path, monkeypatch):
     assert any(t.startswith("de Claude Desktop") for t in textos)
 
     dialogo = panel.vista_previa(s.propuestas[0].id)
-    assert dialogo.isVisible() and dialogo._sesion.modelo["nudos"][1]["y"] == m["nudos"][1]["y"]
+    assert dialogo.isVisible() and dialogo.sesion.modelo["nudos"][1]["y"] == m["nudos"][1]["y"]
     assert s.modelo["nudos"][1]["y"] != m["nudos"][1]["y"]  # la vista previa no aplica
     dialogo.close()
 
