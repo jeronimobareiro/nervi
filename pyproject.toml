@@ -29,6 +29,7 @@ ia = ["mcp>=1.2,<3"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
+    "mypy==2.3.1",  # MIT; verificación de tipos (fija: ver [tool.mypy])
     "pytest-qt>=4.4",
     "tomli>=2; python_version < '3.11'",
     "reportlab>=4",
@@ -52,13 +53,102 @@ features = ["pyo3/extension-module"]
 testpaths = ["tests"]
 qt_api = "pyside6"
 
+[tool.mypy]
+# Verificación de tipos (regla de uso seguro de Python, 14/12/2026). En la CI corre
+# con mypy fijo (ver .github/workflows/ci.yml) para que una versión nueva no cambie
+# el resultado sin que nadie lo decida.
+files = ["python/nervi"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+# Bibliotecas sin anotaciones de tipos; `nervi._core` es el módulo de Rust.
+module = ["nervi._core", "reportlab.*", "pyvista.*", "pyvistaqt.*", "vtk.*", "vtkmodules.*", "mcp.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Deuda de tipos (14/12/2026): módulos con errores de mypy pendientes. Quien toque
+# uno lo deja sin errores y lo saca de la lista; no se agregan módulos nuevos.
+module = [
+    "nervi.design.aci318.columna",
+    "nervi.design.aci318.cortante",
+    "nervi.design.aci318.servicio",
+    "nervi.design.edificio",  # llegó con C5 tanda 2b, en paralelo a la regla
+    "nervi.design.proyecto",
+    "nervi.dinamica",
+    "nervi.dinamica_plana",
+    "nervi.edicion",
+    "nervi.formato.historial",
+    "nervi.formato.modelo",
+    "nervi.gui.ajustes",
+    "nervi.gui.app",
+    "nervi.gui.arbol",
+    "nervi.gui.asistente",
+    "nervi.gui.avisos",
+    "nervi.gui.brujula",
+    "nervi.gui.canal",
+    "nervi.gui.columna",
+    "nervi.gui.consola",
+    "nervi.gui.dibujo",
+    "nervi.gui.dibujo_calculo",
+    "nervi.gui.dinamica",
+    "nervi.gui.diseno",
+    "nervi.gui.edificio",
+    "nervi.gui.escena3d",
+    "nervi.gui.estilo",
+    "nervi.gui.generacion",
+    "nervi.gui.iconos",
+    "nervi.gui.importar",
+    "nervi.gui.marco",
+    "nervi.gui.navegacion",
+    "nervi.gui.paleta",
+    "nervi.gui.paneles",
+    "nervi.gui.pantalla_carga",
+    "nervi.gui.resultados_edificio",
+    "nervi.gui.revision",
+    "nervi.gui.tablas",
+    "nervi.gui.ventana",
+    "nervi.gui.vista2d",
+    "nervi.gui.vista3d",
+    "nervi.ia.herramientas",
+    "nervi.ia.servidor",
+    "nervi.idealizacion",
+    "nervi.memoria.analisis",
+    "nervi.memoria.dinamica",
+    "nervi.memoria.documento",
+    "nervi.memoria.marca",
+    "nervi.memoria.pdf",
+    "nervi.modelo",
+    "nervi.modelo3d",
+    "nervi.proyecto",
+    "nervi.reparto",
+    "nervi.revision_geometria",
+]
+ignore_errors = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "RUF"]
-ignore = ["E741"]  # l, I: notación estándar en estructuras
+# Uso seguro e idiomático de Python (regla del proyecto, 14/12/2026; CONTRIBUTING.md
+# §Rust y Python seguros):
+#   BLE      excepciones atrapadas a ciegas (`except Exception`/`BaseException`)
+#   S110/112 `try`-`except`-`pass`/`continue` (excepciones tragadas; E722: `except:`)
+#   S102/307 `exec`/`eval`
+#   PGH      `# type: ignore` y `# noqa` sin decir qué regla callan
+#   PLW0603  `global` para modificar estado del módulo
+#   ANN      tipado explícito de argumentos y retornos (no en tests/)
+# Una excepción puntual lleva `# noqa: REGLA` con el motivo en la misma línea.
+select = [
+    "E", "F", "I", "B", "UP", "RUF",
+    "BLE", "S102", "S307", "S110", "S112", "PGH", "PLW0603", "ANN",
+]
+ignore = [
+    "E741",    # l, I: notación estándar en estructuras
+    "ANN401",  # `Any` explícito es tipado explícito
+]
 
 [tool.ruff.lint.per-file-ignores]
 # La interfaz muestra tipografía española a propósito: − (signo menos), › (separador).
@@ -67,13 +157,82 @@ ignore = ["E741"]  # l, I: notación estándar en estructuras
 # La memoria escribe símbolos de ingeniería a propósito: α, Δ, ×, − (y los traduce a la fuente Symbol).
 "python/nervi/memoria/*" = ["RUF001", "RUF002"]  # hoja de estilos Qt, una regla por línea
 # Notación de la norma en columnas: ρ (cuantía) y − (signo menos) en fórmulas y mensajes.
-"python/nervi/design/aci318/columna.py" = ["RUF001", "RUF002"]
+"python/nervi/design/aci318/columna.py" = ["ANN", "RUF001", "RUF002"]
 "python/nervi/design/aci318/__init__.py" = ["RUF002"]
 "tests/test_design_columnas_aci318.py" = ["RUF001", "RUF002", "RUF003"]
 # El diseño arma textos para la interfaz y la memoria: × (sección) y − (momento negativo).
-"python/nervi/design/proyecto.py" = ["RUF001"]
+"python/nervi/design/proyecto.py" = ["ANN", "RUF001"]
 "python/nervi/design/edificio.py" = ["RUF001"]
 "tests/test_diseno_proyecto.py" = ["RUF001"]
+# Las pruebas no se anotan: pytest inyecta los fixtures por nombre.
+"tests/*" = ["ANN"]
+# Deuda de tipado (14/12/2026): archivos que todavía tienen funciones sin anotar
+# (los de arriba que llevan "ANN" también). Quien toque uno lo anota entero y lo
+# saca de la lista; no se agregan archivos nuevos.
+"examples/edificio_diafragma_3d.py" = ["ANN"]
+"examples/modal_espectro_3d.py" = ["ANN"]
+"python/nervi/design/aci318/cortante.py" = ["ANN"]
+"python/nervi/design/aci318/detalle.py" = ["ANN"]
+"python/nervi/design/aci318/servicio.py" = ["ANN"]
+"python/nervi/dinamica.py" = ["ANN"]
+"python/nervi/dinamica_plana.py" = ["ANN"]
+"python/nervi/enganche.py" = ["ANN"]
+"python/nervi/fisico.py" = ["ANN"]
+"python/nervi/formato/calco.py" = ["ANN"]
+"python/nervi/formato/contenedor.py" = ["ANN"]
+"python/nervi/formato/dinamica.py" = ["ANN"]
+"python/nervi/formato/diseno.py" = ["ANN"]
+"python/nervi/formato/edificio.py" = ["ANN"]
+"python/nervi/formato/fisico.py" = ["ANN"]
+"python/nervi/formato/historial.py" = ["ANN"]
+"python/nervi/formato/modelo.py" = ["ANN"]
+"python/nervi/generacion.py" = ["ANN"]
+"python/nervi/gui/ajustes.py" = ["ANN"]
+"python/nervi/gui/app.py" = ["ANN"]
+"python/nervi/gui/arbol.py" = ["ANN"]
+"python/nervi/gui/asistente.py" = ["ANN"]
+"python/nervi/gui/avisos.py" = ["ANN"]
+"python/nervi/gui/brujula.py" = ["ANN"]
+"python/nervi/gui/camara3d.py" = ["ANN"]
+"python/nervi/gui/canal.py" = ["ANN"]
+"python/nervi/gui/columna.py" = ["ANN"]
+"python/nervi/gui/dibujo.py" = ["ANN"]
+"python/nervi/gui/dibujo_calculo.py" = ["ANN"]
+"python/nervi/gui/dinamica.py" = ["ANN"]
+"python/nervi/gui/diseno.py" = ["ANN"]
+"python/nervi/gui/edificio.py" = ["ANN"]
+"python/nervi/gui/escena3d.py" = ["ANN"]
+"python/nervi/gui/etapas.py" = ["ANN"]
+"python/nervi/gui/generacion.py" = ["ANN"]
+"python/nervi/gui/importar.py" = ["ANN"]
+"python/nervi/gui/marco.py" = ["ANN"]
+"python/nervi/gui/navegacion.py" = ["ANN"]
+"python/nervi/gui/paleta.py" = ["ANN"]
+"python/nervi/gui/paneles.py" = ["ANN"]
+"python/nervi/gui/pantalla_carga.py" = ["ANN"]
+"python/nervi/gui/resultados_edificio.py" = ["ANN"]
+"python/nervi/gui/revision.py" = ["ANN"]
+"python/nervi/gui/tablas.py" = ["ANN"]
+"python/nervi/gui/ventana.py" = ["ANN"]
+"python/nervi/gui/vista2d.py" = ["ANN"]
+"python/nervi/gui/vista3d.py" = ["ANN"]
+"python/nervi/ia/canal.py" = ["ANN"]
+"python/nervi/ia/herramientas.py" = ["ANN"]
+"python/nervi/ia/servidor.py" = ["ANN"]
+"python/nervi/idealizacion.py" = ["ANN"]
+"python/nervi/importar/dxf.py" = ["ANN"]
+"python/nervi/memoria/dinamica.py" = ["ANN"]
+"python/nervi/memoria/marca.py" = ["ANN"]
+"python/nervi/memoria/pdf.py" = ["ANN"]
+"python/nervi/modelo3d.py" = ["ANN"]
+"python/nervi/proyecto.py" = ["ANN"]
+"python/nervi/reparto.py" = ["ANN"]
+"python/nervi/resultados.py" = ["ANN"]
+"python/nervi/revision_geometria.py" = ["ANN"]
+"python/nervi/seleccion.py" = ["ANN"]
+"scripts/medir_enganche.py" = ["ANN"]
+"scripts/medir_generacion.py" = ["ANN"]
+"scripts/verificar_bitacora.py" = ["ANN"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["nervi"]

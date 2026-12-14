@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Pruebas de la geometría en planta de las herramientas de dibujo (`nervi_core::planta`).
 
 use nervi_core::planta::{

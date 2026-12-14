@@ -223,7 +223,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 2 | Flexión de vigas: `viga_resistencia`, `viga_armadura_simple` y `viga_elegir_barras` (antes en Python, mismos resultados). Las funciones de columnas no cambian. |
 | 2 (ampliación compatible) | Cortante de vigas: `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima` (antes en Python, mismos resultados bit a bit; entrada 2026-12-10-02). Son funciones nuevas y las demás no cambian, así que no sube la versión. |
 | 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
-| 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-02). |
+| 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-04). |
 
 # Reparto de losas (`repartir_losas`)
 

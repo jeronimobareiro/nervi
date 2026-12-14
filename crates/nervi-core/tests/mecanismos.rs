@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Diagnóstico de mecanismos (issue #9): casos con mecanismo conocido que deben
 //! informar el nudo y el GDL correctos.
 //!

@@ -15,3 +15,6 @@ crate-type = ["cdylib"]
 nervi-core = { path = "../nervi-core" }
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 numpy = "0.30"
+
+[lints]
+workspace = true

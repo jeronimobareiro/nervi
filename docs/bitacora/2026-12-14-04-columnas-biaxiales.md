@@ -1,4 +1,4 @@
-# 2026-12-14-02 · Columnas biaxiales por tramo del edificio (C5, tanda 3)
+# 2026-12-14-04 · Columnas biaxiales por tramo del edificio (C5, tanda 3)
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro
@@ -16,6 +16,7 @@ Seguir C5 por tandas: diseñar las columnas del edificio a flexocompresión biax
 - `python/nervi/design/aci318/columna.py`: `_lote_candidatas` arma las candidatas y el lote para Rust; lo usan `elegir_armadura_columna` (sin cambios de resultado) y el edificio.
 - `python/nervi/design/edificio.py`: `disenar_columnas(mc, res, mf, diseno=None, ids=None)`. Por cada barra de cada columna física toma la sección del tramo (rectangular o circular), el `f'c` de su material, `pandeo = [kx, ky]` y el recubrimiento de la columna (o `k = 1` y el de los criterios), arma las solicitaciones con `aci318.columna.solicitaciones_columna` (todas las estaciones de todas las combinaciones resueltas y los momentos magnificados si es esbelta, con `βdns` del caso `D`) y elige y verifica todo en un solo llamado a Rust. Los diagramas se cortan por rangos y se pasan a kN y m (`_VistaResultados`), sin filtrar todas las estaciones por cada barra. Devuelve `DisenoColumnaFisica` con un `TramoColumnaDiseno` por tramo: pisos, sección, el `aci318.DisenoColumna` completo, verificaciones (flexocompresión, compresión axial y cuantías), estado y mensajes.
 - `scripts/medir_modelo_calculo.py --resolver` mide además el diseño de todos los tramos de columna.
+- Al unir `main` (entrada 2026-12-14-02, Rust y Python seguros): `edificio.py` quedó anotado entero y salió de la lista de deuda de tipado de `pyproject.toml`, y `columnas_tramos` convierte los índices con `try_from` en vez de `as`.
 
 ## Cómo se verificó
 

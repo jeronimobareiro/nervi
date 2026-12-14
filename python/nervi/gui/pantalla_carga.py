@@ -85,11 +85,12 @@ def completos(fraccion: float) -> int:
 
 
 def version() -> str:
-    try:
-        from importlib.metadata import version as _version
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _version
 
+    try:
         return _version("nervi")
-    except Exception:  # sin metadatos (por ejemplo, desde el código fuente)
+    except PackageNotFoundError:  # sin metadatos (por ejemplo, desde el código fuente)
         return "0.1.0"
 
 

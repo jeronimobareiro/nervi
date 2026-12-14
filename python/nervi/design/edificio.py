@@ -36,7 +36,9 @@ la unidad de longitud del modelo. La norma de hormigón es la del proyecto
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -54,6 +56,11 @@ from .aci318.flexion import (
 )
 from .aci318.materiales import Materiales, avisar
 from .proyecto import Verificacion, diametros_columna, norma_hormigon
+
+if TYPE_CHECKING:
+    from ..fisico import ModeloFisico
+    from ..idealizacion import ModeloCalculo
+    from ..modelo3d import ResultadoCaso3D, Resultados3D
 
 #: Separación mínima y paso de los estribos, mm (los de ``elegir_estribos``).
 S_MIN_ESTRIBOS = 75.0
@@ -121,7 +128,7 @@ class DisenoVigaFisica:
         return max((v.relacion for v in self.verificaciones), default=None)
 
 
-def _disposicion(t, diametros) -> DisposicionBarras:
+def _disposicion(t: tuple, diametros: Sequence[int]) -> DisposicionBarras:
     indices, area, d, dt, b_nec, s_libre, as_req, r = t
     return DisposicionBarras(
         capas=tuple(tuple(diametros[i] for i in capa) for capa in indices),
@@ -137,9 +144,9 @@ def _disposicion(t, diametros) -> DisposicionBarras:
 
 
 def disenar_vigas(
-    mc,
-    resultados,
-    mf,
+    mc: ModeloCalculo,
+    resultados: Resultados3D,
+    mf: ModeloFisico,
     diseno: dict | None = None,
     ids: list[int] | None = None,
     *,
@@ -253,12 +260,21 @@ def disenar_vigas(
 
 
 def _armar(
-    r: DisenoVigaFisica, apoyos, inferior, cortante, env, eje_s, diametros, c, fl, fy
+    r: DisenoVigaFisica,
+    apoyos: list,
+    inferior: list,
+    cortante: list,
+    env: dict[str, np.ndarray],
+    eje_s: np.ndarray,
+    diametros: Sequence[int],
+    c: dict[str, Any],
+    fl: float,
+    fy: float,
 ) -> None:
     flex = "ACI 318-19 §9.5.1.1, §22.2"
     mat = Materiales(fc=r.fc, fy=float(fy))
 
-    def seccion(cara: str, t, comb_clave: str) -> SeccionFlexion:
+    def seccion(cara: str, t: tuple, comb_clave: str) -> SeccionFlexion:
         mu, k, requerida, disp = t
         d = _disposicion(disp, diametros) if disp is not None else None
         return SeccionFlexion(cara, mu, float(eje_s[k]), str(env[comb_clave][k]), requerida, d)
@@ -357,7 +373,7 @@ class _Diagramas:
     estaciones vienen agrupadas por barra) y pasados a kN y m, con la misma
     interfaz que :meth:`nervi.modelo3d.ResultadoCaso3D.diagrama`."""
 
-    def __init__(self, caso, n_barras: int, fl: float) -> None:
+    def __init__(self, caso: ResultadoCaso3D, n_barras: int, fl: float) -> None:
         d = caso.diagramas
         self._lim = np.searchsorted(d["barra"], np.arange(n_barras + 1))
         self._d = {k: d[k] for k in ("x", "N", "Mz", "My")}
@@ -378,7 +394,7 @@ class _VistaResultados:
 
     ejes = None  # pórtico espacial
 
-    def __init__(self, res, casos, n_barras: int, fl: float) -> None:
+    def __init__(self, res: Resultados3D, casos: Sequence[str], n_barras: int, fl: float) -> None:
         self.combinaciones = list(res.combinaciones)
         self._factores = {n: res.factores(n) for n in self.combinaciones}
         self._d = {n: _Diagramas(res[n], n_barras, fl) for n in [*self.combinaciones, *casos]}
@@ -441,9 +457,9 @@ SUPUESTOS_COLUMNAS = (
 
 
 def disenar_columnas(
-    mc,
-    resultados,
-    mf,
+    mc: ModeloCalculo,
+    resultados: Resultados3D,
+    mf: ModeloFisico,
     diseno: dict | None = None,
     ids: list[int] | None = None,
 ) -> list[DisenoColumnaFisica]:

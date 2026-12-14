@@ -314,17 +314,21 @@ pub fn columnas_tramos<'py>(
     let mut tramos = Vec::with_capacity(t);
     for k in 0..t {
         let (f, a, b) = (familia[k], inicio[k], inicio[k + 1]);
-        if f < 0 || f as usize >= fams.len() {
-            return Err(PyValueError::new_err(format!("familia {f} fuera de rango")));
-        }
-        if a < 0 || b < a || b as usize > s.len() {
-            return Err(PyValueError::new_err(format!(
-                "solicitaciones {a}..{b} del tramo {k} fuera de rango"
-            )));
-        }
+        let f = usize::try_from(f)
+            .ok()
+            .filter(|&f| f < fams.len())
+            .ok_or_else(|| PyValueError::new_err(format!("familia {f} fuera de rango")))?;
+        let rango = match (usize::try_from(a), usize::try_from(b)) {
+            (Ok(a), Ok(b)) if a <= b && b <= s.len() => a..b,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "solicitaciones {a}..{b} del tramo {k} fuera de rango"
+                )))
+            }
+        };
         tramos.push(TramoColumna {
-            familia: f as usize,
-            solicitaciones: a as usize..b as usize,
+            familia: f,
+            solicitaciones: rango,
         });
     }
     let r = py.detach(|| disenar_tramos(&fams, &tramos, &s));
@@ -337,7 +341,7 @@ pub fn columnas_tramos<'py>(
     );
     let mut elegida = Vec::with_capacity(t);
     for (tr, res) in tramos.iter().zip(&r) {
-        elegida.push(res.elegida.map_or(-1, |k| k as i64));
+        elegida.push(res.elegida.map_or(Ok(-1), crate::indice_i64)?);
         for (i, x) in tr.solicitaciones.clone().zip(&res.razones) {
             phi_mn[i] = x.phi_mn;
             momento[i] = x.momento;
@@ -603,21 +607,25 @@ fn tupla_disposicion(x: &Disposicion) -> TuplaDisposicion {
 }
 
 fn rangos(nombre: &str, offsets: &[i64], total: usize) -> PyResult<Vec<std::ops::Range<usize>>> {
-    if offsets.is_empty() || offsets[0] != 0 || *offsets.last().unwrap() as usize != total {
-        return Err(PyValueError::new_err(format!(
+    let extremos = || {
+        PyValueError::new_err(format!(
             "'{nombre}' tiene que empezar en 0 y terminar en {total}"
-        )));
+        ))
+    };
+    let (Some(&primero), Some(&ultimo)) = (offsets.first(), offsets.last()) else {
+        return Err(extremos());
+    };
+    if primero != 0 || usize::try_from(ultimo).ok() != Some(total) {
+        return Err(extremos());
     }
     offsets
         .windows(2)
-        .map(|w| {
-            if w[1] <= w[0] {
-                Err(PyValueError::new_err(format!(
-                    "'{nombre}' tiene que crecer estrictamente"
-                )))
-            } else {
-                Ok(w[0] as usize..w[1] as usize)
-            }
+        .map(|w| match (usize::try_from(w[0]), usize::try_from(w[1])) {
+            // Empieza en 0 y crece estrictamente: ningún extremo es negativo.
+            (Ok(a), Ok(b)) if b > a => Ok(a..b),
+            _ => Err(PyValueError::new_err(format!(
+                "'{nombre}' tiene que crecer estrictamente"
+            ))),
         })
         .collect()
 }

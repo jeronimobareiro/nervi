@@ -1,13 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Estilo del sitio de Nervi: claro, plano y sobrio, con un solo color de acento,
-   coherente con la interfaz de escritorio. Colores de marca en especificación §1. */
+   coherente con la interfaz de escritorio. Los colores son los de los temas
+   "A · Claro preciso" y "B · Nocturno Nervi" de python/nervi/gui/estilo.py
+   (docs/diseno-interfaz.md); los de la marca, en especificación §1. */
 
 @import url("https://fonts.googleapis.com/css2?family=Archivo:wght@600&display=swap");
 
 :root {
-  --nv-acento: #1d4ed8;
-  --nv-tinta: #0f172a;
-  --nv-linea: #e2e8f0;
+  --nv-acento: #2563eb;
+  --nv-tinta: #14171c;
+  --nv-linea: #dfe3e8;
+  --nv-primario: #14171c;
+  --nv-primario-hover: #2b3038;
+  --nv-sobre-primario: #ffffff;
+  --nv-tenue: #6b7280;
+  --nv-panel: #ffffff;
+  --nv-fondo: #f4f5f7;
+  /* Tonos del isotipo (sombra, luz, frente) y trazo del patrón de la portada. */
+  --nv-tono-0: #1e3a8a;
+  --nv-tono-1: #93c5fd;
+  --nv-tono-2: #3b82f6;
+  --nv-trazo: #2563eb;
 }
 
 [data-md-color-scheme="default"] {
@@ -28,7 +41,15 @@
 
 [data-md-color-scheme="slate"] {
   --nv-acento: #93c5fd;
-  --nv-linea: #1e293b;
+  --nv-linea: #1f2c47;
+  --nv-primario: #3b82f6;
+  --nv-primario-hover: #60a5fa;
+  --nv-sobre-primario: #ffffff;
+  --nv-tenue: #7184a3;
+  --nv-panel: #0f172a;
+  --nv-fondo: #0b132b;
+  --nv-tono-1: #00e5ff;
+  --nv-trazo: #3b82f6;
   --md-hue: 222;
   --md-default-bg-color: #0b132b;
   --md-primary-fg-color: #0b132b;
@@ -78,13 +99,18 @@
   font-weight: 600;
   padding: 0.5em 1.4em;
 }
+/* Botón de la acción principal: negro en el tema claro y azul en el oscuro, como el
+   botón primario de la interfaz. */
 .md-typeset .md-button--primary {
-  background-color: var(--nv-acento);
-  border-color: var(--nv-acento);
-  color: #ffffff;
+  background-color: var(--nv-primario);
+  border-color: var(--nv-primario);
+  color: var(--nv-sobre-primario);
 }
-[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
-  color: #0b132b;
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  background-color: var(--nv-primario-hover);
+  border-color: var(--nv-primario-hover);
+  color: var(--nv-sobre-primario);
 }
 .md-typeset .md-button:not(.md-button--primary) {
   color: var(--md-default-fg-color);
@@ -104,16 +130,32 @@
   border-radius: 6px;
 }
 
-/* Portada. */
+/* Portada: el patrón de isotipos de la pantalla de carga a la izquierda y el rótulo
+   alineado a la derecha, como en la pantalla de carga de la aplicación. */
 .nv-portada {
-  text-align: center;
-  max-width: 38rem;
-  margin: 2.5rem auto 2rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 2rem;
+  align-items: center;
+  max-width: 52rem;
+  margin: 1.5rem auto 2rem;
+}
+.nv-portada .nv-rotulo {
+  text-align: right;
+}
+.nv-portada .nv-sobretitulo {
+  margin: 0 0 0.6rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-acento);
 }
 .nv-portada .nv-logo {
-  width: 15rem;
-  max-width: 70%;
-  margin-bottom: 0.5rem;
+  width: 17rem;
+  max-width: 80%;
+  margin-bottom: 0.3rem;
 }
 .nv-portada .nv-lema {
   font-family: "Archivo", var(--md-text-font-family), sans-serif;
@@ -122,9 +164,230 @@
   line-height: 1.35;
   color: var(--md-default-fg-color);
 }
-.nv-portada .md-button {
-  margin: 0.3rem;
+.nv-portada .nv-rotulo > p:not(.nv-lema):not(.nv-sobretitulo) {
+  margin-left: auto;
+  max-width: 32rem;
 }
+.nv-portada .md-button {
+  margin: 0.3rem 0 0.3rem 0.5rem;
+}
+
+/* Patrón de isotipos (lo dibuja js/portada.js): triángulo de 21 isotipos, la fila f con
+   6 − f, por diagonales desde la esquina superior izquierda. Primero se ven como
+   contornos tenues; después cada uno se traza en azul, se rellena y el trazo se apaga
+   (los tiempos de la pantalla de carga: 0,45 s, 0,4 s desde 0,4 s y 0,3 s). */
+.nv-patron svg {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  height: auto;
+  overflow: visible;
+}
+.nv-isotipo {
+  opacity: var(--nv-opacidad);
+}
+.nv-cara {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.nv-isotipo-contorno .nv-cara {
+  fill: none;
+  stroke: var(--nv-tenue);
+  stroke-opacity: 0.45;
+  stroke-width: 0.8px;
+}
+.nv-isotipo-lleno .nv-cara {
+  stroke: var(--nv-trazo);
+  stroke-width: 1px;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  fill-opacity: 0;
+  animation:
+    nv-trazar 0.45s ease-out var(--nv-demora) forwards,
+    nv-rellenar 0.4s ease-out calc(var(--nv-demora) + 0.4s) forwards,
+    nv-apagar 0.3s ease-out calc(var(--nv-demora) + 0.85s) forwards;
+}
+.nv-tono-0 {
+  fill: var(--nv-tono-0);
+}
+.nv-tono-1 {
+  fill: var(--nv-tono-1);
+}
+.nv-tono-2 {
+  fill: var(--nv-tono-2);
+}
+@keyframes nv-trazar {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes nv-rellenar {
+  to {
+    fill-opacity: 1;
+  }
+}
+@keyframes nv-apagar {
+  to {
+    stroke-opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-isotipo-lleno .nv-cara {
+    animation: none;
+    fill-opacity: 1;
+    stroke-opacity: 0;
+  }
+}
+
+/* Visor: carrusel con una lámina por vista de la aplicación. Sin JavaScript es una
+   tira que se desliza; con js/portada.js suma etapas, flechas y contador. */
+.md-typeset .nv-visor {
+  margin: 1rem 0 2.5rem;
+}
+.md-typeset .nv-visor-etapas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+  margin-bottom: 0.9rem;
+}
+.md-typeset .nv-visor-etapas button {
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+}
+.md-typeset .nv-visor-etapas button:hover {
+  color: var(--md-default-fg-color);
+}
+.md-typeset .nv-visor-etapas button[aria-pressed="true"] {
+  color: var(--nv-acento);
+  border-bottom-color: var(--nv-acento);
+}
+.md-typeset .nv-visor-etapas .nv-paso {
+  color: var(--md-default-fg-color--lighter);
+  font-weight: 400;
+  margin-left: 0.25rem;
+  user-select: none;
+}
+.md-typeset .nv-visor-pista {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border: 1px solid var(--nv-linea);
+  border-radius: 8px;
+  background: var(--nv-fondo);
+}
+.md-typeset .nv-visor-pista::-webkit-scrollbar {
+  display: none;
+}
+.md-typeset .nv-visor-pista:focus-visible {
+  outline: 2px solid var(--nv-acento);
+  outline-offset: 2px;
+}
+.md-typeset .nv-visor-lamina {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  margin: 0;
+}
+.md-typeset .nv-visor-lamina img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1440 / 900;
+}
+.md-typeset .nv-visor-lamina figcaption {
+  max-width: none;
+  margin: 0;
+  padding: 0.8rem 1.1rem 0.9rem;
+  text-align: left;
+  font-style: normal;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  border-top: 1px solid var(--nv-linea);
+  background: var(--nv-panel);
+}
+.md-typeset .nv-visor-lamina figcaption strong {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--md-default-fg-color);
+}
+.md-typeset .nv-visor-etapa {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--nv-acento);
+}
+.md-typeset .nv-visor-controles {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+}
+.md-typeset .nv-visor-listo .nv-visor-controles {
+  display: flex;
+}
+.md-typeset .nv-visor-controles button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--nv-linea);
+  border-radius: 6px;
+  background: var(--nv-panel);
+  color: var(--md-default-fg-color);
+  cursor: pointer;
+}
+.md-typeset .nv-visor-controles button:hover:not(:disabled) {
+  border-color: var(--nv-acento);
+  color: var(--nv-acento);
+}
+.md-typeset .nv-visor-controles button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.md-typeset .nv-visor-controles svg {
+  width: 1rem;
+  height: 1rem;
+}
+.md-typeset .nv-visor-contador {
+  min-width: 4rem;
+  text-align: center;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-default-fg-color--light);
+}
+
+@media screen and (max-width: 44.9375em) {
+  .nv-portada {
+    grid-template-columns: 1fr;
+    gap: 0;
+    margin-top: 1.5rem;
+  }
+  .nv-portada .nv-patron {
+    position: absolute;
+    top: -0.5rem;
+    left: -0.5rem;
+    width: 6.5rem;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .nv-portada .nv-rotulo {
+    position: relative;
+    padding-top: 7rem;
+  }
+}
+
 [data-md-color-scheme="default"] .nv-oscuro,
 [data-md-color-scheme="slate"] .nv-claro,
 [data-md-color-scheme="default"] .md-typeset img.nv-oscuro,

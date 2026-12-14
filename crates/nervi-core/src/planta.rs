@@ -19,6 +19,7 @@
 //! y Overmars, *Computational Geometry*, 3.ª ed., §2.2). Si la cara es la exterior
 //! (área con signo negativa) no hay paño. Las islas dentro del paño no cuentan.
 
+use crate::numeros::piso_i64;
 use std::collections::HashMap;
 
 fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
@@ -113,10 +114,7 @@ impl Vertices {
     }
 
     fn celda(&self, p: [f64; 2]) -> (i64, i64) {
-        (
-            (p[0] / self.tol).floor() as i64,
-            (p[1] / self.tol).floor() as i64,
-        )
+        (piso_i64(p[0] / self.tol), piso_i64(p[1] / self.tol))
     }
 
     fn indice(&mut self, p: [f64; 2]) -> usize {
@@ -496,7 +494,7 @@ fn celdas(puntos: &[[f64; 2]], tol: f64) -> (f64, HashMap<(i64, i64), Vec<usize>
     let lado = tol.max(f64::MIN_POSITIVE);
     let mut c: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (k, p) in puntos.iter().enumerate() {
-        c.entry(((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64))
+        c.entry((piso_i64(p[0] / lado), piso_i64(p[1] / lado)))
             .or_default()
             .push(k);
     }
@@ -510,7 +508,7 @@ pub fn nudos_cercanos(puntos: &[[f64; 2]], tol: f64) -> Vec<(usize, usize)> {
     let (lado, c) = celdas(puntos, tol);
     let mut pares = Vec::new();
     for (i, p) in puntos.iter().enumerate() {
-        let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+        let (ci, cj) = (piso_i64(p[0] / lado), piso_i64(p[1] / lado));
         for di in -1..=1 {
             for dj in -1..=1 {
                 if let Some(v) = c.get(&(ci + di, cj + dj)) {
@@ -546,7 +544,7 @@ pub fn agrupar(puntos: &[[f64; 2]], tol: f64) -> Vec<usize> {
     }
     let (lado, c) = celdas(puntos, tol);
     for (i, p) in puntos.iter().enumerate() {
-        let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+        let (ci, cj) = (piso_i64(p[0] / lado), piso_i64(p[1] / lado));
         for di in -1..=1 {
             for dj in -1..=1 {
                 if let Some(v) = c.get(&(ci + di, cj + dj)) {
@@ -666,7 +664,7 @@ pub fn puntos_sin_apoyo(
     (0..puntos.len())
         .filter(|&i| {
             let p = puntos[i];
-            let (ci, cj) = ((p[0] / lado).floor() as i64, (p[1] / lado).floor() as i64);
+            let (ci, cj) = (piso_i64(p[0] / lado), piso_i64(p[1] / lado));
             let en_punto = (-1..=1).any(|di| {
                 (-1..=1).any(|dj| {
                     c.get(&(ci + di, cj + dj))

@@ -9,6 +9,7 @@ use nervi_core::espacial::{
     CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, PuntoEnvolvente3d,
     ResultadosCaso3d, ResultadosModal3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
 };
+use nervi_core::numeros::piso_usize;
 use nervi_core::{
     analizar, Barra, CargaBarra, CasoCarga, Ejes, ErrorNervi, Modelo, TipoCargaBarra,
 };
@@ -51,7 +52,7 @@ create_exception!(
 /// Convierte el error del núcleo. `MecanismoError` lleva además los atributos
 /// `nudo` y `gdl` (`None` si no se pudo localizar) y `modos`, una lista de modos,
 /// cada uno una lista de `(nudo, gdl, valor)` (ver `docs/contrato-datos.md`).
-fn error_a_python(py: Python<'_>, e: ErrorNervi) -> PyErr {
+pub(crate) fn error_a_python(py: Python<'_>, e: ErrorNervi) -> PyErr {
     let texto = e.to_string();
     let (ubicacion, modos) = match e {
         ErrorNervi::ModeloInvalido(_) => return PyValueError::new_err(texto),
@@ -102,7 +103,22 @@ fn indice(nombre: &str, v: f64, limite: usize) -> PyResult<usize> {
             "'{nombre}' = {v} no es un índice válido (0..{limite})"
         )));
     }
-    Ok(v as usize)
+    // `v` es entero, no negativo y menor que `limite`: el piso es exacto.
+    Ok(piso_usize(v))
+}
+
+/// Índice de Rust (`usize`) a entero de NumPy (`i64`), sin dar la vuelta en silencio.
+pub(crate) fn indice_i64(k: usize) -> PyResult<i64> {
+    i64::try_from(k).map_err(|_| {
+        PyValueError::new_err(format!("el índice {k} no entra en un entero de 64 bits"))
+    })
+}
+
+/// Índice de nudo de la conectividad (`i64` de NumPy) a `usize`, rechazando negativos.
+fn nudo_de_barra(barra: usize, i: i64) -> PyResult<usize> {
+    usize::try_from(i).map_err(|_| {
+        PyValueError::new_err(format!("la barra {barra} tiene un índice de nudo negativo"))
+    })
 }
 
 /// Resuelve un pórtico plano lineal elástico para varios casos de carga.
@@ -191,19 +207,9 @@ fn resolver_portico_2d<'py>(
         modelo.agregar_nudo(coords[[k, 0]], coords[[k, 1]]);
     }
     for k in 0..m {
-        let (i, j) = (conectividad[[k, 0]], conectividad[[k, 1]]);
-        if i < 0 || j < 0 {
-            return Err(PyValueError::new_err(format!(
-                "la barra {k} tiene un índice de nudo negativo"
-            )));
-        }
-        let mut b = Barra::new(
-            i as usize,
-            j as usize,
-            props[[k, 0]],
-            props[[k, 1]],
-            props[[k, 2]],
-        );
+        let i = nudo_de_barra(k, conectividad[[k, 0]])?;
+        let j = nudo_de_barra(k, conectividad[[k, 1]])?;
+        let mut b = Barra::new(i, j, props[[k, 0]], props[[k, 1]], props[[k, 2]]);
         for d in 0..6 {
             b.liberaciones[d] = liberaciones[[k, d]] != 0;
         }
@@ -304,7 +310,7 @@ fn resolver_portico_2d<'py>(
                 fext[[c, k, d]] = rc.fuerzas_extremo[k][d];
             }
             for s in res.diagrama(c, k, n_estaciones) {
-                barra_col.push(k as i64);
+                barra_col.push(indice_i64(k)?);
                 for (col, val) in cols
                     .iter_mut()
                     .zip([s.x, s.n, s.v, s.m, s.u_local, s.v_local])
@@ -336,7 +342,7 @@ fn resolver_portico_2d<'py>(
         for (k, est) in estaciones.iter().enumerate() {
             for &(x, der) in est {
                 let s = res.seccion_combinada(factores, k, x, der);
-                barra_col.push(k as i64);
+                barra_col.push(indice_i64(k)?);
                 for (col, val) in cols
                     .iter_mut()
                     .zip([s.x, s.n, s.v, s.m, s.u_local, s.v_local])
@@ -421,14 +427,10 @@ fn construir_modelo_3d(
         modelo.agregar_nudo(coords[[k, 0]], coords[[k, 1]], coords[[k, 2]]);
     }
     for k in 0..m {
-        let (i, j) = (conectividad[[k, 0]], conectividad[[k, 1]]);
-        if i < 0 || j < 0 {
-            return Err(PyValueError::new_err(format!(
-                "la barra {k} tiene un índice de nudo negativo"
-            )));
-        }
+        let i = nudo_de_barra(k, conectividad[[k, 0]])?;
+        let j = nudo_de_barra(k, conectividad[[k, 1]])?;
         let p = |c: usize| props[[k, c]];
-        let mut b = Barra3d::new(i as usize, j as usize, p(0), p(1), p(2), p(3), p(4), p(5));
+        let mut b = Barra3d::new(i, j, p(0), p(1), p(2), p(3), p(4), p(5));
         let v: [f64; 3] = std::array::from_fn(|d| referencias[[k, d]]);
         // Una fila de ceros pide la regla por defecto.
         if v.iter().any(|c| *c != 0.0) {
@@ -672,7 +674,7 @@ fn resolver_portico_3d<'py>(
         let mut barra_col: Vec<i64> = Vec::new();
         for (k, secciones) in por_barra.iter().enumerate() {
             for s in secciones {
-                barra_col.push(k as i64);
+                barra_col.push(indice_i64(k)?);
                 for (col, val) in cols
                     .iter_mut()
                     .zip([s.x, s.n, s.vy, s.vz, s.t, s.my, s.mz, s.u, s.v, s.w, s.rx])
@@ -735,14 +737,14 @@ fn envolvente_a_python<'py>(
     let mut cmin: [Vec<i64>; 6] = Default::default();
     for (k, puntos) in env.iter().enumerate() {
         for p in puntos {
-            barra.push(k as i64);
+            barra.push(indice_i64(k)?);
             x.push(p.x);
             lado.push(p.lado_derecho);
             for e in 0..6 {
                 max[e].push(p.max[e]);
                 min[e].push(p.min[e]);
-                cmax[e].push(p.comb_max[e] as i64);
-                cmin[e].push(p.comb_min[e] as i64);
+                cmax[e].push(indice_i64(p.comb_max[e])?);
+                cmin[e].push(indice_i64(p.comb_min[e])?);
             }
         }
     }
@@ -1079,7 +1081,7 @@ fn espectro_3d<'py>(
     let mut barra_col: Vec<i64> = Vec::new();
     for k in 0..m {
         for s in r.diagrama(k, n_estaciones) {
-            barra_col.push(k as i64);
+            barra_col.push(indice_i64(k)?);
             for (col, val) in cols
                 .iter_mut()
                 .zip([s.x, s.n, s.vy, s.vz, s.t, s.my, s.mz, s.u, s.v, s.w, s.rx])

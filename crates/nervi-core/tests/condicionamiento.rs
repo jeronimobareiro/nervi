@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Condicionamiento del sistema de ecuaciones (`nervi_core::solucion`): el
 //! resultado no depende de las unidades, el refinamiento iterativo recupera la
 //! exactitud con rigideces muy distintas y una matriz mal condicionada se

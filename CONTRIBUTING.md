@@ -39,7 +39,8 @@ cargo test -p nervi-core
 7. **Rendimiento primero.** Todo cálculo que recorra barras, nudos, combinaciones, estaciones o puntos (análisis, diseño, envolventes, diagramas de interacción, búsqueda de armaduras) va en Rust (`nervi-core`) y se expone a Python por `nervi-py` con la misma API. Python queda para la interfaz, la memoria PDF, el formato `.nrv`, los ejemplos y los prototipos. Un prototipo en Python pasa a Rust antes de llegar a la interfaz o en cuanto se mide que pesa en un modelo grande. Toda migración u optimización se mide antes y después con el banco de tiempos (`python scripts/medir_diseno.py --guardar antes.json` en `main` y `--comparar antes.json` con tu cambio), informa los tiempos en el PR y pasa las mismas pruebas de verificación. El reparto de las losas a las vigas tiene su propio banco, `python scripts/medir_reparto.py`, el enganche del dibujo con el mouse el suyo, `python scripts/medir_enganche.py`, y el modelo de cálculo generado desde el edificio, `python scripts/medir_modelo_calculo.py`. **Exactitud intocable:** ninguna migración ni optimización baja tolerancias, iteraciones de convergencia ni exactitud. Tiene que dar exactamente los mismos resultados: la misma armadura y el mismo estado en cada elemento y los mismos números salvo el redondeo de la aritmética de doble precisión (`--comparar` con su tolerancia por defecto, 1e-12 relativa).
 8. **Interfaz con un único sistema de diseño.** Todo control nuevo de `nervi.gui` toma su estilo de [`estilo.py`](python/nervi/gui/estilo.py), sin colores sueltos ni aspecto nativo antiguo, y sigue la [línea de diseño de la interfaz](docs/diseno-interfaz.md): tema claro por defecto y tema oscuro de la marca. Los íconos salen del [catálogo de íconos](docs/iconos.md) (`nervi/gui/iconos.py`), que ya reserva los de las fases futuras; si falta uno, se suma ahí. Para un cambio de diseño, mostrá antes una muestra visual (captura o maqueta) en el issue o el PR y acordala.
 9. **Todo entra en una etapa.** Cada implementación nueva de la interfaz se incorpora a la lógica de etapas *Modelo › Cargas › Cálculo › Dimensionamiento* ([`nervi/gui/etapas.py`](python/nervi/gui/etapas.py)): se dice en qué etapa se ve y solo aparece ahí; Cálculo y Dimensionamiento no editan. Los botones de las barras llevan solo su ícono del catálogo, con el nombre en la ayuda emergente; la etapa activa muestra también su nombre. Ver [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md) §Etapas de trabajo. La [guía de interfaz](docs/interfaz.md) dice en qué zona de la ventana va cada cosa, qué patrón de interacción usa y lleva el registro de herramientas e íconos; los PR que tocan la interfaz completan su lista de control (sección **Interfaz** de la plantilla de PR).
-10. **Documentación al día.** Ver la sección siguiente.
+10. **Documentación al día.** Ver [§Documentación al día](#documentación-al-día).
+11. **Rust y Python seguros e idiomáticos.** Ver [§Rust y Python seguros](#rust-y-python-seguros).
 
 Antes de enviar, corré y dejá en verde:
 
@@ -49,7 +50,28 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p nervi-core
 maturin develop --release && pytest
 ruff check python tests examples scripts && ruff format --check python tests examples scripts
+mypy
 ```
+
+## Rust y Python seguros
+
+Regla del proyecto (14/12/2026): Rust y Python se usan de la forma que cada lenguaje propone para evitar errores, sin artificios que simplifiquen el código a costa de las garantías por las que se eligieron. Lo que se puede controlar solo, lo controla el CI.
+
+**Rust** (lints del espacio de trabajo en [`Cargo.toml`](Cargo.toml) `[workspace.lints]`, que cada crate hereda con `[lints] workspace = true`; la CI corre `clippy -D warnings`):
+
+- **Nada de `unsafe`** (`unsafe_code = "forbid"`). Si alguna vez hiciera falta, se discute antes en un issue.
+- **Sin `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!` ni `dbg!` en el código de producción.** Un dato del usuario que no sirve se propaga con `Result` (`ErrorNervi` en `nervi-core`, `PyResult` en `nervi-py`) para que Python reciba una excepción con un mensaje claro y la ventana no se cierre. Lo que es imposible por construcción se escribe con `let … else` o `if let` y un comentario que diga por qué no pasa. En las pruebas sí se usan (un `unwrap` que falla es la prueba que falla): `clippy.toml` los habilita en `#[cfg(test)]` y cada archivo de `crates/nervi-core/tests/` lo dice en su encabezado.
+- **Sin conversiones numéricas con `as` que puedan truncar, perder el signo o dar la vuelta en silencio** (`cast_possible_truncation`, `cast_sign_loss`, `cast_possible_wrap`). Entre enteros, `T::try_from(x)` y se propaga el error (en `nervi-py`, `indice_i64` y `nudo_de_barra`). De coma flotante a entero, los ayudantes de [`nervi_core::numeros`](crates/nervi-core/src/numeros.rs) (`piso_i64`, `piso_usize`), que dejan escrito y probado qué pasa en los extremos y dan exactamente lo mismo que el `as` de antes. De entero a coma flotante (`usize as f64`) se permite: es exacto hasta 2⁵³.
+- **Sin clonar ni usar `Rc<RefCell<…>>` para esquivar el verificador de préstamos** sin necesidad: se reorganizan los préstamos (campos por separado, índices, alcances más cortos).
+
+**Python** (reglas de `ruff` en [`pyproject.toml`](pyproject.toml) y `mypy` en la CI):
+
+- **Sin excepciones atrapadas a ciegas ni tragadas**: nada de `except:` (E722), `except Exception`/`BaseException` (BLE) ni `try`-`except`-`pass`/`continue` (S110, S112). Se atrapa la excepción concreta (por ejemplo `PackageNotFoundError`) o, en un borde que tiene que mostrarle el error a la persona o al agente (consola, panel, canal de IA), se atrapa todo **y se muestra**, con `# noqa: BLE001` y el motivo en la misma línea.
+- **Sin `eval` ni `exec`** (S307, S102), salvo la consola de Python de la interfaz, que existe para eso.
+- **Sin estado global mutable** (`global`, PLW0603) ni monkeypatching u otros trucos dinámicos que oculten errores.
+- **Tipado explícito**: argumentos y retornos anotados en `python/`, `scripts/` y `examples/` (ANN; las pruebas no, porque pytest inyecta por nombre) y `mypy` sin errores (`[tool.mypy]` en `pyproject.toml`, versión fija en la CI). Un `# type: ignore` o un `# noqa` dicen qué regla callan (PGH).
+
+**Excepciones y deuda.** Un atajo que debilite estas garantías se justifica por escrito en el PR (y con `#[allow(...)]` o `# noqa: REGLA` en el sitio más chico posible, con el motivo al lado) o no entra. Lo que ya estaba antes de la regla quedó listado como deuda en [`docs/ESTADO.md`](docs/ESTADO.md) §Deuda de Rust y Python seguros y en las listas de `pyproject.toml` (archivos sin anotar para ANN y módulos con errores para mypy). Las listas solo se achican: quien toca un archivo de la lista lo deja en regla y lo saca; no se agregan archivos nuevos.
 
 ## Propiedad intelectual: lo que no se puede subir
 
@@ -82,7 +104,7 @@ Cada aporte actualiza **en el mismo PR** los archivos informativos que cambian c
 | cambia cómo se trabaja (reglas, controles, herramientas) | este archivo, [`AGENTS.md`](AGENTS.md) y la plantilla de PR |
 | toca convenciones, contratos o el formato `.nrv` | [`docs/convenciones.md`](docs/convenciones.md), [`docs/contrato-datos.md`](docs/contrato-datos.md) o [`docs/formato-nrv.md`](docs/formato-nrv.md) |
 | agrega un término al código | [`docs/glosario.md`](docs/glosario.md) |
-| cambia la interfaz | el registro de la [guía de interfaz](docs/interfaz.md) (y la guía, si cambia una zona o un patrón), [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md) si cambia la línea de diseño, [`docs/iconos.md`](docs/iconos.md) si usa o agrega un ícono, y las capturas o pasos de [Primeros pasos](sitio/primeros-pasos.md) |
+| cambia la interfaz | el registro de la [guía de interfaz](docs/interfaz.md) (y la guía, si cambia una zona o un patrón), [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md) si cambia la línea de diseño, [`docs/iconos.md`](docs/iconos.md) si usa o agrega un ícono, las capturas o pasos de [Primeros pasos](sitio/primeros-pasos.md) y, si cambia lo que se ve en una vista, las capturas del visor de la portada (`python scripts/capturas_sitio.py`) |
 
 La entrada de la bitácora tiene una sección **Documentación actualizada** donde se listan esos archivos (o se dice por qué no hizo falta tocar ninguno); el CI controla que esté. Si no traducís bien a otro idioma, actualizá el texto en español y pedí ayuda en el PR para las traducciones.
 

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Verificación de la generación del modelo de cálculo desde el modelo físico
 //! (issue #74): partición de barras, brazos rígidos, apoyos, diafragmas y paso de
 //! las cargas por estática exacta. El criterio de salida (mismo resultado que el
