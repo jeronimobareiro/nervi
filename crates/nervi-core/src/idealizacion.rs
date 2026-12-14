@@ -36,6 +36,7 @@ use std::collections::HashMap;
 use rayon::prelude::*;
 
 use crate::error::ErrorNervi;
+use crate::numeros::piso_i64;
 
 type P2 = [f64; 2];
 type P3 = [f64; 3];
@@ -255,9 +256,9 @@ impl Registro {
 
     fn celda(&self, p: P3) -> [i64; 3] {
         [
-            (p[0] / self.tol).floor() as i64,
-            (p[1] / self.tol).floor() as i64,
-            (p[2] / self.tol).floor() as i64,
+            piso_i64(p[0] / self.tol),
+            piso_i64(p[1] / self.tol),
+            piso_i64(p[2] / self.tol),
         ]
     }
 
@@ -519,11 +520,11 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
     let niveles_nudos = por_nivel(&nudos, |p| p[2], tol);
     let mut planta: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
     for (k, p) in nudos.iter().enumerate() {
-        let c = [(p[0] / tol).floor() as i64, (p[1] / tol).floor() as i64];
+        let c = [piso_i64(p[0] / tol), piso_i64(p[1] / tol)];
         planta.entry(c).or_default().push(k);
     }
     let sobre_vertical = |x: f64, y: f64, z1: f64, z2: f64| -> Vec<(f64, usize)> {
-        let c = [(x / tol).floor() as i64, (y / tol).floor() as i64];
+        let c = [piso_i64(x / tol), piso_i64(y / tol)];
         let mut v = vec![];
         for dx in -1..=1 {
             for dy in -1..=1 {

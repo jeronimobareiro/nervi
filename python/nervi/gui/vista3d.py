@@ -1287,5 +1287,5 @@ def crear(sesion: Sesion, parent: QWidget | None = None) -> QWidget:
         return SinVisor3D(motivo, parent)
     try:
         return Vista3D(sesion, parent)
-    except Exception as e:  # sin OpenGL, por ejemplo
+    except Exception as e:  # noqa: BLE001 sin OpenGL, por ejemplo: se muestra el motivo
         return SinVisor3D(f"No se pudo iniciar el visor 3D: {e}", parent)

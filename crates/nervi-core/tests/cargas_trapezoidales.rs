@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Verificación de las cargas trapezoidales y parciales en barras (issue #2).
 //!
 //! Unidades: kN y m. Fuentes de las soluciones cerradas:

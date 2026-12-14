@@ -61,11 +61,11 @@ def _lista(a) -> list:
 
 
 def _version_programa() -> str:
-    try:
-        from importlib.metadata import version
+    from importlib.metadata import PackageNotFoundError, version
 
+    try:
         return version("nervi")
-    except Exception:
+    except PackageNotFoundError:  # sin metadatos (por ejemplo, desde el código fuente)
         return "desconocida"
 
 

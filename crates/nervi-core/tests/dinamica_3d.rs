@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Verificación de masas, análisis modal y espectro de respuesta del pórtico
 //! espacial (issues #16, #17 y #18) contra soluciones cerradas.
 //!

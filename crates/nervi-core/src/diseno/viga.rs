@@ -27,6 +27,7 @@
 //! a la norma del material ([`super::norma::NormaHormigon`]).
 
 use super::norma::{Aci318_19, NormaHormigon};
+use crate::numeros::piso_i64;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -379,7 +380,7 @@ pub fn elegir_barras<N: NormaHormigon>(
             if b_nec > seccion.b + 1e-9 {
                 continue;
             }
-            let clave = ((d * 1e6).round() as i64, (dt * 1e6).round() as i64);
+            let clave = (piso_i64((d * 1e6).round()), piso_i64((dt * 1e6).round()));
             let req = *requerida
                 .entry(clave)
                 .or_insert_with(|| armadura_simple(mu, seccion.b, d, dt, mat, lim).simple);

@@ -8,7 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::verificar_forma;
+use crate::{error_a_python, verificar_forma};
 
 /// Índice espacial de puntos y segmentos en planta para enganchar el cursor.
 #[pyclass(module = "nervi._core", frozen)]
@@ -36,7 +36,9 @@ impl IndiceEnganche {
         let segs: Vec<[[f64; 2]; 2]> = (0..s.nrows())
             .map(|k| [[s[[k, 0]], s[[k, 1]]], [s[[k, 2]], s[[k, 3]]]])
             .collect();
-        let indice = py.detach(|| Indice::nuevo(pts, segs));
+        let indice = py
+            .detach(|| Indice::nuevo(pts, segs))
+            .map_err(|e| error_a_python(py, e))?;
         Ok(Self { indice })
     }
 

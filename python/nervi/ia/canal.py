@@ -117,7 +117,7 @@ def atender(herramientas, secreto: str, linea: bytes) -> tuple[bytes, str | None
         return _linea({"ok": True, "resultado": resultado}), nombre, True
     except ErrorConsulta as e:
         return _linea({"ok": False, "error": str(e)}), nombre, False
-    except Exception as e:  # el agente tiene que recibir una respuesta
+    except Exception as e:  # noqa: BLE001 el agente tiene que recibir una respuesta
         error = f"Error interno de Nervi: {type(e).__name__}: {e}"
         return _linea({"ok": False, "error": error}), nombre, False
 

@@ -8,13 +8,14 @@ use nervi_core::idealizacion::{
     idealizar, Cargado, ColumnaIdeal, Entrada, MotivoIdeal, MuroIdeal, TipoBarra, TramoIdeal,
     VigaIdeal,
 };
+use nervi_core::numeros::piso_usize;
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::verificar_forma;
+use crate::{indice_i64, verificar_forma};
 
 /// Versión del contrato de datos del modelo de cálculo generado.
 pub const VERSION_CONTRATO_IDEALIZACION: u32 = 2;
@@ -25,15 +26,21 @@ fn indice(nombre: &str, v: f64) -> PyResult<usize> {
             "'{nombre}' = {v} no es un índice válido"
         )));
     }
-    Ok(v as usize)
+    // `v` es entero y no negativo: el piso es exacto (satura arriba).
+    Ok(piso_usize(v))
+}
+
+/// Código del tipo de barra en los arreglos de salida.
+fn codigo_tipo(t: TipoBarra) -> i32 {
+    match t {
+        TipoBarra::Columna => 0,
+        TipoBarra::Muro => 1,
+        TipoBarra::Viga => 2,
+    }
 }
 
 fn tipo(t: TipoBarra) -> f64 {
-    match t {
-        TipoBarra::Columna => 0.0,
-        TipoBarra::Muro => 1.0,
-        TipoBarra::Viga => 2.0,
-    }
+    f64::from(codigo_tipo(t))
 }
 
 fn motivo(m: MotivoIdeal) -> &'static str {
@@ -201,12 +208,18 @@ pub fn idealizar_edificio<'py>(
     out.set_item("barras", barras.into_pyarray(py))?;
     out.set_item(
         "apoyos",
-        Array1::from_iter(r.apoyos.iter().map(|&k| k as i64)).into_pyarray(py),
+        Array1::from_vec(
+            r.apoyos
+                .iter()
+                .map(|&k| indice_i64(k))
+                .collect::<PyResult<Vec<i64>>>()?,
+        )
+        .into_pyarray(py),
     )?;
     let mut origen_apoyos = Array2::<i64>::zeros((r.origen_apoyos.len(), 2));
     for (k, (t, origen)) in r.origen_apoyos.iter().enumerate() {
-        origen_apoyos[[k, 0]] = tipo(*t) as i64;
-        origen_apoyos[[k, 1]] = *origen as i64;
+        origen_apoyos[[k, 0]] = i64::from(codigo_tipo(*t));
+        origen_apoyos[[k, 1]] = indice_i64(*origen)?;
     }
     out.set_item("origen_apoyos", origen_apoyos.into_pyarray(py))?;
     out.set_item("diafragmas", diafragmas)?;
