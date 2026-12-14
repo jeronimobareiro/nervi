@@ -286,3 +286,4 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | lote de operaciones (`nervi.ia.operaciones`), proyecto propio del agente (`nervi-mcp --editar`, `FuenteTrabajo`) | batch of operations, agent's own project | lote de operações, projeto próprio do agente | пакет операций, собственный проект агента |
 | importar DXF (`nervi.importar.dxf`), capa, tolerancia | DXF import, layer, tolerance | importar DXF, camada, tolerância | импорт DXF, слой, допуск |
 | canal local (`nervi.ia.canal`), conectar con mi IA, secreto | local channel, connect my AI, secret token | canal local, conectar minha IA, segredo | локальный канал, подключить мой ИИ, секретный токен |
+| configurar en mi IA (`nervi.ia.clientes`, `DialogoConfigurarIA`), IA local gratuita | set up in my AI, free local AI | configurar na minha IA, IA local gratuita | настроить в моём ИИ, бесплатный локальный ИИ |

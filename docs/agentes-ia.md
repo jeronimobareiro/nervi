@@ -34,6 +34,22 @@ Con la ventana y con un archivo, lo que se calcula para responder (el análisis,
 
 El canal con la ventana escucha solo en `127.0.0.1`, en un puerto que elige el sistema, y exige un secreto que Nervi genera al conectar y deja en un archivo que solo puede leer el usuario (`%APPDATA%\Nervi\canal.json` en Windows, `~/.config/nervi/canal.json` en Linux y macOS). Al desconectar, el archivo se borra y el secreto deja de valer.
 
+### Configurar en mi IA (desde la ventana)
+
+En el panel del asistente, **Configurar en mi IA…** (también en el buscador, Ctrl+K) registra `nervi-mcp` en la app que la persona ya usa, sin editar archivos a mano:
+
+| App | Archivo que se toca |
+|---|---|
+| Claude Desktop | `claude_desktop_config.json` (`mcpServers`) |
+| Claude Code | `~/.claude.json` (`mcpServers`) |
+| Gemini CLI | `~/.gemini/settings.json` (`mcpServers`) |
+| Cursor | `~/.cursor/mcp.json` (`mcpServers`) |
+| VS Code | `mcp.json` del usuario (`servers`, con `"type": "stdio"`) |
+| LM Studio · IA local gratuita | `~/.lmstudio/mcp.json` (`mcpServers`) |
+| Otra app MCP | ninguno: *Copiar configuración* |
+
+Se elige el modo (con la ventana abierta, con propuestas, o en su propio proyecto con `--editar`) y se ve el JSON antes de escribirlo. Solo se agrega o reemplaza la entrada `nervi`: el resto del archivo queda igual, la versión anterior queda como `.bak` y un archivo con JSON inválido no se toca. El comando que se registra es el de esta instalación (el AppImage, el `nervi-mcp` junto al ejecutable, el del `PATH` o `python -m nervi.ia.servidor`). Después hay que reiniciar la app de IA. Desde Python: `configurar(cliente("lmstudio"), "ventana")` de `nervi.ia.clientes`.
+
 ### Claude Desktop
 
 En `claude_desktop_config.json` (menú *Configuración → Desarrollador → Editar configuración*):
@@ -64,7 +80,7 @@ Gemini CLI (`~/.gemini/settings.json`), VS Code, Cursor, LM Studio y la mayoría
 
 ### ChatGPT y clientes que solo aceptan servidores remotos
 
-Algunos clientes, como ChatGPT en la web, solo se conectan a servidores MCP remotos por HTTP, no a programas locales. `nervi-mcp` no abre ningún puerto hacia afuera de la computadora, así que con ellos no funciona. Más adelante está previsto un chat dentro de Nervi con clave de API del proveedor ([`hoja-de-ruta.md`](hoja-de-ruta.md)).
+Algunos clientes, como ChatGPT en la web, solo se conectan a servidores MCP remotos por HTTP, no a programas locales. `nervi-mcp` no abre ningún puerto hacia afuera de la computadora, así que con ellos no funciona. No está previsto un chat propio con clave de API (decisión del 14/12/2026, [`hoja-de-ruta.md`](hoja-de-ruta.md)): para una opción gratuita y local conviene LM Studio u otra app MCP de escritorio.
 
 ## Herramientas
 

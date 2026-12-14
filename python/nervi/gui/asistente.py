@@ -14,18 +14,22 @@ import dataclasses
 import time
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from ..ia import clientes
 from . import avisos
 from .canal import CanalVentana
 from .sesion import Propuesta, Sesion
@@ -64,6 +68,118 @@ class _DialogoPrevia(QDialog):
         self.sesion = sesion
 
 
+class DialogoConfigurarIA(QDialog):
+    """*Configurar en mi IA*: registra ``nervi-mcp`` en la app de IA que elige la
+    persona (:mod:`nervi.ia.clientes`), o le da la configuración para pegarla a mano.
+    Muestra aprobada el 14/12/2026 (``docs/interfaz.md``). ``mensaje`` lleva lo que
+    se hizo a la barra de estado."""
+
+    mensaje = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Configurar en mi IA")
+        self.setMinimumWidth(560)
+        capa = QVBoxLayout(self)
+        capa.setContentsMargins(20, 18, 20, 18)
+        capa.setSpacing(6)
+        titulo = _etiqueta("Configurar en mi IA", "titulo")
+        titulo.setStyleSheet("font-size: 12pt;")
+        capa.addWidget(titulo)
+        capa.addWidget(
+            _etiqueta(
+                "Nervi se agrega como servidor MCP en tu app. Se hace una vez; después, desde "
+                "la app, tu IA ve las herramientas de Nervi.",
+                "tenue",
+                True,
+            )
+        )
+        capa.addSpacing(8)
+        capa.addWidget(_etiqueta("App de IA", "tenue"))
+        self.app = QComboBox()
+        for c in clientes.CLIENTES:
+            self.app.addItem(c.nombre, c.id)
+        capa.addWidget(self.app)
+        capa.addSpacing(8)
+        capa.addWidget(_etiqueta("Cómo trabaja la IA", "tenue"))
+        fila = QHBoxLayout()
+        fila.setSpacing(0)
+        self.modos = QButtonGroup(self)
+        for k, texto in enumerate(
+            ("Con la ventana abierta · propuestas", "En su propio proyecto · --editar")
+        ):
+            b = _boton(texto, "segmento")
+            b.setCheckable(True)
+            b.setChecked(k == 0)
+            # La opción elegida va en negrita: se reserva ese ancho para no cortarla.
+            b.setMinimumWidth(b.sizeHint().width() + 24)
+            self.modos.addButton(b, k)
+            fila.addWidget(b)
+        fila.addStretch()
+        capa.addLayout(fila)
+        capa.addSpacing(8)
+        self.destino = _etiqueta("", "tenue", True)
+        capa.addWidget(self.destino)
+        self.texto = QPlainTextEdit()
+        self.texto.setReadOnly(True)
+        self.texto.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.texto.setFixedHeight(168)
+        capa.addWidget(self.texto)
+        capa.addSpacing(8)
+        botones = QHBoxLayout()
+        botones.addStretch()
+        self.b_copiar = QPushButton("Copiar configuración")
+        self.b_copiar.clicked.connect(self.copiar)
+        cancelar = _boton("Cancelar", "fantasma")
+        cancelar.clicked.connect(self.reject)
+        self.b_configurar = _boton("Configurar", "primario")
+        self.b_configurar.clicked.connect(self.configurar)
+        for b in (self.b_copiar, cancelar, self.b_configurar):
+            botones.addWidget(b)
+        capa.addLayout(botones)
+        self.app.currentIndexChanged.connect(self._actualizar)
+        self.modos.idClicked.connect(self._actualizar)
+        self._actualizar()
+
+    @property
+    def cliente(self) -> clientes.Cliente:
+        return clientes.cliente(str(self.app.currentData()))
+
+    @property
+    def modo(self) -> str:
+        return clientes.MODOS[max(self.modos.checkedId(), 0)]
+
+    def _actualizar(self, *_: object) -> None:
+        c = self.cliente
+        ruta = c.ruta()
+        self.b_configurar.setEnabled(ruta is not None)
+        self.destino.setText(
+            f"Se agrega la entrada «nervi» a {ruta}; lo demás queda igual y la versión "
+            "anterior queda como .bak."
+            if ruta is not None
+            else "Copiá esta configuración y pegala donde tu app guarda sus servidores MCP."
+        )
+        self.texto.setPlainText(clientes.texto_configuracion(c, self.modo))
+
+    def copiar(self) -> None:
+        """Copia el bloque de configuración al portapapeles."""
+        QGuiApplication.clipboard().setText(self.texto.toPlainText())
+        self.mensaje.emit("Configuración de Nervi copiada: pegala en tu app de IA.")
+
+    def configurar(self) -> bool:
+        """Escribe la entrada en el archivo de la app elegida."""
+        c = self.cliente
+        try:
+            clientes.configurar(c, self.modo)
+        except clientes.ErrorConfiguracion as e:
+            avisos.aviso(self, "No se pudo configurar", str(e))
+            return False
+        nombre = c.nombre.split(" · ")[0]
+        self.mensaje.emit(f"Nervi quedó configurado en {nombre}. Reiniciá la app para que lo vea.")
+        self.accept()
+        return True
+
+
 def _hace(segundos: float) -> str:
     minutos = int(segundos // 60)
     if minutos < 1:
@@ -83,6 +199,8 @@ class PanelAsistente(QWidget):
     pendientes, para la insignia de la barra lateral."""
 
     pendientes_cambiadas = Signal(int)
+    #: Lo que se hizo, para la barra de estado de la ventana.
+    mensaje = Signal(str)
 
     def __init__(self, sesion: Sesion, canal: CanalVentana, parent: QWidget | None = None):
         super().__init__(parent)
@@ -147,16 +265,20 @@ class PanelAsistente(QWidget):
         pie = QHBoxLayout()
         self.b_desconectar = QPushButton("Desconectar")
         self.b_desconectar.clicked.connect(lambda: self._conectar(False))
-        ayuda = _boton("Cómo conectar mi app", "fantasma")
+        self.b_configurar = QPushButton("Configurar en mi IA…")
+        self.b_configurar.clicked.connect(self.configurar)
+        ayuda = _boton("Ayuda", "fantasma")
+        ayuda.setToolTip("Cómo conectar tu app de IA a mano")
         ayuda.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(URL_AYUDA)))
         pie.addWidget(self.b_desconectar)
+        pie.addWidget(self.b_configurar)
         pie.addWidget(ayuda)
         pie.addStretch()
         capa.addLayout(pie)
         capa.addWidget(
             _etiqueta(
-                "El agente consulta a Nervi y propone; no calcula ni cambia nada por su "
-                "cuenta. Lo que lee viaja a tu proveedor de IA.",
+                "El agente consulta, calcula y propone; con la ventana abierta no cambia "
+                "nada sin tu visto bueno. Lo que lee viaja a tu proveedor de IA.",
                 "tenue",
                 True,
             )
@@ -169,6 +291,14 @@ class PanelAsistente(QWidget):
         self._actualizar_conexion()
         self.actualizar_propuestas()
         self._actualizar_consultas()
+
+    def configurar(self) -> DialogoConfigurarIA:
+        """Abre *Configurar en mi IA*."""
+        dialogo = DialogoConfigurarIA(self)
+        dialogo.mensaje.connect(self.mensaje)
+        dialogo.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialogo.open()
+        return dialogo
 
     # --- Conexión ----------------------------------------------------------------------
     def _conectar(self, conectar: bool) -> None:
