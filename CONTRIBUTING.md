@@ -104,7 +104,7 @@ Cada aporte actualiza **en el mismo PR** los archivos informativos que cambian c
 | cambia cómo se trabaja (reglas, controles, herramientas) | este archivo, [`AGENTS.md`](AGENTS.md) y la plantilla de PR |
 | toca convenciones, contratos o el formato `.nrv` | [`docs/convenciones.md`](docs/convenciones.md), [`docs/contrato-datos.md`](docs/contrato-datos.md) o [`docs/formato-nrv.md`](docs/formato-nrv.md) |
 | agrega un término al código | [`docs/glosario.md`](docs/glosario.md) |
-| cambia la interfaz | el registro de la [guía de interfaz](docs/interfaz.md) (y la guía, si cambia una zona o un patrón), [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md) si cambia la línea de diseño, [`docs/iconos.md`](docs/iconos.md) si usa o agrega un ícono, y las capturas o pasos de [Primeros pasos](sitio/primeros-pasos.md) |
+| cambia la interfaz | el registro de la [guía de interfaz](docs/interfaz.md) (y la guía, si cambia una zona o un patrón), [`docs/diseno-interfaz.md`](docs/diseno-interfaz.md) si cambia la línea de diseño, [`docs/iconos.md`](docs/iconos.md) si usa o agrega un ícono, las capturas o pasos de [Primeros pasos](sitio/primeros-pasos.md) y, si cambia lo que se ve en una vista, las capturas del visor de la portada (`python scripts/capturas_sitio.py`) |
 
 La entrada de la bitácora tiene una sección **Documentación actualizada** donde se listan esos archivos (o se dice por qué no hizo falta tocar ninguno); el CI controla que esté. Si no traducís bien a otro idioma, actualizá el texto en español y pedí ayuda en el PR para las traducciones.
 
