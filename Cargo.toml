@@ -12,3 +12,27 @@ rust-version = "1.80"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Uso seguro e idiomático de Rust (regla del proyecto, 14/12/2026; CONTRIBUTING.md
+# §Rust y Python seguros). Se aplican a todos los crates con `[lints] workspace = true`.
+# Las pruebas pueden usar unwrap/expect/panic (clippy.toml). Una excepción puntual en
+# código de producción lleva `#[allow(...)]` en el sitio más chico posible y un
+# comentario que la justifique, y se explica en el PR.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Errores de datos del usuario: se propagan con `Result`, no se cae el programa.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+# Conversiones numéricas con `as` que pueden truncar, cambiar de signo o dar la vuelta
+# en silencio: se usan `TryFrom`/`try_from` o los ayudantes de `nervi_core::numeros`.
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+# Prestado: clonar un `Rc<RefCell<…>>` para esquivar el verificador de préstamos.
+rc_buffer = "deny"

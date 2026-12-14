@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Diagramas de combinaciones de casos (superposición) y estaciones comunes.
 //!
 //! Viga continua de dos tramos iguales con carga w1 en el tramo 1 y w2 en el 2

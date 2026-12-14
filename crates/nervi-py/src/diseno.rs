@@ -497,21 +497,25 @@ fn tupla_disposicion(x: &Disposicion) -> TuplaDisposicion {
 }
 
 fn rangos(nombre: &str, offsets: &[i64], total: usize) -> PyResult<Vec<std::ops::Range<usize>>> {
-    if offsets.is_empty() || offsets[0] != 0 || *offsets.last().unwrap() as usize != total {
-        return Err(PyValueError::new_err(format!(
+    let extremos = || {
+        PyValueError::new_err(format!(
             "'{nombre}' tiene que empezar en 0 y terminar en {total}"
-        )));
+        ))
+    };
+    let (Some(&primero), Some(&ultimo)) = (offsets.first(), offsets.last()) else {
+        return Err(extremos());
+    };
+    if primero != 0 || usize::try_from(ultimo).ok() != Some(total) {
+        return Err(extremos());
     }
     offsets
         .windows(2)
-        .map(|w| {
-            if w[1] <= w[0] {
-                Err(PyValueError::new_err(format!(
-                    "'{nombre}' tiene que crecer estrictamente"
-                )))
-            } else {
-                Ok(w[0] as usize..w[1] as usize)
-            }
+        .map(|w| match (usize::try_from(w[0]), usize::try_from(w[1])) {
+            // Empieza en 0 y crece estrictamente: ningún extremo es negativo.
+            (Ok(a), Ok(b)) if b > a => Ok(a..b),
+            _ => Err(PyValueError::new_err(format!(
+                "'{nombre}' tiene que crecer estrictamente"
+            ))),
         })
         .collect()
 }

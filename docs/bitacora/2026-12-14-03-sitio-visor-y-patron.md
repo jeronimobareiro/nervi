@@ -1,4 +1,4 @@
-# 2026-12-14-02 · Sitio: visor en carrusel y patrón de isotipos en la portada
+# 2026-12-14-03 · Sitio: visor en carrusel y patrón de isotipos en la portada
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro

@@ -84,6 +84,9 @@ jobs:
       - run: .venv/bin/maturin develop --release
         env:
           VIRTUAL_ENV: ${{ github.workspace }}/.venv
+      - name: Tipos (mypy, uso seguro de Python)
+        if: matrix.python == '3.13'
+        run: .venv/bin/pip install "mypy==2.3.1" && .venv/bin/mypy
       - run: .venv/bin/pytest -q
         env:
           QT_QPA_PLATFORM: offscreen

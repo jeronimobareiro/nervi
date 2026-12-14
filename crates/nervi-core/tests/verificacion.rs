@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Verificación del motor contra soluciones analíticas cerradas.
 //!
 //! Cada prueba cita la fórmula de referencia. Unidades: kN y m.

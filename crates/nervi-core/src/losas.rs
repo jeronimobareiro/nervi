@@ -283,12 +283,16 @@ fn cobertura(
     for par in cortes.windows(2) {
         let (lo, hi) = (par[0], par[1]);
         let medio = 0.5 * (lo + hi);
-        let k = tramos
+        // Arriba se comprobó que los tramos cubren el lado sin huecos, así que
+        // siempre hay uno; si no, el lado no está apoyado entero.
+        let Some(k) = tramos
             .iter()
             .filter(|t| t.0 - tol <= medio && medio <= t.1 + tol)
             .map(|t| t.2)
             .min()
-            .expect("el lado está cubierto");
+        else {
+            return (None, true);
+        };
         match asignado.last_mut() {
             Some(ultimo) if ultimo.2 == k => ultimo.1 = hi,
             _ => asignado.push((lo, hi, k)),
@@ -404,8 +408,11 @@ fn repartir_losa(
                 .iter()
                 .find(|t| t.0 <= en_lado && en_lado <= t.1)
                 .unwrap_or(&tramos[tramos.len() - 1]);
+            // `k` sale de los tramos, que se armaron con estos mismos `apoyos`.
+            let Some(&(_, ap)) = apoyos.iter().find(|x| x.0 == k) else {
+                continue;
+            };
             // Abscisas en el apoyo, desde su p1.
-            let ap = apoyos.iter().find(|x| x.0 == k).expect("apoyo del grupo").1;
             let la = Lado::new(ap.p1, ap.p2);
             let (a, b) = (la.s(le.en(sa)), la.s(le.en(sb)));
             let pieza = if a <= b {

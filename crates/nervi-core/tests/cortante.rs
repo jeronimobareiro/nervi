@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Cortante en vigas según ACI 318-19 en el motor (C5, tanda 2a; issue #23).
 //!
 //! Valores calculados a mano con las expresiones de ACI 318-19: `Vc` de

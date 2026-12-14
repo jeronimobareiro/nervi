@@ -27,6 +27,8 @@
 //! Todo recorre solo los elementos cerca del cursor, así que una consulta cuesta lo
 //! mismo con 100 que con 100 000 elementos (banco en `scripts/medir_enganche.py`).
 
+use crate::error::ErrorNervi;
+use crate::numeros::{piso_i64, piso_usize};
 use std::f64::consts::PI;
 
 /// Tipo de enganche encontrado, de mayor a menor prioridad dentro de cada grupo.
@@ -152,6 +154,16 @@ pub struct IndiceEnganche {
 
 const MAX_CELDAS: usize = 1 << 20;
 
+/// Índice de un punto o segmento tal como lo guardan las celdas.
+fn indice_u32(k: usize) -> Result<u32, ErrorNervi> {
+    u32::try_from(k).map_err(|_| {
+        ErrorNervi::ModeloInvalido(format!(
+            "el índice de enganche admite hasta {} puntos o segmentos",
+            u32::MAX
+        ))
+    })
+}
+
 fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -203,7 +215,17 @@ fn dentro(t: f64) -> bool {
 
 impl IndiceEnganche {
     /// Arma el índice. Los segmentos de largo cero se tratan como puntos de sus extremos.
-    pub fn nuevo(puntos: Vec<[f64; 2]>, segmentos: Vec<[[f64; 2]; 2]>) -> Self {
+    ///
+    /// Las celdas guardan los índices como `u32` (la mitad de memoria que `usize`):
+    /// con más de `u32::MAX` puntos o segmentos devuelve
+    /// [`ErrorNervi::ModeloInvalido`] en vez de recortar los índices en silencio.
+    pub fn nuevo(puntos: Vec<[f64; 2]>, segmentos: Vec<[[f64; 2]; 2]>) -> Result<Self, ErrorNervi> {
+        // Los índices 0..len de cada lista tienen que entrar en `u32`.
+        for largo in [puntos.len(), segmentos.len()] {
+            if let Some(ultimo) = largo.checked_sub(1) {
+                indice_u32(ultimo)?;
+            }
+        }
         let mut x0 = f64::INFINITY;
         let mut y0 = f64::INFINITY;
         let mut x1 = f64::NEG_INFINITY;
@@ -220,7 +242,7 @@ impl IndiceEnganche {
         }
         let n = puntos.len() + segmentos.len();
         if n == 0 || !x0.is_finite() {
-            return Self {
+            return Ok(Self {
                 puntos,
                 segmentos,
                 origen: [0.0, 0.0],
@@ -229,7 +251,7 @@ impl IndiceEnganche {
                 ny: 0,
                 celdas_puntos: Vec::new(),
                 celdas_segmentos: Vec::new(),
-            };
+            });
         }
         let ancho = (x1 - x0).max(y1 - y0).max(1e-9);
         // Celda del orden del largo medio de los segmentos, sin pasar de MAX_CELDAS.
@@ -239,12 +261,12 @@ impl IndiceEnganche {
             suma / segmentos.len() as f64
         };
         let mut celda = medio.max(ancho / 1024.0).max(1e-9);
-        let mut nx = ((x1 - x0) / celda).floor() as usize + 1;
-        let mut ny = ((y1 - y0) / celda).floor() as usize + 1;
+        let mut nx = piso_usize((x1 - x0) / celda) + 1;
+        let mut ny = piso_usize((y1 - y0) / celda) + 1;
         while nx * ny > MAX_CELDAS {
             celda *= 2.0;
-            nx = ((x1 - x0) / celda).floor() as usize + 1;
-            ny = ((y1 - y0) / celda).floor() as usize + 1;
+            nx = piso_usize((x1 - x0) / celda) + 1;
+            ny = piso_usize((y1 - y0) / celda) + 1;
         }
         let mut idx = Self {
             puntos,
@@ -258,21 +280,22 @@ impl IndiceEnganche {
         };
         for (k, p) in idx.puntos.iter().enumerate() {
             let (i, j) = idx.celda_de(*p);
-            idx.celdas_puntos[j * nx + i].push(k as u32);
+            idx.celdas_puntos[j * nx + i].push(indice_u32(k)?);
         }
         for k in 0..idx.segmentos.len() {
+            let ku = indice_u32(k)?;
             let [a, b] = idx.segmentos[k];
             let (i0, j0) = idx.celda_de([a[0].min(b[0]), a[1].min(b[1])]);
             let (i1, j1) = idx.celda_de([a[0].max(b[0]), a[1].max(b[1])]);
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     if idx.toca_celda(a, b, i, j) {
-                        idx.celdas_segmentos[j * nx + i].push(k as u32);
+                        idx.celdas_segmentos[j * nx + i].push(ku);
                     }
                 }
             }
         }
-        idx
+        Ok(idx)
     }
 
     pub fn puntos(&self) -> &[[f64; 2]] {
@@ -287,8 +310,8 @@ impl IndiceEnganche {
         let i = ((p[0] - self.origen[0]) / self.celda).floor();
         let j = ((p[1] - self.origen[1]) / self.celda).floor();
         (
-            (i.max(0.0) as usize).min(self.nx - 1),
-            (j.max(0.0) as usize).min(self.ny - 1),
+            piso_usize(i.max(0.0)).min(self.nx - 1),
+            piso_usize(j.max(0.0)).min(self.ny - 1),
         )
     }
 
@@ -589,14 +612,14 @@ impl IndiceEnganche {
         if op.anterior.is_none() || op.paso_polar.is_nan() || op.paso_polar <= 0.0 {
             return Vec::new();
         }
-        let n = (360.0 / op.paso_polar).round().max(1.0) as usize;
+        let n = piso_usize((360.0 / op.paso_polar).round().max(1.0));
         (0..n)
             .map(|k| {
                 let ang = (k as f64) * op.paso_polar * PI / 180.0;
                 // Los múltiplos de 90° van exactos (cos 90° no da 0 en coma flotante).
                 let grados = (k as f64) * op.paso_polar;
                 if (grados % 90.0).abs() < 1e-9 {
-                    match ((grados / 90.0).round() as i64).rem_euclid(4) {
+                    match piso_i64((grados / 90.0).round()).rem_euclid(4) {
                         0 => [1.0, 0.0],
                         1 => [0.0, 1.0],
                         2 => [-1.0, 0.0],
@@ -655,8 +678,9 @@ impl IndiceEnganche {
             celda: f64::MAX,
             nx: 1,
             ny: 1,
-            celdas_puntos: vec![(0..self.puntos.len() as u32).collect()],
-            celdas_segmentos: vec![(0..self.segmentos.len() as u32).collect()],
+            // `nuevo` ya comprobó que los índices entran en `u32`.
+            celdas_puntos: vec![(0..=u32::MAX).take(self.puntos.len()).collect()],
+            celdas_segmentos: vec![(0..=u32::MAX).take(self.segmentos.len()).collect()],
         };
         uno.enganchar(c, op)
     }
