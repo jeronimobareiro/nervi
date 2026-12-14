@@ -43,6 +43,27 @@ def _etiqueta(texto: str, nombre: str | None = None, ajustar: bool = False) -> Q
     return lbl
 
 
+def _boton(texto: str, nombre: str) -> QPushButton:
+    boton = QPushButton(texto)
+    boton.setObjectName(nombre)
+    return boton
+
+
+def _marco(nombre: str) -> QFrame:
+    marco = QFrame()
+    marco.setObjectName(nombre)
+    return marco
+
+
+class _DialogoPrevia(QDialog):
+    """Ventana de la vista previa; guarda la sesión que muestra para que viva lo
+    mismo que ella."""
+
+    def __init__(self, sesion: Sesion, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.sesion = sesion
+
+
 def _hace(segundos: float) -> str:
     minutos = int(segundos // 60)
     if minutos < 1:
@@ -66,7 +87,7 @@ class PanelAsistente(QWidget):
     def __init__(self, sesion: Sesion, canal: CanalVentana, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("panel")
-        self.setAttribute(Qt.WA_StyledBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.sesion = sesion
         self.canal = canal
         self.consultas: list[tuple[str, str, bool]] = []  # hora, herramienta, ok
@@ -86,9 +107,9 @@ class PanelAsistente(QWidget):
         capa.addLayout(fila)
         self.lbl_explicacion = _etiqueta("", "tenue", True)
         capa.addWidget(self.lbl_explicacion)
-        self.b_conectar = QPushButton("Conectar con mi IA", objectName="primario")
+        self.b_conectar = _boton("Conectar con mi IA", "primario")
         self.b_conectar.clicked.connect(lambda: self._conectar(True))
-        capa.addWidget(self.b_conectar, 0, Qt.AlignLeft)
+        capa.addWidget(self.b_conectar, 0, Qt.AlignmentFlag.AlignLeft)
 
         contenido = QWidget()
         self.capa_contenido = QVBoxLayout(contenido)
@@ -116,17 +137,17 @@ class PanelAsistente(QWidget):
         desplazable = QScrollArea()
         desplazable.setWidget(contenido)
         desplazable.setWidgetResizable(True)
-        desplazable.setFrameShape(QFrame.NoFrame)
-        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        desplazable.setFrameShape(QFrame.Shape.NoFrame)
+        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         contenido.setObjectName("panel")
-        contenido.setAttribute(Qt.WA_StyledBackground)
+        contenido.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         capa.addSpacing(6)
         capa.addWidget(desplazable, 1)
 
         pie = QHBoxLayout()
         self.b_desconectar = QPushButton("Desconectar")
         self.b_desconectar.clicked.connect(lambda: self._conectar(False))
-        ayuda = QPushButton("Cómo conectar mi app", objectName="fantasma")
+        ayuda = _boton("Cómo conectar mi app", "fantasma")
         ayuda.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(URL_AYUDA)))
         pie.addWidget(self.b_desconectar)
         pie.addWidget(ayuda)
@@ -196,7 +217,7 @@ class PanelAsistente(QWidget):
         self.pendientes_cambiadas.emit(len(propuestas))
 
     def _tarjeta(self, p: Propuesta, ahora: float) -> QFrame:
-        tarjeta = QFrame(objectName="tarjeta")
+        tarjeta = _marco("tarjeta")
         tarjeta.setProperty("pendiente", True)
         capa = QVBoxLayout(tarjeta)
         capa.setContentsMargins(12, 10, 12, 10)
@@ -209,13 +230,15 @@ class PanelAsistente(QWidget):
             capa.addWidget(_etiqueta("•  " + linea, ajustar=True))
         botones = QHBoxLayout()
         botones.setSpacing(6)
-        aplicar = QPushButton("Aplicar", objectName="primario")
+        aplicar = _boton("Aplicar", "primario")
         aplicar.clicked.connect(lambda: self.aplicar(p.id))
         previa = QPushButton("Vista previa")
         previa.clicked.connect(lambda: self.vista_previa(p.id))
-        descartar = QPushButton("Descartar", objectName="fantasma")
+        descartar = _boton("Descartar", "fantasma")
         descartar.clicked.connect(lambda: self.descartar(p.id))
-        for b in (aplicar, previa, descartar):
+        # La vista previa dibuja el modelo de barras propuesto; las propuestas del
+        # edificio, del diseño o de la dinámica se revisan por su resumen.
+        for b in (aplicar, previa, descartar) if p.parte == "modelo" else (aplicar, descartar):
             botones.addWidget(b)
         botones.addStretch()
         capa.addSpacing(4)
@@ -245,13 +268,13 @@ class PanelAsistente(QWidget):
         from .vista2d import Vista2D
 
         p = next((x for x in self.sesion.propuestas if x.id == id), None)
-        if p is None:
+        if p is None or p.parte != "modelo":
             return None
         doc = dataclasses.replace(
-            copy.deepcopy(self.sesion.doc), modelo=copy.deepcopy(p.modelo), historial=None
+            copy.deepcopy(self.sesion.doc), modelo=copy.deepcopy(p.datos), historial=None
         )
         previa = Sesion(doc)
-        dialogo = QDialog(self)
+        dialogo = _DialogoPrevia(previa, self)
         dialogo.setWindowTitle(f"Vista previa · {p.descripcion or 'propuesta'}")
         dialogo.resize(900, 620)
         capa = QVBoxLayout(dialogo)
@@ -260,15 +283,19 @@ class PanelAsistente(QWidget):
         capa.addWidget(vista, 1)
         botones = QHBoxLayout()
         botones.addStretch()
-        cerrar = QPushButton("Cerrar", objectName="fantasma")
+        cerrar = _boton("Cerrar", "fantasma")
         cerrar.clicked.connect(dialogo.reject)
-        aplicar = QPushButton("Aplicar", objectName="primario")
-        aplicar.clicked.connect(lambda: self.aplicar(id) and dialogo.accept())
+        aplicar = _boton("Aplicar", "primario")
+
+        def aplicar_y_cerrar() -> None:
+            if self.aplicar(id):
+                dialogo.accept()
+
+        aplicar.clicked.connect(aplicar_y_cerrar)
         botones.addWidget(cerrar)
         botones.addWidget(aplicar)
         capa.addLayout(botones)
-        dialogo._sesion = previa  # que viva lo mismo que el diálogo
-        dialogo.setAttribute(Qt.WA_DeleteOnClose)
+        dialogo.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialogo.show()
         return dialogo
 

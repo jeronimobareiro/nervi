@@ -283,5 +283,6 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | propuesta (`Proyecto.proponer`, `aplicar`, `descartar`), origen | proposal (propose, apply, discard), source | proposta (propor, aplicar, descartar), origem | предложение (предложить, применить, отклонить), источник |
 | historial (módulo `historial` del `.nrv`), resumen de cambios (`resumir_cambios`) | change log, change summary | histórico, resumo de alterações | журнал изменений, сводка изменений |
 | agente de IA, servidor MCP (`nervi-mcp`), herramienta de consulta (`nervi.ia.herramientas`) | AI agent, MCP server, query tool | agente de IA, servidor MCP, ferramenta de consulta | ИИ-агент, MCP-сервер, инструмент запроса |
+| lote de operaciones (`nervi.ia.operaciones`), proyecto propio del agente (`nervi-mcp --editar`, `FuenteTrabajo`) | batch of operations, agent's own project | lote de operações, projeto próprio do agente | пакет операций, собственный проект агента |
 | importar DXF (`nervi.importar.dxf`), capa, tolerancia | DXF import, layer, tolerance | importar DXF, camada, tolerância | импорт DXF, слой, допуск |
 | canal local (`nervi.ia.canal`), conectar con mi IA, secreto | local channel, connect my AI, secret token | canal local, conectar minha IA, segredo | локальный канал, подключить мой ИИ, секретный токен |

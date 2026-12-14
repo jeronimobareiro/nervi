@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``historial`` del formato ``.nrv`` (``historial.json``, versión 1).
+"""Módulo ``historial`` del formato ``.nrv`` (``historial.json``, versión 2).
 
 Registro de los cambios al proyecto que **no** hizo la persona a mano: los que
 propuso un agente de IA, un importador o un complemento y la persona aplicó, y
@@ -25,14 +25,16 @@ from .errores import FormatoError
 MIEMBRO = "historial.json"
 #: Qué se hizo con un cambio propuesto.
 ACCIONES = ("aplicar", "deshacer", "rehacer")
-#: Partes del proyecto que puede tocar un cambio.
-PARTES = ("modelo", "diseno", "dinamica")
+#: Partes del proyecto que puede tocar un cambio. La versión 2 suma el edificio
+#: (``fisico``) y su cálculo (``edificio``), que desde entonces también puede
+#: cambiar un agente de IA.
+PARTES = ("modelo", "diseno", "dinamica", "fisico", "edificio")
 #: Se guardan los últimos cambios; los más viejos se descartan al agregar.
 MAX_CAMBIOS = 2000
 
 _HUELLA = re.compile(r"^sha256:[0-9a-f]{64}$")
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-_DEFECTO = {"cambios": []}
+_DEFECTO: dict[str, list[dict]] = {"cambios": []}
 
 
 def nuevo() -> dict:

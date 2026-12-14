@@ -64,7 +64,7 @@ MODULOS: dict[str, Modulo] = {
     "dinamica": Modulo("dinamica", 1, (_dinamica.MIEMBRO,), requerido=False),
     # Cambios propuestos por un agente de IA, un importador o un complemento y
     # aplicados por la persona: solo si el proyecto tiene alguno.
-    "historial": Modulo("historial", 1, (_historial.MIEMBRO,), requerido=False),
+    "historial": Modulo("historial", 2, (_historial.MIEMBRO,), requerido=False),
     # Datos del proyecto para la carátula de la memoria: solo si el proyecto los tiene.
     "proyecto": Modulo("proyecto", 1, (_proyecto.MIEMBRO,), requerido=False),
     # Modelo físico del edificio (Fase 7, #73): pisos, ejes, vigas, columnas, losas y
