@@ -191,6 +191,7 @@ Argumentos comunes (float64 contiguos, mm y MPa): `contorno (k, 2)` con los vér
 | `columna_capacidad(version, contorno, barras, areas, fc, fy, zunchada, p_obj, alfa)` | `p_obj (m,)` en N y `alfa (m,)` dirección en el plano `(Mz, My)` | `(phi_mn (N·mm), theta, c, ok)`, cada uno `(m,)` |
 | `columna_razones(version, contorno, barras, areas, fc, fy, zunchada, solicitaciones_kn, phi_pn_max, phi_pnt)` | `solicitaciones_kn (m, 3)` = `(Pu, Mz, My)` en kN y kN·m; `φPn,max` y `φPnt` en kN | `(phi_mn (kN·m), razon_momento, razon_axial, razon)`, cada uno `(m,)` |
 | `columna_elegir_armadura(version, contorno, barras, areas, phi_pn_max, phi_pnt, fc, fy, zunchada, solicitaciones_kn)` | `barras (K, n, 2)` y `areas (K, n)` con K armaduras candidatas ordenadas por área (completadas con barras de área nula), `phi_pn_max` y `phi_pnt (K,)` en kN | índice de la primera candidata que resiste todas las solicitaciones, o `None` |
+| `columnas_tramos(version, familias, familia, inicio, solicitaciones_kn)` | `familias`: lista de tuplas `(contorno, barras (K, n, 2), areas (K, n), phi_pn_max (K,), phi_pnt (K,), fc, fy, zunchada)` como en `columna_elegir_armadura`; `familia (T,)` int64, la de cada tramo; `inicio (T + 1,)` int64, desplazamientos crecientes desde 0 de las solicitaciones de cada tramo en `solicitaciones_kn (P, 3)` | `(elegida (T,) int64, phi_mn, momento, axial, razon (P,))`: la candidata elegida de cada tramo (−1 si ninguna alcanza) y las razones de sus solicitaciones con ella (NaN en los tramos sin candidata); lo mismo que `columna_elegir_armadura` seguida de `columna_razones` con la sección elegida |
 
 Errores: `ValueError` si la versión no coincide, las formas no son las esperadas, el contorno tiene menos de 3 vértices o `f'c` o `fy` no son positivos.
 
@@ -222,6 +223,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 2 | Flexión de vigas: `viga_resistencia`, `viga_armadura_simple` y `viga_elegir_barras` (antes en Python, mismos resultados). Las funciones de columnas no cambian. |
 | 2 (ampliación compatible) | Cortante de vigas: `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima` (antes en Python, mismos resultados bit a bit; entrada 2026-12-10-02). Son funciones nuevas y las demás no cambian, así que no sube la versión. |
 | 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
+| 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-05). |
 
 # Reparto de losas (`repartir_losas`)
 

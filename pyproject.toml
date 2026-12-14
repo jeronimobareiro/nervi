@@ -157,6 +157,7 @@ ignore = [
 "tests/test_design_columnas_aci318.py" = ["RUF001", "RUF002", "RUF003"]
 # El diseño arma textos para la interfaz y la memoria: × (sección) y − (momento negativo).
 "python/nervi/design/proyecto.py" = ["ANN", "RUF001"]
+"python/nervi/design/edificio.py" = ["RUF001"]
 "tests/test_diseno_proyecto.py" = ["RUF001"]
 # Las pruebas no se anotan: pytest inyecta los fixtures por nombre.
 "tests/*" = ["ANN"]
@@ -166,7 +167,6 @@ ignore = [
 "examples/edificio_diafragma_3d.py" = ["ANN"]
 "examples/modal_espectro_3d.py" = ["ANN"]
 "python/nervi/design/aci318/cortante.py" = ["ANN"]
-"python/nervi/design/edificio.py" = ["ANN"]  # llegó con C5 tanda 2b, en paralelo a la regla
 "python/nervi/design/aci318/detalle.py" = ["ANN"]
 "python/nervi/design/aci318/servicio.py" = ["ANN"]
 "python/nervi/dinamica.py" = ["ANN"]

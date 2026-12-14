@@ -921,6 +921,32 @@ def _candidatas(seccion: SeccionColumna, diametros, zunchada):
     return salida
 
 
+def _lote_candidatas(seccion: SeccionColumna, mat: Materiales, zunchada: bool, diametros):
+    """Candidatas de :func:`_candidatas` y el lote que recibe Rust: ``(contorno,
+    barras (K, n, 2), áreas (K, n), φPn,max (K), φPnt (K), f'c, fy, zunchada)``,
+    con las armaduras completadas con barras de área nula. Lo comparten
+    :func:`elegir_armadura_columna` y el diseño del edificio
+    (:func:`nervi.design.edificio.disenar_columnas`)."""
+    candidatas = _candidatas(seccion, diametros, zunchada)
+    if not candidatas:
+        raise ValueError("ninguna armadura entra en la sección con 1 % ≤ ρ ≤ 8 %")
+    armaduras = [seccion._barras_con(cant, d) for _, _, cant, d in candidatas]
+    n_max = max(p.shape[0] for p, _ in armaduras)
+    # Todas las armaduras juntas, completadas con barras de área nula.
+    pb = np.zeros((len(armaduras), n_max, 2))
+    ab = np.zeros((len(armaduras), n_max))
+    for k, (p, a) in enumerate(armaduras):
+        pb[k, : p.shape[0]] = p
+        ab[k, : p.shape[0]] = a
+    ax = [_resistencia_axial(seccion.Ag, float(a.sum()), mat, zunchada) for _, a in armaduras]
+    lote = (
+        *_contiguos(seccion.contorno, pb, ab),
+        *_contiguos([a.phiPn_max for a in ax], [a.phiPnt for a in ax]),
+        float(mat.fc), float(mat.fy), bool(zunchada),
+    )  # fmt: skip
+    return candidatas, lote
+
+
 def elegir_armadura_columna(
     seccion: SeccionColumna,
     mat: Materiales,
@@ -936,28 +962,13 @@ def elegir_armadura_columna(
     Lanza ``ValueError`` si ninguna alcanza: hay que agrandar la sección.
     """
     avisar()
-    candidatas = _candidatas(seccion, diametros, zunchada)
-    if not candidatas:
-        raise ValueError("ninguna armadura entra en la sección con 1 % ≤ ρ ≤ 8 %")
-    armaduras = [seccion._barras_con(cant, d) for _, _, cant, d in candidatas]
-    n_max = max(p.shape[0] for p, _ in armaduras)
-    # Todas las armaduras juntas, completadas con barras de área nula.
-    pb = np.zeros((len(armaduras), n_max, 2))
-    ab = np.zeros((len(armaduras), n_max))
-    for k, (p, a) in enumerate(armaduras):
-        pb[k, : p.shape[0]] = p
-        ab[k, : p.shape[0]] = a
-    ax = [_resistencia_axial(seccion.Ag, float(a.sum()), mat, zunchada) for _, a in armaduras]
+    candidatas, lote = _lote_candidatas(seccion, mat, zunchada, diametros)
     todos = _f64([p[2:] for p in puntos]).reshape(-1, 3)
     if todos.size == 0:
         raise ValueError("no hay solicitaciones")
     # Rust descarta armaduras contra un grupo chico de solicitaciones que crece con
     # la que hace fallar a la mejor candidata; la que queda se verifica con todas.
-    k = _core.columna_elegir_armadura(
-        _core.VERSION_CONTRATO_DISENO, *_contiguos(seccion.contorno, pb, ab),
-        *_contiguos([a.phiPn_max for a in ax], [a.phiPnt for a in ax]),
-        mat.fc, mat.fy, zunchada, todos,
-    )  # fmt: skip
+    k = _core.columna_elegir_armadura(_core.VERSION_CONTRATO_DISENO, *lote[:5], *lote[5:], todos)
     if k is not None:
         _, _, cant, d = candidatas[k]
         return seccion.con_barras(cant, d)
