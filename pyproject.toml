@@ -72,6 +72,7 @@ ignore = ["E741"]  # l, I: notación estándar en estructuras
 "tests/test_design_columnas_aci318.py" = ["RUF001", "RUF002", "RUF003"]
 # El diseño arma textos para la interfaz y la memoria: × (sección) y − (momento negativo).
 "python/nervi/design/proyecto.py" = ["RUF001"]
+"python/nervi/design/edificio.py" = ["RUF001"]
 "tests/test_diseno_proyecto.py" = ["RUF001"]
 
 [tool.ruff.lint.isort]

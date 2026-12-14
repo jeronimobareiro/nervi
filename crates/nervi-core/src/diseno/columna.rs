@@ -37,6 +37,7 @@
 use super::norma::{Aci318_19, NormaHormigon};
 use rayon::prelude::*;
 use std::f64::consts::PI;
+use std::ops::Range;
 
 /// Módulo de elasticidad del acero de ACI 318-19, MPa (§20.2.2.2).
 pub const ES: f64 = super::norma::ES_ACI318_19;
@@ -469,6 +470,121 @@ pub fn elegir_armadura<N: NormaHormigon>(
         vivas.remove(0);
     }
     None
+}
+
+/// La primera candidata que resiste todas las solicitaciones, como
+/// [`elegir_armadura`], con sus razones para todas ellas (en su orden), o
+/// `None`. Va en serie: es para [`disenar_tramos`], que ya reparte los tramos
+/// entre los hilos.
+///
+/// Cada candidata se prueba contra las solicitaciones hasta la primera que no
+/// resiste, y esa pasa al frente de la lista para la candidata siguiente. La
+/// razón de cada par (candidata, solicitación) no depende del orden en que se
+/// calcula, así que la elegida es la misma que con [`elegir_armadura`] (la
+/// primera sin ninguna razón mayor que 1) y sus razones, las de [`verificar`].
+pub fn elegir_armadura_en_serie<N: NormaHormigon>(
+    candidatas: &[Candidata],
+    mat: &MaterialColumna<N>,
+    solicitaciones: &[Solicitacion],
+) -> Option<(usize, Vec<Razon>)> {
+    if solicitaciones.is_empty() {
+        return None;
+    }
+    // Primero las que suelen mandar: el mayor momento y la mayor compresión.
+    let argmax = |f: &dyn Fn(&Solicitacion) -> f64| -> usize {
+        let mut mejor = (0, f64::NEG_INFINITY);
+        for (i, s) in solicitaciones.iter().enumerate() {
+            let x = f(s);
+            if x > mejor.1 {
+                mejor = (i, x);
+            }
+        }
+        mejor.0
+    };
+    let primeras = [argmax(&|s| s[1].hypot(s[2])), argmax(&|s| s[0])];
+    let mut orden: Vec<usize> = Vec::with_capacity(solicitaciones.len());
+    for &g in &primeras {
+        if !orden.contains(&g) {
+            orden.push(g);
+        }
+    }
+    orden.extend((0..solicitaciones.len()).filter(|g| !primeras.contains(g)));
+    let vacia = Razon {
+        phi_mn: f64::NAN,
+        momento: f64::NAN,
+        axial: f64::NAN,
+        razon: f64::NAN,
+    };
+    let mut r = vec![vacia; solicitaciones.len()];
+    for (c, k) in candidatas.iter().enumerate() {
+        let falla = orden.iter().position(|&g| {
+            r[g] = razones(&k.seccion, mat, solicitaciones[g], k.phi_pn_max, k.phi_pnt);
+            r[g].razon.is_nan() || r[g].razon > 1.0
+        });
+        match falla {
+            None => return Some((c, r)),
+            Some(pos) => {
+                let g = orden.remove(pos);
+                orden.insert(0, g);
+            }
+        }
+    }
+    None
+}
+
+/// Armaduras candidatas de una sección de columna del edificio, compartidas por
+/// todos los tramos con la misma sección y el mismo material (C5, tanda 3):
+/// ordenadas por área y completadas con barras de área nula, como las de
+/// [`elegir_armadura`].
+#[derive(Clone, Debug)]
+pub struct FamiliaColumna<N: NormaHormigon = Aci318_19> {
+    pub candidatas: Vec<Candidata>,
+    pub mat: MaterialColumna<N>,
+}
+
+/// Un tramo de columna: el índice de su [`FamiliaColumna`] y el rango de sus
+/// solicitaciones `(Pu, Mz, My)` (kN, kN·m) en el arreglo común.
+#[derive(Clone, Debug)]
+pub struct TramoColumna {
+    pub familia: usize,
+    pub solicitaciones: Range<usize>,
+}
+
+/// Resultado de un tramo: la candidata elegida (o `None`) y las razones de
+/// todas sus solicitaciones con ella (vacías si no hay candidata).
+#[derive(Clone, Debug)]
+pub struct ResultadoTramoColumna {
+    pub elegida: Option<usize>,
+    pub razones: Vec<Razon>,
+}
+
+/// Elige la armadura de cada tramo con [`elegir_armadura_en_serie`], en
+/// paralelo por tramo y en su orden. Da exactamente lo mismo que
+/// [`elegir_armadura`] seguida de [`verificar`] con la sección elegida sin las
+/// barras de área nula (lo que hace Python tramo por tramo): [`seccion_en`]
+/// salta esas barras antes de cualquier cuenta.
+pub fn disenar_tramos<N: NormaHormigon + Sync>(
+    familias: &[FamiliaColumna<N>],
+    tramos: &[TramoColumna],
+    solicitaciones: &[Solicitacion],
+) -> Vec<ResultadoTramoColumna> {
+    tramos
+        .par_iter()
+        .map(|t| {
+            let f = &familias[t.familia];
+            let s = &solicitaciones[t.solicitaciones.clone()];
+            match elegir_armadura_en_serie(&f.candidatas, &f.mat, s) {
+                Some((k, razones)) => ResultadoTramoColumna {
+                    elegida: Some(k),
+                    razones,
+                },
+                None => ResultadoTramoColumna {
+                    elegida: None,
+                    razones: Vec::new(),
+                },
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

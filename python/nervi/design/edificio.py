@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Dimensionamiento del edificio (C5): vigas continuas por elemento físico (experimental).
+"""Dimensionamiento del edificio (C5): vigas continuas por elemento físico y columnas
+biaxiales por tramo (experimental).
 
-Tanda 2b de C5 (issues #22 y #23). Cada viga física del modelo
+Vigas, tanda 2b de C5 (issues #22 y #23). Cada viga física del modelo
 (:class:`nervi.fisico.ModeloFisico`) se diseña como viga continua sobre la
 envolvente 3D de las combinaciones (:meth:`nervi.idealizacion.ModeloCalculo.envolvente`):
 
@@ -21,6 +22,12 @@ cortante que :func:`nervi.design.aci318.elegir_barras` y
 :func:`~nervi.design.aci318.elegir_estribos`. Aquí se arman los datos y se
 presentan los resultados.
 
+Columnas, tanda 3 de C5 (issues #22 y #24): :func:`disenar_columnas` diseña cada
+tramo entre pisos de cada columna física a flexocompresión biaxial con los
+esfuerzos simultáneos de todas las combinaciones y la esbeltez en las dos
+direcciones, con la elección y la verificación de la armadura en Rust en un solo
+lote (``nervi_core::diseno::columna::disenar_tramos``).
+
 Unidades: secciones en mm y MPa, momentos en kN·m, cortantes en kN y abscisas en
 la unidad de longitud del modelo. La norma de hormigón es la del proyecto
 (``diseno.json``); hoy solo ACI 318-19.
@@ -36,6 +43,8 @@ import numpy as np
 from .. import _core
 from ..formato import diseno as _formato_diseno
 from ..reparto import A_METROS
+from . import aci318
+from .aci318 import columna as _columna
 from .aci318.cortante import Estribos, ResultadoCortante
 from .aci318.flexion import (
     DIAMETROS_COMERCIALES,
@@ -44,7 +53,7 @@ from .aci318.flexion import (
     armadura_minima,
 )
 from .aci318.materiales import Materiales, avisar
-from .proyecto import Verificacion, norma_hormigon
+from .proyecto import Verificacion, diametros_columna, norma_hormigon
 
 #: Separación mínima y paso de los estribos, mm (los de ``elegir_estribos``).
 S_MIN_ESTRIBOS = 75.0
@@ -338,3 +347,302 @@ def _armar(
             r.mensajes.append(f"Tramo {n}: {falla}.")
         r.cortante.append(CortanteTramo(vu, s, str(env[clave][k]), d, rho, estribos, sin, falla))
     r.estado = "cumple" if all(v.cumple for v in r.verificaciones) else "no cumple"
+
+
+# --- Columnas biaxiales por tramo (tanda 3) -------------------------------------------
+
+
+class _Diagramas:
+    """Diagramas ``x, N, Mz, My`` de un resultado cortados por barra con rangos (las
+    estaciones vienen agrupadas por barra) y pasados a kN y m, con la misma
+    interfaz que :meth:`nervi.modelo3d.ResultadoCaso3D.diagrama`."""
+
+    def __init__(self, caso, n_barras: int, fl: float) -> None:
+        d = caso.diagramas
+        self._lim = np.searchsorted(d["barra"], np.arange(n_barras + 1))
+        self._d = {k: d[k] for k in ("x", "N", "Mz", "My")}
+        self._fl = fl
+
+    def diagrama(self, barra: int) -> dict[str, np.ndarray]:
+        a, b = int(self._lim[barra]), int(self._lim[barra + 1])
+        d = {k: v[a:b] for k, v in self._d.items()}
+        if self._fl != 1.0:
+            for k in ("x", "Mz", "My"):
+                d[k] = d[k] * self._fl
+        return d
+
+
+class _VistaResultados:
+    """Lo que :func:`aci318.columna.solicitaciones_columna` lee de los
+    resultados, sin filtrar todas las estaciones por cada barra."""
+
+    ejes = None  # pórtico espacial
+
+    def __init__(self, res, casos, n_barras: int, fl: float) -> None:
+        self.combinaciones = list(res.combinaciones)
+        self._factores = {n: res.factores(n) for n in self.combinaciones}
+        self._d = {n: _Diagramas(res[n], n_barras, fl) for n in [*self.combinaciones, *casos]}
+
+    def factores(self, nombre: str) -> dict[str, float]:
+        return dict(self._factores[nombre])
+
+    def __getitem__(self, nombre: str) -> _Diagramas:
+        return self._d[nombre]
+
+
+@dataclass
+class TramoColumnaDiseno:
+    """Un tramo de columna entre dos pisos (una barra del modelo de cálculo)."""
+
+    barra: int
+    #: Pisos de abajo y de arriba del tramo.
+    desde: int
+    hasta: int
+    #: Sección del modelo físico y sus medidas (mm): ``b`` y ``h`` en la
+    #: rectangular (``h`` sobre el eje ``y`` local, el de ``Mz``) o ``d`` en la
+    #: circular.
+    seccion: int
+    dimensiones: dict[str, float]
+    #: ``"cumple"``, ``"no cumple"`` o ``"error"``.
+    estado: str
+    #: El diseño completo, igual al de :func:`aci318.disenar_columna` con
+    #: ``buscar_armadura=True`` (``None`` si no hubo armadura que alcance).
+    diseno: aci318.DisenoColumna | None = None
+    verificaciones: list[Verificacion] = field(default_factory=list)
+    mensajes: list[str] = field(default_factory=list)
+
+    @property
+    def relacion(self) -> float | None:
+        return max((v.relacion for v in self.verificaciones), default=None)
+
+
+@dataclass
+class DisenoColumnaFisica:
+    """Resultado de una columna física: un diseño por tramo entre pisos."""
+
+    id: int
+    nombre: str
+    #: ``"cumple"``, ``"no cumple"`` o ``"pendiente"`` (el peor de sus tramos).
+    estado: str
+    tramos: list[TramoColumnaDiseno] = field(default_factory=list)
+    mensajes: list[str] = field(default_factory=list)
+
+    @property
+    def relacion(self) -> float | None:
+        return max((r for t in self.tramos if (r := t.relacion) is not None), default=None)
+
+
+#: Supuestos del diseño de columnas del edificio, para el mensaje de cada columna.
+SUPUESTOS_COLUMNAS = (
+    "Supuestos: k de pandeo de la columna (1 si no tiene), lu = altura del tramo entre "
+    "pisos (del lado seguro), pórtico no desplazable (δs llega con la estabilidad global, "
+    "C6) y βdns con el caso D. Los estribos de columnas todavía no se diseñan."
+)
+
+
+def disenar_columnas(
+    mc,
+    resultados,
+    mf,
+    diseno: dict | None = None,
+    ids: list[int] | None = None,
+) -> list[DisenoColumnaFisica]:
+    """Diseña a flexocompresión biaxial cada tramo entre pisos de las columnas
+    físicas ``ids`` (por omisión, todas).
+
+    ``mc`` es el :class:`nervi.idealizacion.ModeloCalculo` de ``mf`` y
+    ``resultados`` viene de ``mc.resolver(combinaciones)``: se verifican todas las
+    estaciones de todas las combinaciones resueltas con sus ``(Pu, Mz, My)``
+    simultáneos y, si el tramo es esbelto, los momentos magnificados (§6.6.4.5),
+    con :func:`aci318.columna.solicitaciones_columna`. La armadura es la de menor
+    área con barras iguales en el perímetro, elegida y verificada en Rust en un
+    solo lote paralelo para todos los tramos; da exactamente lo mismo que
+    :func:`aci318.disenar_columna` con ``buscar_armadura=True`` barra por barra.
+
+    Datos de cada columna (Idea 6): la sección de su tramo, ``pandeo`` ``[kx,
+    ky]`` (``kx`` para ``Mz``, alrededor del eje de la cara ``b``) y su
+    ``recubrimiento``; sin ellos, ``k = 1`` y el recubrimiento de los criterios.
+    """
+    avisar()
+    diseno = diseno if diseno is not None else _formato_diseno.nuevo()
+    norma = norma_hormigon(diseno)
+    if norma.id != "ACI 318-19":
+        raise ValueError(f"la norma {norma.id} todavía no tiene diseño de columnas en Nervi")
+    c = diseno["criterios"]
+    fy = float(diseno["acero"]["fy"])
+    diametros = diametros_columna(c)
+    fl = A_METROS[mf.longitud]
+    casos = [k for k in ("D",) if k in resultados.casos]
+    permanentes = casos or None
+    vista = _VistaResultados(resultados, casos, mc.n_barras, fl)
+    combinaciones = {n: resultados.factores(n) for n in resultados.combinaciones}
+    if not combinaciones:
+        raise ValueError("resolvé el modelo con combinaciones: ModeloCalculo.resolver(...)")
+    nivel_piso = sorted((z, p) for p, z in mc.niveles.items())
+
+    def piso_en(z: float) -> int:
+        return min(nivel_piso, key=lambda t: abs(t[0] - z))[1]
+
+    secciones = {s["id"]: s for s in mf.lista("secciones")}
+    familias: dict[tuple, tuple] = {}  # clave -> (índice, sección base, candidatas)
+    lotes: list[tuple] = []
+    con_barras: dict[tuple, object] = {}
+    salida: list[DisenoColumnaFisica] = []
+    pendientes: list[tuple] = []  # (tramo, clave, mat, puntos, esbeltez, avisos)
+    for col in mf.lista("columnas") if ids is None else [mf.elemento("columnas", i) for i in ids]:
+        r = DisenoColumnaFisica(col["id"], col.get("nombre") or f"C{col['id']}", "pendiente")
+        salida.append(r)
+        mat_f = mf.elemento("materiales", col["material"])
+        if mat_f["tipo"] != "hormigon":
+            r.mensajes.append("Solo se diseñan columnas de hormigón armado.")
+            continue
+        try:
+            mat = Materiales(fc=float(mat_f["fc"]), fy=fy)
+        except ValueError as e:
+            r.mensajes.append(str(e)[0].upper() + str(e)[1:] + ".")
+            continue
+        r.mensajes.append(SUPUESTOS_COLUMNAS)
+        kx, ky = col.get("pandeo") or (1.0, 1.0)
+        rec = col.get("recubrimiento")
+        rec = float(c["recubrimiento"] if rec is None else rec)
+        base = mf.nivel(col["desde"])
+        tramos = mf.tramos_columna(col["id"])
+        for k in mc.barras_de("columnas", col["id"]):
+            o = mc.origenes[k]
+            z1, z2 = base + o.s0, base + o.s1
+            zm = 0.5 * (z1 + z2)
+            sid = next(t["seccion"] for t in tramos if t["z1"] <= zm <= t["z2"])
+            s = secciones[sid]
+            circ = s["forma"] == "circular"
+            dims = {"d": float(s["d"])} if circ else {"b": float(s["b"]), "h": float(s["h"])}
+            t = TramoColumnaDiseno(k, piso_en(z1), piso_en(z2), sid, dims, "error")
+            r.tramos.append(t)
+            clave = (circ, *dims.values(), rec, float(c["d_estribo"]), float(c["d_agregado"]),
+                     mat.fc, mat.fy)  # fmt: skip
+            if clave not in familias:
+                kw = {
+                    "recubrimiento": rec,
+                    "d_estribo": float(c["d_estribo"]),
+                    "d_agregado": float(c["d_agregado"]),
+                }
+                try:
+                    if circ:
+                        sec = aci318.SeccionColumna.circular(dims["d"], 6, 16.0, **kw)
+                    else:
+                        sec = aci318.SeccionColumna.rectangular(
+                            dims["h"], dims["b"], 2, 2, 16.0, **kw
+                        )
+                    cands, lote = _columna._lote_candidatas(sec, mat, False, diametros)
+                except ValueError as e:
+                    familias[clave] = (None, None, str(e))
+                else:
+                    familias[clave] = (len(lotes), sec, cands)
+                    lotes.append(lote)
+            indice, sec, cands = familias[clave]
+            if indice is None:
+                medida = f"Ø{dims['d']:g}" if circ else f"{dims['b']:g} × {dims['h']:g}"
+                t.estado = "no cumple" if "ninguna armadura" in cands else "error"
+                t.mensajes.append(f"Sección {medida} mm: {cands}.")
+                continue
+            try:
+                puntos, esbeltez, avisos = _columna.solicitaciones_columna(
+                    vista, k, sec, mat, combinaciones,
+                    permanentes=permanentes, k=(float(kx), float(ky)),
+                )  # fmt: skip
+            except ValueError as e:
+                t.mensajes.append(str(e)[0].upper() + str(e)[1:] + ".")
+                continue
+            pendientes.append((t, clave, mat, puntos, esbeltez, avisos))
+    if not pendientes:
+        for r in salida:
+            _estado_columna(r)
+        return salida
+
+    n_puntos = [len(p[3]) for p in pendientes]
+    inicio = np.concatenate([[0], np.cumsum(n_puntos)]).astype(np.int64)
+    todos = np.array([q[2:] for p in pendientes for q in p[3]], dtype=np.float64).reshape(-1, 3)
+    elegida, phi_mn, _, _, razon = _core.columnas_tramos(
+        _core.VERSION_CONTRATO_DISENO,
+        lotes,
+        np.array([familias[p[1]][0] for p in pendientes], dtype=np.int64),
+        inicio,
+        np.ascontiguousarray(todos),
+    )
+    for j, (t, clave, mat, puntos, esbeltez, avisos) in enumerate(pendientes):
+        e = int(elegida[j])
+        if e < 0:
+            t.estado = "no cumple"
+            t.mensajes.append(
+                "Ninguna armadura con ρ ≤ 8 % resiste las solicitaciones: agrandá la sección "
+                "o mejorá los materiales."
+            )
+            continue
+        _, sec_base, cands = familias[clave]
+        if (clave, e) not in con_barras:
+            _, _, cant, d = cands[e]
+            con_barras[clave, e] = sec_base.con_barras(cant, d)
+        sec = con_barras[clave, e]
+        a, b = inicio[j], inicio[j + 1]
+        demandas = [
+            aci318.DemandaColumna(p[0], p[1], p[2], p[3], p[4], float(phi_mn[i]), float(razon[i]))
+            for i, p in zip(range(a, b), puntos, strict=True)
+        ]
+        critica = demandas[int(np.argmax(razon[a:b]))]
+        t.diseno = aci318.DisenoColumna(
+            barra=t.barra,
+            seccion=sec,
+            zunchada=False,
+            axial=aci318.resistencia_axial(sec, mat, False),
+            critica=critica,
+            demandas=demandas,
+            esbeltez=esbeltez,
+            avisos=avisos + _columna._avisos_seccion(sec, False),
+        )
+        _verificar_tramo(t)
+    for r in salida:
+        _estado_columna(r)
+    return salida
+
+
+def _verificar_tramo(t: TramoColumnaDiseno) -> None:
+    """Verificaciones y mensajes del tramo, como los de una columna del pórtico."""
+    r = t.diseno
+    crit = r.critica
+    flexo = "ACI 318-19 §10.5.1.1, §22.4"
+    mu = math.hypot(crit.Mz, crit.My)
+    if mu > 1e-9:
+        donde = "con los momentos magnificados" if crit.x is None else f"en x = {crit.x:.3g} m"
+        t.verificaciones.append(Verificacion("Flexocompresión", mu, crit.phiMn, "kN·m", flexo))
+        t.mensajes.append(f"Manda {crit.combinacion} con Pu = {crit.Pu:.4g} kN {donde}.")
+    pu_max = max(d.Pu for d in r.demandas)
+    if pu_max > 0:
+        t.verificaciones.append(
+            Verificacion("Compresión axial", pu_max, r.axial.phiPn_max, "kN", "ACI 318-19 §22.4.2")
+        )
+    rho = 100.0 * r.seccion.cuantia
+    art = "ACI 318-19 §10.6.1.1"
+    t.verificaciones.append(Verificacion("Cuantía mínima", 1.0, rho, "%", art))
+    t.verificaciones.append(Verificacion("Cuantía máxima", rho, 8.0, "%", art))
+    for eje, nombre in (("z", "Mz"), ("y", "My")):
+        esb = r.esbeltez.get(crit.combinacion, {}).get(eje)
+        if esb is None:
+            continue
+        if esb.esbelta:
+            t.mensajes.append(
+                f"Esbelta para {nombre}: k·lu/r = {esb.esbeltez:.1f} > {esb.limite:.1f} "
+                f"(§6.2.5.1); momentos magnificados con δ = {esb.delta:.3f} (§6.6.4.5)."
+            )
+    t.mensajes.extend(r.avisos)
+    t.estado = "cumple" if r.cumple and all(v.cumple for v in t.verificaciones) else "no cumple"
+
+
+def _estado_columna(r: DisenoColumnaFisica) -> None:
+    if not r.tramos:
+        return
+    estados = {t.estado for t in r.tramos}
+    if "no cumple" in estados:
+        r.estado = "no cumple"
+    elif estados == {"cumple"}:
+        r.estado = "cumple"
+    else:
+        r.estado = "pendiente"

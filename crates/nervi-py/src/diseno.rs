@@ -7,8 +7,8 @@
 //! no es API pública.
 
 use nervi_core::diseno::columna::{
-    capacidades, elegir_armadura, seccion_en, verificar, Candidata, MaterialColumna,
-    SeccionColumna, Solicitacion,
+    capacidades, disenar_tramos, elegir_armadura, seccion_en, verificar, Candidata, FamiliaColumna,
+    MaterialColumna, SeccionColumna, Solicitacion, TramoColumna,
 };
 use nervi_core::diseno::cortante::{
     armadura_cortante, elegir_estribos, separacion_maxima, ErrorCortante, MaterialCortante,
@@ -225,16 +225,30 @@ pub fn columna_elegir_armadura(
     verificar_version(version)?;
     let contorno = puntos("contorno", contorno.as_array())?;
     let mat = material(fc, fy, zunchada)?;
+    let candidatas = candidatas(&contorno, &barras, &areas, &phi_pn_max, &phi_pnt)?;
+    let s = solicitaciones(&solicitaciones_kn)?;
+    Ok(py.detach(|| elegir_armadura(&candidatas, &mat, &s)))
+}
+
+/// Candidatas `(K, n)` completadas con barras de área nula, como en
+/// [`columna_elegir_armadura`].
+fn candidatas(
+    contorno: &[[f64; 2]],
+    barras: &PyReadonlyArray3<'_, f64>,
+    areas: &PyReadonlyArray2<'_, f64>,
+    phi_pn_max: &PyReadonlyArray1<'_, f64>,
+    phi_pnt: &PyReadonlyArray1<'_, f64>,
+) -> PyResult<Vec<Candidata>> {
     let (barras, areas) = (barras.as_array(), areas.as_array());
     let (pmax, pnt) = (phi_pn_max.as_array(), phi_pnt.as_array());
     let (k, n) = (areas.nrows(), areas.ncols());
     verificar_forma("barras", barras.shape(), &[k, n, 2])?;
     verificar_forma("phi_pn_max", pmax.shape(), &[k])?;
     verificar_forma("phi_pnt", pnt.shape(), &[k])?;
-    let candidatas: Vec<Candidata> = (0..k)
+    Ok((0..k)
         .map(|i| Candidata {
             seccion: SeccionColumna {
-                contorno: contorno.clone(),
+                contorno: contorno.to_vec(),
                 barras: (0..n)
                     .map(|j| [barras[[i, j, 0]], barras[[i, j, 1]]])
                     .collect(),
@@ -243,9 +257,101 @@ pub fn columna_elegir_armadura(
             phi_pn_max: pmax[i],
             phi_pnt: pnt[i],
         })
-        .collect();
+        .collect())
+}
+
+type FamiliaPy<'py> = (
+    PyReadonlyArray2<'py, f64>,
+    PyReadonlyArray3<'py, f64>,
+    PyReadonlyArray2<'py, f64>,
+    PyReadonlyArray1<'py, f64>,
+    PyReadonlyArray1<'py, f64>,
+    f64,
+    f64,
+    bool,
+);
+
+/// Elige y verifica la armadura de todos los tramos de columna del edificio en
+/// un solo lote (C5, tanda 3; `nervi_core::diseno::columna::disenar_tramos`).
+///
+/// `familias` son tuplas `(contorno, barras (K, n, 2), areas (K, n), phi_pn_max
+/// (K), phi_pnt (K), fc, fy, zunchada)` como en [`columna_elegir_armadura`];
+/// el tramo `t` usa la familia `familia[t]` y las solicitaciones
+/// `solicitaciones[inicio[t]..inicio[t + 1]]` (kN, kN·m). Devuelve `elegida`
+/// (T,), con −1 si ninguna candidata alcanza, y `phi_mn`, `momento`, `axial` y
+/// `razon` (P,) con la candidata elegida (NaN en los tramos sin candidata).
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+pub fn columnas_tramos<'py>(
+    py: Python<'py>,
+    version: u32,
+    familias: Vec<FamiliaPy<'py>>,
+    familia: PyReadonlyArray1<'py, i64>,
+    inicio: PyReadonlyArray1<'py, i64>,
+    solicitaciones_kn: PyReadonlyArray2<'py, f64>,
+) -> PyResult<(
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+)> {
+    verificar_version(version)?;
+    let fams = familias
+        .iter()
+        .map(|(c, b, a, pmax, pnt, fc, fy, z)| {
+            let contorno = puntos("contorno", c.as_array())?;
+            Ok(FamiliaColumna {
+                candidatas: candidatas(&contorno, b, a, pmax, pnt)?,
+                mat: material(*fc, *fy, *z)?,
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
     let s = solicitaciones(&solicitaciones_kn)?;
-    Ok(py.detach(|| elegir_armadura(&candidatas, &mat, &s)))
+    let (familia, inicio) = (familia.as_array(), inicio.as_array());
+    let t = familia.len();
+    verificar_forma("inicio", inicio.shape(), &[t + 1])?;
+    let mut tramos = Vec::with_capacity(t);
+    for k in 0..t {
+        let (f, a, b) = (familia[k], inicio[k], inicio[k + 1]);
+        if f < 0 || f as usize >= fams.len() {
+            return Err(PyValueError::new_err(format!("familia {f} fuera de rango")));
+        }
+        if a < 0 || b < a || b as usize > s.len() {
+            return Err(PyValueError::new_err(format!(
+                "solicitaciones {a}..{b} del tramo {k} fuera de rango"
+            )));
+        }
+        tramos.push(TramoColumna {
+            familia: f as usize,
+            solicitaciones: a as usize..b as usize,
+        });
+    }
+    let r = py.detach(|| disenar_tramos(&fams, &tramos, &s));
+    let p = s.len();
+    let (mut phi_mn, mut momento, mut axial, mut razon) = (
+        vec![f64::NAN; p],
+        vec![f64::NAN; p],
+        vec![f64::NAN; p],
+        vec![f64::NAN; p],
+    );
+    let mut elegida = Vec::with_capacity(t);
+    for (tr, res) in tramos.iter().zip(&r) {
+        elegida.push(res.elegida.map_or(-1, |k| k as i64));
+        for (i, x) in tr.solicitaciones.clone().zip(&res.razones) {
+            phi_mn[i] = x.phi_mn;
+            momento[i] = x.momento;
+            axial[i] = x.axial;
+            razon[i] = x.razon;
+        }
+    }
+    Ok((
+        Array1::from(elegida).into_pyarray(py),
+        arreglo(py, phi_mn),
+        arreglo(py, momento),
+        arreglo(py, axial),
+        arreglo(py, razon),
+    ))
 }
 
 // --- Vigas: flexión ----------------------------------------------------------------
