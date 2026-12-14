@@ -10,7 +10,7 @@ combinaciones en Rust en una sola llamada, C4) y el análisis modal del edificio
 comprueba el equilibrio: las reacciones verticales suman el peso de las losas y de
 las barras. También mide la envolvente 3D de las combinaciones (C5, tanda 1):
 resolver con ``envolvente=True`` y armarla por elemento físico para todas las vigas
-y columnas.
+y columnas, y el diseño de todas las vigas como vigas continuas (C5, tanda 2b).
 
     python scripts/medir_modelo_calculo.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_modelo_calculo.py --vanos 4 --pisos 3 --resolver
@@ -128,6 +128,13 @@ def main() -> None:
             f"({len(re.envolvente()['x'])} estaciones); "
             f"envolvente de {n_el} elementos: {t2 - t1:.3f} s"
         )
+        from nervi.design.edificio import disenar_vigas
+
+        t0 = time.perf_counter()
+        vigas = disenar_vigas(mc, re, mf)
+        t1 = time.perf_counter()
+        cumplen = sum(v.estado == "cumple" for v in vigas)
+        print(f"diseño de {len(vigas)} vigas continuas: {t1 - t0:.3f} s ({cumplen} cumplen)")
 
 
 if __name__ == "__main__":

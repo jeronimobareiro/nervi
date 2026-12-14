@@ -206,6 +206,7 @@ Argumentos comunes (mm, mm² y MPa; momentos en kN·m): `b`, `d`, `fc`, `fy`. La
 | `viga_armadura_cortante(version, Vu, b, d, fc, fyt, lam, rho_w=None)` | `Vu` en kN, `lam` factor de hormigón liviano y `rho_w` cuantía traccionada (opcional) | `(Vu, φ, Vc, Vs_req, Av/s_req, Av/s_min, Av/s, requiere_estribos, s_max, Vu_max_seccion)` en kN, mm²/mm y mm |
 | `viga_elegir_estribos(version, Vu, b, d, fc, fyt, lam, rho_w, diametros, ramas, s_min, paso)` | listas de enteros `diametros` y `ramas`, `s_min` y `paso` en mm | `None` si no hacen falta estribos, o `(diámetro, ramas, s, Av, Av/s, Vs, φVn, requerido)` con `requerido` como la salida anterior |
 | `viga_separacion_maxima(version, Vs, b, d, fc)` | `Vs` en kN | separación máxima en mm |
+| `vigas_continuas(version, b, h, fc, barras_de_viga, estaciones_de_barra, cara_i, cara_j, x, mz_max, mz_min, vy_max, vy_min, recubrimiento, d_estribo, d_agregado, fy, fyt, lam, eps_t_min, diametros, max_capas, max_barras, diametros_estribo, ramas, s_min, paso, seccion_critica_a_d)` | por viga `b, h, fc (n_vigas,)`; `barras_de_viga (n_vigas + 1,)` y `estaciones_de_barra (n_barras + 1,)` int64, desplazamientos crecientes desde 0; `cara_i, cara_j (n_barras,)` bool (extremo en la cara de una columna o un muro); envolvente `(n_estaciones,)` con `x` en m desde la parte flexible de su barra, `Mz` en kN·m y `Vy` en kN | lista por viga de `(apoyos, inferior, cortante)`: `apoyos` (un nudo más que barras) e `inferior` (uno por barra) como `(Mu, estacion, requerida, disposicion)` con `disposicion` como en `viga_elegir_barras`; `cortante` como `(Vu, x, estacion, de_maximo, d, rho_w, (tipo, estribos, extra))` con `tipo` `"estribos"`, `"ninguno"` (`extra` la verificación sin estribos), `"seccion"` (`extra[2]` el tope), `"fyt"` o `"sin_estribo"` |
 
 Los errores de cortante son `ValueError((tipo, a, b))` con `tipo` `"fyt"`, `"seccion"` (`a = Vu`, `b = φVn` máximo de la sección, kN) o `"sin_estribo"`; el mensaje lo arma Python.
 
@@ -220,6 +221,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 1 | Versión inicial: flexocompresión biaxial de columnas (antes en NumPy, mismos resultados). |
 | 2 | Flexión de vigas: `viga_resistencia`, `viga_armadura_simple` y `viga_elegir_barras` (antes en Python, mismos resultados). Las funciones de columnas no cambian. |
 | 2 (ampliación compatible) | Cortante de vigas: `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima` (antes en Python, mismos resultados bit a bit; entrada 2026-12-10-02). Son funciones nuevas y las demás no cambian, así que no sube la versión. |
+| 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
 
 # Reparto de losas (`repartir_losas`)
 
