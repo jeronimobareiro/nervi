@@ -4,6 +4,7 @@
 - **Pedido por:** Jerónimo Bareiro
 - **Rama / PR / commit:** `claude/project-thread-esedjk`
 - **Fase de la hoja de ruta:** transversal (estándares de código, especificación §8)
+- **Firma DCO:** Jerónimo Bareiro autorizó por escrito, en el hilo del proyecto el 14/12/2026 ("Firmalos por mi"), que el agente agregue su `Signed-off-by` con su correo `noreply` de GitHub a los commits de este trabajo (AGENTS.md §3.5).
 
 ## Qué se pidió
 
