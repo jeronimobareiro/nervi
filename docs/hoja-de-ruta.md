@@ -157,7 +157,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | U14 | Primera versión `v0.1.0`: instaladores probados en equipos reales y firmados | Transversal | U7 | jul 2027 |
 | U15 | 🚧 DXF de arquitectura de fondo con enganche (M30) y reconocimiento de ejes, columnas y muros. Hecho el 08/12/2026: el calco (*Importar DXF* en un edificio, módulo `calco` del `.nrv`, enganche a sus líneas y lista *Calco*), sin esperar a C13 porque no reconoce nada. Falta el reconocimiento: la ventana ya lista *Ejes*, *Columnas*, *Vigas* y *Muros* apagados, y `importar.dxf.importar_edificio` devuelve `fisico` para que C13 lo llene | Modelo | C13 (solo el reconocimiento) | calco: dic 2026; reconocimiento: 2.º sem 2027 |
 | U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
-| U17 | IA: complementos y chat dentro de Nervi (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
+| U17 | IA: complementos y conexión con la IA de cada uno, con opción local gratuita (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
 | U18 | Idea 6, partes madera y mixta | Modelo | C16 (mixta); la madera no está en esta hoja de ruta | 2028 o a decidir |
 | U19 | Cargas puntuales, repartidas y lineales en losa del edificio, en la etapa Cargas y en la planta que se ve, nivel por nivel (pedido del 03/12/2026, registrado en la [guía de interfaz](interfaz.md) §2) | Cargas | Cargas sobre elementos del modelo físico, en el `.nrv` y en el modelo generado (Rust); con C4 | feb – mar 2027 |
 
@@ -378,8 +378,9 @@ Abierta el 24/11/2026, en paralelo a las fases y sin frenarlas. Objetivo: que la
 4. ✅ Servidor MCP `nervi-mcp`, primero de solo lectura (hecha: `nervi.ia`, 10 herramientas de consulta, [`agentes-ia.md`](agentes-ia.md)).
 5. ✅ Canal local con la ventana abierta, botón "Conectar con mi IA" y panel del asistente (hecha: canal local, selección, propuestas y panel del asistente sin chat en la barra lateral). La persona conversa en su propia app de IA, que no necesita clave de API.
 6. ✅ Importar DXF con vista previa (hecha: `nervi.importar.dxf`, sin IA ni bibliotecas externas, y *Archivo › Importar DXF* con capas, unidad, tolerancia y vista previa; el agente también puede proponerlo con `proponer_dxf`).
+6b. ✅ El agente edita, calcula y dimensiona (hecha el 14/12/2026): `editar_edificio` y `editar_barras` arman o cambian el edificio o la estructura de barras con lotes de operaciones, `reemplazar_datos` cambia diseño, combinaciones y dinámica, y `calcular`, `esfuerzos_edificio`, `leer_elemento_edificio`, `modos_edificio` y `disenar_edificio` dan los resultados del motor. Con la ventana abierta todo llega como propuesta; con `nervi-mcp --editar` el agente trabaja directo en su propio proyecto, con deshacer, historial y `.bak` al guardar.
 7. ⬜ Complementos con *entry points*, permisos y camino a oficial, con su regla de licencia en `GOVERNANCE.md`.
-8. ⬜ Chat dentro de Nervi, sobre las mismas herramientas, con la clave de API de la persona guardada en el llavero del sistema: primero Ollama (modelos locales, sin que los datos salgan de la computadora) y Claude, después los proveedores compatibles con la API de OpenAI.
+8. 🚧 Conectar la IA de cada uno, con opción local gratuita (reemplaza al chat dentro de Nervi con clave de API, decisión del 14/12/2026: con el MCP la persona usa la app de IA que ya tiene, sin pagar tokens aparte). Hecho el 14/12/2026: ventana *Configurar en mi IA* en el panel del asistente, que registra `nervi-mcp` en Claude Desktop, Claude Code, Gemini CLI, Cursor, VS Code o LM Studio (modelos locales y gratuitos, sin que los datos salgan de la computadora), o copia la configuración para otra app MCP. Falta sumar otros clientes locales a medida que acepten servidores MCP.
 
 ## Colaboración con universidades
 

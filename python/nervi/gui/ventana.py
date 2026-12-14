@@ -311,6 +311,7 @@ class Ventana(QMainWindow):
         s.historial_cambiado.connect(self._actualizar_deshacer)
         self.asistente.pendientes_cambiadas.connect(self._actualizar_insignia)
         self.canal.estado_cambiado.connect(self.a_conectar_ia.setChecked)
+        self.asistente.mensaje.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
         self._actualizar_insignia(len(s.propuestas))
         self._actualizar_deshacer()
         s.diseno_cambiado.connect(self._actualizar_explorador)
@@ -475,6 +476,9 @@ class Ventana(QMainWindow):
         )
         self.a_conectar_ia = self._accion("Conectar con mi IA", self.conectar_ia)
         self.a_conectar_ia.setCheckable(True)
+        self.a_configurar_ia = self._accion(
+            "Configurar en mi IA", lambda: self.asistente.configurar()
+        )
         self.a_buscar = self._accion("Buscar comando o elemento", self.abrir_paleta, "Ctrl+K")
         self.a_salir = self._accion("Salir", self.close, QKeySequence.Quit)
         self.a_preferencias = self._accion("Preferencias", self.abrir_preferencias, "Ctrl+,")

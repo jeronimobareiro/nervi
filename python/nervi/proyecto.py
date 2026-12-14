@@ -18,9 +18,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import CondicionamientoError, MecanismoError, formato
 from .modelo import ResultadoCaso, Resultados
+
+if TYPE_CHECKING:
+    from .dinamica_plana import ResultadoEspectroPlano
 
 
 @dataclass(frozen=True)
@@ -65,11 +69,11 @@ class ResultadosDinamica:
 
     modal: object  # nervi.dinamica_plana.ResultadosModalPlano
     modos: dict[str, ResultadoCaso]
-    espectros: dict[str, ResultadoCaso]
+    espectros: dict[str, ResultadoEspectroPlano]
     #: Gravedad usada (unidades de longitud del modelo por s²).
     gravedad: float
 
-    def resultado(self, nombre: str) -> ResultadoCaso | None:
+    def resultado(self, nombre: str) -> ResultadoCaso | ResultadoEspectroPlano | None:
         return self.modos.get(nombre) or self.espectros.get(nombre)
 
     @property
@@ -88,14 +92,14 @@ def documento_ejemplo() -> formato.Documento:
     from .modelo import Modelo
 
     E = 2.5e7
-    columna = dict(E=E, A=0.30 * 0.30, I=0.30 * 0.30**3 / 12)
-    viga = dict(E=E, A=0.25 * 0.50, I=0.25 * 0.50**3 / 12)
+    a_col, i_col = 0.30 * 0.30, 0.30 * 0.30**3 / 12
+    a_viga, i_viga = 0.25 * 0.50, 0.25 * 0.50**3 / 12
     m = Modelo()
     a, b = m.agregar_nudo(0.0, 0.0), m.agregar_nudo(0.0, 3.0)
     c, d = m.agregar_nudo(6.0, 3.0), m.agregar_nudo(6.0, 0.0)
-    m.agregar_barra(a, b, **columna)
-    v = m.agregar_barra(b, c, **viga)
-    m.agregar_barra(d, c, **columna)
+    m.agregar_barra(a, b, E=E, A=a_col, I=i_col)
+    v = m.agregar_barra(b, c, E=E, A=a_viga, I=i_viga)
+    m.agregar_barra(d, c, E=E, A=a_col, I=i_col)
     m.apoyar(a)
     m.apoyar(d)
     m.carga_uniforme("D", v, qy=-20.0)
@@ -128,20 +132,30 @@ class Cambio:
     descripcion: str
 
 
+#: Partes del proyecto que puede proponer quien no es la persona: el modelo de barras
+#: (``modelo``), el edificio (``fisico``), los datos de diseño, el cálculo del
+#: edificio (``edificio``: combinaciones y modal) y la dinámica del pórtico plano.
+PARTES_PROPONIBLES = ("modelo", "fisico", "diseno", "edificio", "dinamica")
+
+
 @dataclass
 class Propuesta:
-    """Cambio del modelo que propone alguien que no es la persona (un agente de IA,
-    un importador, un complemento). No cambia nada hasta que la persona lo aplica.
+    """Cambio de una parte del proyecto que propone alguien que no es la persona (un
+    agente de IA, un importador, un complemento). No cambia nada hasta que la
+    persona lo aplica.
 
-    ``base`` es la huella del modelo sobre el que se hizo: si el modelo cambió
-    después, la propuesta ya no se puede aplicar."""
+    ``datos`` son los datos completos propuestos para la ``parte``
+    (:data:`PARTES_PROPONIBLES`: ``modelo.json``, ``fisico.json``…). ``base`` es la
+    huella de esa parte cuando se hizo la propuesta: si cambió después, la propuesta
+    ya no se puede aplicar."""
 
     id: int
     origen: str
     descripcion: str
-    modelo: dict
+    datos: dict
     base: str
     resumen: list[str] = field(default_factory=list)
+    parte: str = "modelo"
 
 
 def _por_clave(lista: list, clave: str) -> dict:
@@ -187,6 +201,80 @@ def resumir_cambios(antes: dict, despues: dict) -> list[str]:
                 f"{titulo}: {len(a)} → {len(d)}" if len(a) != len(d) else f"Cambia {titulo.lower()}"
             )
     return sorted(lineas, key=lambda t: (not t.startswith("Cambia las"), t))
+
+
+#: Nombre de cada lista del modelo físico en singular, para los resúmenes.
+_SINGULAR = {
+    "pisos": "piso",
+    "ejes": "eje",
+    "materiales": "material",
+    "secciones": "sección",
+    "columnas": "columna",
+    "vigas": "viga",
+    "losas": "losa",
+    "muros": "muro",
+}
+
+
+#: Letra del código de los elementos sin nombre (la de la interfaz).
+_LETRA = {"columnas": "C", "vigas": "V", "losas": "L", "muros": "M"}
+
+
+def codigo_elemento(lista: str, el: dict) -> str:
+    """Código de un elemento del modelo físico: su nombre o, si no tiene, en columnas,
+    vigas, losas y muros la letra de su lista y su ``id`` (``C3``) y en lo demás el
+    ``id``."""
+    nombre = el.get("nombre")
+    if isinstance(nombre, str) and nombre.strip():
+        return nombre
+    return f"{_LETRA.get(lista, '')}{el['id']}"
+
+
+def resumir_fisico(antes: dict | None, despues: dict | None) -> list[str]:
+    """Qué cambia entre dos ``fisico.json``, en frases cortas con el nombre de cada
+    elemento: ``"Agrega columna C3"``, ``"Cambia viga V2 (seccion)"``."""
+    antes, despues = antes or {}, despues or {}
+    lineas: list[str] = []
+    if antes.get("unidades") != despues.get("unidades"):
+        lineas.append("Cambia las unidades")
+    for lista, singular in _SINGULAR.items():
+        a = _por_clave(antes.get(lista, []), "id")
+        d = _por_clave(despues.get(lista, []), "id")
+
+        def nombre(k: int, x: dict, singular: str = singular, lista: str = lista) -> str:
+            return f"{singular} {codigo_elemento(lista, x)}"
+
+        for k in sorted(d.keys() - a.keys()):
+            lineas.append(f"Agrega {nombre(k, d[k])}")
+        for k in sorted(a.keys() - d.keys()):
+            lineas.append(f"Quita {nombre(k, a[k])}")
+        for k in sorted(a.keys() & d.keys()):
+            if a[k] != d[k]:
+                campos = sorted(c for c in a[k].keys() | d[k].keys() if a[k].get(c) != d[k].get(c))
+                lineas.append(f"Cambia {nombre(k, d[k])} ({', '.join(campos)})")
+    return lineas
+
+
+#: Cómo se nombra cada parte en los resúmenes.
+_NOMBRE_PARTE = {
+    "diseno": "los datos de diseño",
+    "edificio": "el cálculo del edificio",
+    "dinamica": "los datos de dinámica",
+}
+
+
+def resumir_parte(parte: str, antes: dict | None, despues: dict | None) -> list[str]:
+    """Qué cambia en una parte del proyecto (:data:`PARTES_PROPONIBLES` y las demás):
+    el detalle por elemento en el modelo y en el edificio; en las otras, qué claves
+    de primer nivel cambian."""
+    if parte == "modelo":
+        return resumir_cambios(antes or {}, despues or {})
+    if parte == "fisico":
+        return resumir_fisico(antes, despues)
+    a, d = antes or {}, despues or {}
+    claves = sorted(k for k in a.keys() | d.keys() if a.get(k) != d.get(k))
+    nombre = _NOMBRE_PARTE.get(parte, f"los datos de {parte}")
+    return [f"Cambia {nombre} ({', '.join(claves)})"] if claves else []
 
 
 class Proyecto:
@@ -286,13 +374,15 @@ class Proyecto:
         self.ruta = Path(ruta)
         self._reiniciar()
 
-    def guardar(self, ruta: str | Path | None = None) -> None:
+    def guardar(self, ruta: str | Path | None = None, copia_bak: bool = False) -> None:
+        """Guarda el ``.nrv``. Con ``copia_bak`` (o si el archivo se migró al abrirlo)
+        deja el archivo anterior como ``<ruta>.bak``."""
         ruta = Path(ruta) if ruta else self.ruta
         if ruta is None:
             raise ValueError("falta la ruta del archivo")
         if ruta.suffix.lower() != ".nrv":
             ruta = ruta.with_suffix(".nrv")
-        formato.guardar(self.doc, ruta, copia_bak=bool(self.doc.migrado_desde))
+        formato.guardar(self.doc, ruta, copia_bak=copia_bak or bool(self.doc.migrado_desde))
         self.doc.migrado_desde = None
         self.ruta = ruta
         self.modificado = False
@@ -391,7 +481,7 @@ class Proyecto:
         if sueltos:
             lista = ", ".join(f"N{i}" for i in sueltos)
             avisos.append(Aviso("error", f"Nudos sin barras: {lista}."))
-        pares = {}
+        pares: dict[frozenset[int], int] = {}
         for b in m["barras"]:
             par = frozenset((b["i"], b["j"]))
             if par in pares:
@@ -569,14 +659,17 @@ class Proyecto:
         return self.doc.fisico
 
     def editar_fisico(
-        self, nuevo: dict | None, descripcion: str = "Editar el modelo físico"
+        self,
+        nuevo: dict | None,
+        descripcion: str = "Editar el modelo físico",
+        origen: str = PERSONA,
     ) -> None:
         """Reemplaza el modelo físico (``None`` lo quita). Lanza ``FormatoError`` si no
-        es válido. Se puede deshacer. Por ahora solo lo edita la persona: las
-        propuestas de agentes e importadores son del modelo analítico."""
+        es válido. Se puede deshacer. Un cambio que no es de la persona queda en el
+        historial del ``.nrv`` con su ``origen``."""
         if nuevo is not None:
             formato.fisico.validar(nuevo)
-        self._registrar("fisico", self.doc.fisico, nuevo, PERSONA, descripcion)
+        self._registrar("fisico", self.doc.fisico, nuevo, origen, descripcion)
         self._poner_fisico(nuevo)
         self._avisar("historial")
 
@@ -649,7 +742,7 @@ class Proyecto:
 
         mf = None
         for a in mc.avisos:
-            mf = mf or ModeloFisico.desde_json(self.doc.fisico)
+            mf = mf or ModeloFisico.desde_json(self.doc.fisico or {})
             avisos.append(Aviso("info", a.texto(mf)))
         self.avisos = avisos
         return avisos
@@ -703,14 +796,17 @@ class Proyecto:
         return self.doc.edificio if self.doc.edificio is not None else formato.edificio.nuevo()
 
     def editar_edificio(
-        self, nuevo: dict | None, descripcion: str = "Editar el cálculo del edificio"
+        self,
+        nuevo: dict | None,
+        descripcion: str = "Editar el cálculo del edificio",
+        origen: str = PERSONA,
     ) -> None:
         """Reemplaza las combinaciones y los datos modales del edificio (``None`` vuelve
         a los de la norma). Lanza ``FormatoError`` si no son válidos. Se puede
         deshacer."""
         if nuevo is not None:
             formato.edificio.validar(nuevo)
-        self._registrar("edificio", self.doc.edificio, nuevo, PERSONA, descripcion)
+        self._registrar("edificio", self.doc.edificio, nuevo, origen, descripcion)
         self._poner_edificio(nuevo)
         self._avisar("historial")
 
@@ -858,7 +954,11 @@ class Proyecto:
         if self.doc.diseno is not None and res.combinaciones:
             from .design import proyecto as diseno_proyecto
 
-            diseno = self.resultados_diseno if self.diseno_al_dia else self.disenar()
+            diseno = (
+                self.resultados_diseno
+                if self.diseno_al_dia and self.resultados_diseno is not None
+                else self.disenar()
+            )
             doc.agregar(diseno_proyecto.capitulo_memoria(diseno, self.diseno))
             doc.avisos.append(diseno_proyecto.AVISO_EXPERIMENTAL)
             doc.normas.append(diseno_proyecto.norma_hormigon(self.diseno).titulo)
@@ -866,7 +966,11 @@ class Proyecto:
         if self.doc.dinamica is not None and any(self.dinamica["masas"]["casos"].values()):
             from .memoria.dinamica import capitulo_dinamica
 
-            din = self.resultados_dinamica if self.dinamica_al_dia else self.analizar_dinamica()
+            din = (
+                self.resultados_dinamica
+                if self.dinamica_al_dia and self.resultados_dinamica is not None
+                else self.analizar_dinamica()
+            )
             capitulo = capitulo_dinamica(
                 modelo,
                 din.modal,
@@ -947,6 +1051,8 @@ class Proyecto:
         self._ultimo[parte] = valor
         valor = copy.deepcopy(valor)
         if parte == "modelo":
+            if valor is None:
+                raise ValueError("un proyecto siempre tiene modelo.json")
             self._poner_modelo(valor)
         elif parte == "diseno":
             self._poner_diseno(valor)
@@ -971,8 +1077,8 @@ class Proyecto:
             else (cambio.despues, cambio.antes)
         )
         resumen = (
-            resumir_cambios(antes, despues)
-            if cambio.parte == "modelo"
+            resumir_parte(cambio.parte, antes, despues)
+            if cambio.parte in ("modelo", "fisico")
             else [f"Cambia los datos de {cambio.parte}"]
         )
         cambios = self.doc.historial["cambios"]
@@ -991,29 +1097,87 @@ class Proyecto:
         del cambios[: -formato.historial.MAX_CAMBIOS]
         self.modificado = True
 
-    def proponer(self, nuevo_modelo: dict, origen: str, descripcion: str = "") -> Propuesta:
-        """Deja pendiente un cambio del modelo para que la persona lo revise.
+    def datos_parte(self, parte: str) -> dict | None:
+        """Los datos guardados de una parte de :data:`PARTES_PROPONIBLES` (``None`` si
+        el proyecto no la tiene)."""
+        if parte not in PARTES_PROPONIBLES:
+            raise ValueError(
+                f"parte desconocida: {parte!r}; válidas {', '.join(PARTES_PROPONIBLES)}"
+            )
+        return {
+            "modelo": self.doc.modelo,
+            "fisico": self.doc.fisico,
+            "diseno": self.doc.diseno,
+            "edificio": self.doc.edificio,
+            "dinamica": self.doc.dinamica,
+        }[parte]
 
-        No cambia el proyecto. Lanza ``FormatoError`` si el modelo propuesto no es
-        válido y ``ValueError`` si ``origen`` está vacío o es la persona."""
-        from .resultados import huella
-
-        if not isinstance(origen, str) or not origen.strip() or origen == PERSONA:
-            raise ValueError("una propuesta tiene que decir de dónde viene (no de la persona)")
-        if self.es_edificio:
-            # Idea 10: en un edificio el modelo de cálculo se genera, no se edita.
+    def validar_parte(self, parte: str, datos: dict) -> None:
+        """Comprueba que ``datos`` sirvan para la ``parte`` en este proyecto. Lanza
+        ``FormatoError`` si no son válidos y ``ValueError`` si la parte no corresponde
+        al tipo de proyecto (Idea 10: en un edificio el modelo de barras se genera; en
+        una estructura de barras no hay edificio)."""
+        self.datos_parte(parte)
+        if parte == "modelo" and self.es_edificio:
             raise ValueError(
                 "el proyecto es un edificio: su modelo de cálculo se genera desde el modelo "
                 "físico y no admite cambios de nudos y barras"
             )
-        formato.validar(nuevo_modelo)
+        if parte in ("fisico", "edificio") and not self.es_edificio:
+            raise ValueError(
+                "el proyecto es una estructura de barras: no tiene modelo físico ni cálculo "
+                "de edificio"
+            )
+        if not isinstance(datos, dict):
+            raise ValueError(f"los datos de {parte} tienen que ser un objeto")
+        validar = {
+            "modelo": formato.validar,
+            "fisico": formato.fisico.validar,
+            "diseno": formato.diseno.validar,
+            "edificio": formato.edificio.validar,
+            "dinamica": formato.dinamica.validar,
+        }[parte]
+        validar(datos)
+
+    def editar_parte(self, parte: str, datos: dict, origen: str, descripcion: str) -> None:
+        """Reemplaza una parte de :data:`PARTES_PROPONIBLES` con ``datos`` validados,
+        como una edición más (se puede deshacer). Si ``origen`` no es la persona, el
+        cambio queda en el historial del ``.nrv``."""
+        self.validar_parte(parte, datos)
+        if parte == "modelo":
+            self.editar(datos, origen=origen, descripcion=descripcion)
+        elif parte == "fisico":
+            self.editar_fisico(datos, descripcion, origen)
+        elif parte == "diseno":
+            self.editar_diseno(datos, origen, descripcion)
+        elif parte == "edificio":
+            self.editar_edificio(datos, descripcion, origen)
+        else:
+            self.editar_dinamica(datos, origen, descripcion)
+
+    def proponer(
+        self, nuevo: dict, origen: str, descripcion: str = "", parte: str = "modelo"
+    ) -> Propuesta:
+        """Deja pendiente un cambio de una parte del proyecto (por omisión el modelo de
+        barras) para que la persona lo revise.
+
+        No cambia el proyecto. Lanza ``FormatoError`` si los datos propuestos no son
+        válidos y ``ValueError`` si ``origen`` está vacío o es la persona, o si la
+        parte no corresponde al tipo de proyecto."""
+        from .resultados import huella
+
+        if not isinstance(origen, str) or not origen.strip() or origen == PERSONA:
+            raise ValueError("una propuesta tiene que decir de dónde viene (no de la persona)")
+        self.validar_parte(parte, nuevo)
+        actual = self.datos_parte(parte)
         propuesta = Propuesta(
             next(self._ids_propuesta),
             origen,
             descripcion,
-            copy.deepcopy(nuevo_modelo),
-            huella(self.modelo),
-            resumir_cambios(self.modelo, nuevo_modelo),
+            copy.deepcopy(nuevo),
+            huella(actual if actual is not None else {}),
+            resumir_parte(parte, actual, nuevo),
+            parte,
         )
         self.propuestas.append(propuesta)
         self._avisar("historial")
@@ -1028,17 +1192,19 @@ class Proyecto:
     def aplicar(self, id: int) -> None:
         """Aplica la propuesta pendiente ``id``: es la persona la que decide.
 
-        Lanza ``ValueError`` si el modelo cambió desde que se hizo la propuesta
+        Lanza ``ValueError`` si la parte cambió desde que se hizo la propuesta
         (habría que pedirla de nuevo) y ``KeyError`` si no existe."""
         from .resultados import huella
 
         p = self._propuesta(id)
-        if huella(self.modelo) != p.base:
+        actual = self.datos_parte(p.parte)
+        if huella(actual if actual is not None else {}) != p.base:
+            que = "El modelo" if p.parte == "modelo" else "El proyecto"
             raise ValueError(
-                "El modelo cambió desde que se hizo esta propuesta; hay que pedirla de nuevo."
+                f"{que} cambió desde que se hizo esta propuesta; hay que pedirla de nuevo."
             )
         self.propuestas.remove(p)
-        self.editar(copy.deepcopy(p.modelo), origen=p.origen, descripcion=p.descripcion)
+        self.editar_parte(p.parte, copy.deepcopy(p.datos), p.origen, p.descripcion)
 
     def descartar(self, id: int) -> None:
         """Descarta la propuesta pendiente ``id`` sin cambiar nada."""

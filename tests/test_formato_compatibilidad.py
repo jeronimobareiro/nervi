@@ -176,6 +176,26 @@ def test_referencia_del_modulo_historial():
     assert doc.historial["cambios"][-1]["huella_despues"] == huella(doc.modelo)
 
 
+def test_referencia_del_modulo_historial_v2():
+    # historial-v2.nrv: un edificio armado por un agente de IA (nervi-mcp --editar) con
+    # cambios del modelo físico y del cálculo del edificio, el último deshecho.
+    from nervi.resultados import huella
+
+    esperado = _esperado(DATOS / "historial-v2.nrv")
+    doc = formato.abrir(DATOS / "historial-v2.nrv")
+    assert doc.historial == esperado["historial"] and doc.fisico == esperado["fisico"]
+    cambios = doc.historial["cambios"]
+    assert [(c["accion"], c["parte"]) for c in cambios] == [
+        ("aplicar", "fisico"),
+        ("aplicar", "fisico"),
+        ("aplicar", "edificio"),
+        ("deshacer", "edificio"),
+    ]
+    assert {c["origen"] for c in cambios} == {"ia: Claude"}
+    assert cambios[1]["huella_despues"] == huella(doc.fisico)
+    assert doc.edificio is None
+
+
 def test_referencia_del_modulo_fisico():
     # El edificio de 3 pisos de fisico-v1.nrv se lee igual que cuando se guardó.
     from nervi.fisico import ModeloFisico
