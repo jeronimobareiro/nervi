@@ -1122,6 +1122,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diseno::viga_armadura_cortante, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_elegir_estribos, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_separacion_maxima, m)?)?;
+    m.add_function(wrap_pyfunction!(diseno::vigas_continuas, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::columna_capacidad, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::columna_razones, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::columna_elegir_armadura, m)?)?;

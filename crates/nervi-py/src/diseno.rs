@@ -15,8 +15,13 @@ use nervi_core::diseno::cortante::{
     ResultadoCortante,
 };
 use nervi_core::diseno::norma::{Aci318_19, NormaHormigon};
+use nervi_core::diseno::viga::Disposicion;
 use nervi_core::diseno::viga::{
     armadura_simple, elegir_barras, resistencia, MaterialViga, ResistenciaFlexion, SeccionViga,
+};
+use nervi_core::diseno::viga_continua::{
+    disenar_vigas, BarraViga, CriteriosVigas, EntradaVigas, EnvolventeVigas, SeccionFlexion,
+    VigaFisica,
 };
 use numpy::ndarray::{Array1, ArrayView2};
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3};
@@ -472,4 +477,218 @@ pub fn viga_separacion_maxima(version: u32, vs: f64, b: f64, d: f64, fc: f64) ->
     verificar_version(version)?;
     let m = material_cortante(fc, 1.0, 1.0)?;
     Ok(separacion_maxima(&m, vs, b, d))
+}
+
+// --- Vigas continuas del edificio (`nervi_core::diseno::viga_continua`) ----------
+
+type TuplaDisposicion = (Vec<Vec<usize>>, f64, f64, f64, f64, f64, f64, Resistencia8);
+
+fn tupla_disposicion(x: &Disposicion) -> TuplaDisposicion {
+    (
+        x.capas.clone(),
+        x.area,
+        x.d,
+        x.dt,
+        x.b_nec,
+        x.s_libre,
+        x.as_req,
+        tupla(&x.resistencia),
+    )
+}
+
+fn rangos(nombre: &str, offsets: &[i64], total: usize) -> PyResult<Vec<std::ops::Range<usize>>> {
+    let extremos = || {
+        PyValueError::new_err(format!(
+            "'{nombre}' tiene que empezar en 0 y terminar en {total}"
+        ))
+    };
+    let (Some(&primero), Some(&ultimo)) = (offsets.first(), offsets.last()) else {
+        return Err(extremos());
+    };
+    if primero != 0 || usize::try_from(ultimo).ok() != Some(total) {
+        return Err(extremos());
+    }
+    offsets
+        .windows(2)
+        .map(|w| match (usize::try_from(w[0]), usize::try_from(w[1])) {
+            // Empieza en 0 y crece estrictamente: ningún extremo es negativo.
+            (Ok(a), Ok(b)) if b > a => Ok(a..b),
+            _ => Err(PyValueError::new_err(format!(
+                "'{nombre}' tiene que crecer estrictamente"
+            ))),
+        })
+        .collect()
+}
+
+/// Diseña en un lote las vigas continuas del edificio. Ver
+/// `nervi.design.edificio.disenar_vigas`, que es quien la usa.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn vigas_continuas<'py>(
+    py: Python<'py>,
+    version: u32,
+    b: PyReadonlyArray1<'py, f64>,
+    h: PyReadonlyArray1<'py, f64>,
+    fc: PyReadonlyArray1<'py, f64>,
+    barras_de_viga: PyReadonlyArray1<'py, i64>,
+    estaciones_de_barra: PyReadonlyArray1<'py, i64>,
+    cara_i: PyReadonlyArray1<'py, bool>,
+    cara_j: PyReadonlyArray1<'py, bool>,
+    x: PyReadonlyArray1<'py, f64>,
+    mz_max: PyReadonlyArray1<'py, f64>,
+    mz_min: PyReadonlyArray1<'py, f64>,
+    vy_max: PyReadonlyArray1<'py, f64>,
+    vy_min: PyReadonlyArray1<'py, f64>,
+    recubrimiento: f64,
+    d_estribo: f64,
+    d_agregado: f64,
+    fy: f64,
+    fyt: f64,
+    lam: f64,
+    eps_t_min: f64,
+    diametros: PyReadonlyArray1<'py, f64>,
+    max_capas: usize,
+    max_barras: usize,
+    diametros_estribo: Vec<u32>,
+    ramas: Vec<u32>,
+    s_min: f64,
+    paso: f64,
+    seccion_critica_a_d: bool,
+) -> PyResult<Bound<'py, pyo3::types::PyList>> {
+    verificar_version(version)?;
+    let (b, h, fc) = (b.as_slice()?, h.as_slice()?, fc.as_slice()?);
+    let nv = b.len();
+    if h.len() != nv || fc.len() != nv {
+        return Err(PyValueError::new_err(
+            "'b', 'h' y 'fc' tienen que tener el mismo largo",
+        ));
+    }
+    let (cara_i, cara_j) = (cara_i.as_slice()?, cara_j.as_slice()?);
+    let nb = cara_i.len();
+    if cara_j.len() != nb {
+        return Err(PyValueError::new_err(
+            "'cara_i' y 'cara_j' tienen que tener el mismo largo",
+        ));
+    }
+    let env = EnvolventeVigas {
+        x: x.as_slice()?,
+        mz_max: mz_max.as_slice()?,
+        mz_min: mz_min.as_slice()?,
+        vy_max: vy_max.as_slice()?,
+        vy_min: vy_min.as_slice()?,
+    };
+    let ne = env.x.len();
+    if [env.mz_max, env.mz_min, env.vy_max, env.vy_min]
+        .iter()
+        .any(|a| a.len() != ne)
+    {
+        return Err(PyValueError::new_err(
+            "la envolvente tiene arreglos de largos distintos",
+        ));
+    }
+    let rv = rangos("barras_de_viga", barras_de_viga.as_slice()?, nb)?;
+    let re = rangos("estaciones_de_barra", estaciones_de_barra.as_slice()?, ne)?;
+    if rv.len() != nv || re.len() != nb {
+        return Err(PyValueError::new_err(
+            "la cantidad de vigas o de barras no coincide",
+        ));
+    }
+    if b.iter().chain(h).chain(fc).any(|&v| v.is_nan() || v <= 0.0) {
+        return Err(PyValueError::new_err("b, h y f'c tienen que ser positivos"));
+    }
+    let diametros = diametros.as_array().to_vec();
+    if diametros.is_empty() || diametros.iter().any(|&v| v.is_nan() || v <= 0.0) {
+        return Err(PyValueError::new_err(
+            "los diámetros tienen que ser positivos",
+        ));
+    }
+    if paso.is_nan() || paso <= 0.0 {
+        return Err(PyValueError::new_err(
+            "el paso de los estribos tiene que ser positivo",
+        ));
+    }
+    let vigas: Vec<VigaFisica> = (0..nv)
+        .map(|k| VigaFisica {
+            seccion: SeccionViga {
+                b: b[k],
+                h: h[k],
+                recubrimiento,
+                d_estribo,
+                d_agregado,
+            },
+            fc: fc[k],
+            barras: rv[k].clone(),
+        })
+        .collect();
+    let barras: Vec<BarraViga> = (0..nb)
+        .map(|k| BarraViga {
+            estaciones: re[k].clone(),
+            cara_i: cara_i[k],
+            cara_j: cara_j[k],
+        })
+        .collect();
+    let criterios = CriteriosVigas {
+        norma: Aci318_19,
+        fy,
+        fyt,
+        lam,
+        eps_t_min,
+        diametros: &diametros,
+        max_capas,
+        max_barras,
+        diametros_estribo: &diametros_estribo,
+        ramas: &ramas,
+        s_min,
+        paso,
+        seccion_critica_a_d,
+    };
+    let entrada = EntradaVigas {
+        vigas: &vigas,
+        barras: &barras,
+        envolvente: env,
+    };
+    let resultados = py.detach(|| disenar_vigas(&entrada, &criterios));
+    let salida = pyo3::types::PyList::empty(py);
+    for r in resultados {
+        let flex = |s: &SeccionFlexion| {
+            (
+                s.mu,
+                s.estacion,
+                s.requerida,
+                s.disposicion.as_ref().map(tupla_disposicion),
+            )
+        };
+        let apoyos: Vec<_> = r.apoyos.iter().map(flex).collect();
+        let inferior: Vec<_> = r.inferior.iter().map(flex).collect();
+        let cortante = pyo3::types::PyList::empty(py);
+        for c in &r.cortante {
+            let estribos = match &c.estribos {
+                Ok(Some(e)) => (
+                    "estribos",
+                    Some((
+                        e.diametro,
+                        e.ramas,
+                        e.s,
+                        e.av,
+                        e.av_s,
+                        e.vs,
+                        e.phi_vn,
+                        tupla_cortante(&e.requerido),
+                    )),
+                    None,
+                ),
+                Ok(None) => ("ninguno", None, c.sin_estribos.as_ref().map(tupla_cortante)),
+                Err(ErrorCortante::Seccion { vu, vu_max }) => (
+                    "seccion",
+                    None,
+                    Some((*vu, 0.0, *vu_max, 0.0, 0.0, 0.0, 0.0, false, 0.0, 0.0)),
+                ),
+                Err(ErrorCortante::Fyt { .. }) => ("fyt", None, None),
+                Err(ErrorCortante::SinEstribo) => ("sin_estribo", None, None),
+            };
+            cortante.append((c.vu, c.x, c.estacion, c.de_maximo, c.d, c.rho_w, estribos))?;
+        }
+        salida.append((apoyos, inferior, cortante))?;
+    }
+    Ok(salida)
 }

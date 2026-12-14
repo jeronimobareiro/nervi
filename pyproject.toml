@@ -74,6 +74,7 @@ module = [
     "nervi.design.aci318.columna",
     "nervi.design.aci318.cortante",
     "nervi.design.aci318.servicio",
+    "nervi.design.edificio",  # llegó con C5 tanda 2b, en paralelo a la regla
     "nervi.design.proyecto",
     "nervi.dinamica",
     "nervi.dinamica_plana",
@@ -170,6 +171,7 @@ ignore = [
 "examples/edificio_diafragma_3d.py" = ["ANN"]
 "examples/modal_espectro_3d.py" = ["ANN"]
 "python/nervi/design/aci318/cortante.py" = ["ANN"]
+"python/nervi/design/edificio.py" = ["ANN"]  # llegó con C5 tanda 2b, en paralelo a la regla
 "python/nervi/design/aci318/detalle.py" = ["ANN"]
 "python/nervi/design/aci318/servicio.py" = ["ANN"]
 "python/nervi/dinamica.py" = ["ANN"]

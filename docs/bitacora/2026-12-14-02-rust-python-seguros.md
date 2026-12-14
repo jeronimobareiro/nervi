@@ -1,4 +1,4 @@
-# 2026-12-14-01 · Rust y Python seguros: lints, correcciones y deuda
+# 2026-12-14-02 · Rust y Python seguros: lints, correcciones y deuda
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro
@@ -17,9 +17,10 @@ Fijar en el repositorio el criterio de usar Rust y Python de la forma óptima de
 - `IndiceEnganche::nuevo` devuelve `Result`: con más de `u32::MAX` puntos o segmentos da `ModeloInvalido` en vez de recortar los índices `u32` en silencio. `nervi-py` lo pasa a `ValueError`.
 - `losas`: los dos `expect` sobre invariantes (lado cubierto, apoyo del grupo) pasan a `let … else` con el motivo comentado.
 - `nervi-py`: índices de NumPy con `usize::try_from` (`nudo_de_barra`, mismo mensaje que antes para los negativos) y salidas con `indice_i64` (`i64::try_from`, error de Python si no entra); `codigo_tipo` da el tipo de barra como entero sin pasar por `f64`.
+- **Al unir main con la tanda 2b de C5** (vigas continuas, entrada 2026-12-14-01, que llegó en paralelo): la clave de memoria de `CandidatasViga` usa `piso_i64`; el `expect` de `viga_continua::cortante_de_diseno` pasa a considerar la única estación cuando la barra tiene una sola (antes ahí se caía el programa; en todo lo demás da lo mismo); `rangos` de `nervi-py` valida los desplazamientos con `usize::try_from` (mismos mensajes). `nervi.design.edificio` entra a las listas de deuda de ANN y mypy (el error de mypy es un falso positivo por `*datos` en `Estribos(*datos, requerido=…)`).
 - **Python:** `ruff` suma BLE, S102, S307, S110, S112, PGH, PLW0603 y ANN (no en `tests/`). Las tres lecturas de la versión instalada atrapan `PackageNotFoundError` en vez de `Exception`. Los bordes que muestran el error (consola de Python, panel de diseño, visor 3D, canal del agente, prueba de la GUI en hilo) quedan con `# noqa: BLE001` y su motivo; la consola, con `# noqa: S102`.
 - `mypy` 2.3.1 en la CI (trabajo de Python 3.13) con `[tool.mypy]` en `pyproject.toml` y en las dependencias `dev`.
-- Listas de deuda en `pyproject.toml`: 66 archivos sin anotar (ANN) y 52 módulos con errores de mypy (`ignore_errors`).
+- Listas de deuda en `pyproject.toml`: 67 archivos sin anotar (ANN) y 53 módulos con errores de mypy (`ignore_errors`).
 
 ## Cómo se verificó
 
@@ -27,6 +28,7 @@ Fijar en el repositorio el criterio de usar Rust y Python de la forma óptima de
 - `ruff check` y `ruff format --check` sobre `python tests examples scripts`, y `mypy`: en verde.
 - `pytest` completo con `maturin develop --release`: 847 pruebas en verde.
 - Exactitud: `python scripts/medir_diseno.py --guardar` en `main` y `--comparar` en la rama: "igual a la referencia" (tolerancia por defecto, 1e-12). `medir_enganche.py`: 300 consultas iguales al recorrido completo; `medir_reparto.py`: equilibrio exacto en los 3 casos.
+- Después de unir main: `medir_diseno.py --comparar` contra el nuevo `main`, igual a la referencia; las 420 vigas continuas de un edificio de 6 × 6 vanos y 5 pisos dan un resultado idéntico carácter por carácter (`repr`) al de `main`, en 0,21 s contra 0,20 s.
 - Tiempos (mismo equipo, `main` contra la rama, cinco corridas alternadas; el equipo es ruidoso, ±10 %): pórtico de referencia, diseño con mediana 2,25 s contra 2,26 s (mejor 2,08 s contra 2,18 s), análisis 0,004 s en los dos; enganche, índice 6,7 ms contra 6,7 ms y consulta 1,9 µs contra 1,8 µs (mejores); reparto 0,024 s contra 0,026 s; modelo de cálculo 0,159 s contra 0,152 s (mejores). Sin diferencias fuera del ruido.
 
 ## Decisiones tomadas
