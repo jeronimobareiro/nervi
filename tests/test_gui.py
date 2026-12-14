@@ -559,7 +559,7 @@ def _en_hilo(qtbot, funcion):
     def correr():
         try:
             salida["valor"] = funcion()
-        except Exception as e:  # se revisa en la prueba
+        except Exception as e:  # noqa: BLE001 se revisa en la prueba
             salida["error"] = e
 
     hilo = threading.Thread(target=correr)

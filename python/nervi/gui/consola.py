@@ -60,10 +60,10 @@ class Consola(QWidget):
             try:
                 compilado = code.compile_command(fuente, "<consola>", "single")
                 if compilado is not None:
-                    exec(compilado, self.espacio)
+                    exec(compilado, self.espacio)  # noqa: S102 la consola ejecuta lo que escribe la persona
             except SystemExit:
                 buffer.write("La consola no puede cerrar la aplicación.\n")
-            except BaseException as e:  # se muestra al usuario, no se propaga
+            except BaseException as e:  # noqa: BLE001 se muestra al usuario, no se propaga
                 buffer.write("".join(traceback.format_exception_only(type(e), e)))
         return buffer.getvalue()
 

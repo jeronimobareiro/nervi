@@ -27,6 +27,7 @@
 //! a la norma del material ([`super::norma::NormaHormigon`]).
 
 use super::norma::{Aci318_19, NormaHormigon};
+use crate::numeros::piso_i64;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -433,7 +434,10 @@ impl<N: NormaHormigon> CandidatasViga<N> {
         let mut requerida: HashMap<(i64, i64), Option<ArmaduraSimple>> = HashMap::new();
         for familia in &self.familias {
             for c in familia {
-                let clave = ((c.d * 1e6).round() as i64, (c.dt * 1e6).round() as i64);
+                let clave = (
+                    piso_i64((c.d * 1e6).round()),
+                    piso_i64((c.dt * 1e6).round()),
+                );
                 let req = *requerida
                     .entry(clave)
                     .or_insert_with(|| armadura_simple(mu, seccion.b, c.d, c.dt, mat, lim).simple);

@@ -256,7 +256,7 @@ class PanelDiseno(QWidget):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.sesion.disenar()
-        except Exception as e:  # el error se muestra en el panel, no se pierde
+        except Exception as e:  # noqa: BLE001 el error se muestra en el panel, no se pierde
             self.lbl_mensaje.setText(f"No se pudo diseñar: {e}")
             self.lbl_mensaje.setStyleSheet(f"color: {estilo.NEGATIVO};")
             return False

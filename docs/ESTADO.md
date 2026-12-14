@@ -1,6 +1,6 @@
 # Estado actual del proyecto
 
-_Última actualización: 2026-12-14 · entrada [2026-12-14-01](bitacora/2026-12-14-01-vigas-continuas.md)_
+_Última actualización: 2026-12-14 · entradas [2026-12-14-01](bitacora/2026-12-14-01-vigas-continuas.md) y [2026-12-14-02](bitacora/2026-12-14-02-rust-python-seguros.md)_
 
 Este archivo es la foto de hoy. Se **reescribe** en cada aporte; la historia está en [`bitacora/`](bitacora/).
 
@@ -87,7 +87,17 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 - Firma DCO: la firma el usuario o, con su autorización explícita para cada trabajo, el agente en su nombre (AGENTS.md §3.5).
 - Confirmar el correo de contacto de `CODE_OF_CONDUCT.md` y `SECURITY.md`.
 - **Barra de título propia** (entrada 2026-11-28-09): probada en Linux sin pantalla y con pruebas que simulan `WM_NCHITTEST`; falta probar en Windows 10 y 11 reales el arrastre, Snap, el menú de Snap sobre *Maximizar*, la sombra y el maximizado en varias pantallas. El error E1 (ventana recortada al achicarla) está corregido en el código y probado sin pantalla en Linux; falta confirmarlo en Windows (tarea U1).
+- **Rust y Python seguros** (regla del 14/12/2026, entrada 2026-12-14-02): los lints ya rigen en la CI (`[workspace.lints]` de `Cargo.toml`, `ruff` y `mypy`; [`CONTRIBUTING.md`](../CONTRIBUTING.md) §Rust y Python seguros). Ver la deuda abajo.
 - Para que los controles **bloqueen** el merge, el dueño del repo tiene que marcarlos como obligatorios en Settings → Branches (o Rules) para `main`.
+
+### Deuda de Rust y Python seguros
+
+Lo que ya estaba antes de la regla del 14/12/2026 y todavía no la cumple. Las listas solo se achican: quien toca uno de estos archivos lo deja en regla y lo saca de la lista.
+
+- **Rust:** sin deuda. No hay `unsafe` (prohibido con `forbid`) y los 2 `expect` y unas 50 conversiones `as` con pérdida del código de producción se corrigieron con los mismos resultados. No se activó `clippy::indexing_slicing` (indexar con `[]` entra en pánico fuera de rango): son unas 2 800 indexaciones, casi todas sobre índices ya validados en `nervi-py`, y la regla no lo pide; si se decide, va por módulo.
+- **Python, tipado (ANN):** 67 archivos de `python/` y `scripts/` tienen funciones sin anotar (unas 640 anotaciones); están en `[tool.ruff.lint.per-file-ignores]` de `pyproject.toml`. Los archivos nuevos ya tienen que estar anotados.
+- **Python, mypy:** 53 módulos de `python/nervi` con unos 1 250 errores (la mayoría atributos de Qt que mypy no resuelve en clases sin anotar) están con `ignore_errors` en `[[tool.mypy.overrides]]` de `pyproject.toml`. Los otros 41 módulos ya pasan.
+- **Python, estado global:** `nervi.gui.estilo.aplicar` cambia con `global` el tema activo (`actual`) y el ajuste de desplegables (`_pulidor`), que leen otros módulos de la interfaz. Pasarlo a un objeto de tema que se reciba como argumento toca toda la interfaz; queda con `# noqa: PLW0603` hasta hacerlo con una tarea propia.
 
 ## Próximos pasos sugeridos
 

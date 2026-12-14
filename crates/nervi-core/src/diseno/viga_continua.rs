@@ -341,6 +341,13 @@ fn cortante_de_diseno(
                 considerar(bb.abs(), xc, k, false);
             }
         }
+    } else {
+        // Una sola estación: no hay tramo para interpolar, vale esa (si ya estaba
+        // entre las secciones críticas, considerarla otra vez no cambia nada).
+        let de_max = vmax[0].abs() >= vmin[0].abs();
+        considerar(vmax[0].abs().max(vmin[0].abs()), x[0], 0, de_max);
     }
-    mejor.expect("una barra tiene al menos una estación")
+    // Con una estación o más siempre hay un candidato: el `else` de arriba o la
+    // interpolación en `xi` y `xj`. El valor de respaldo no se usa.
+    mejor.unwrap_or((0.0, x[0], r.start, true))
 }

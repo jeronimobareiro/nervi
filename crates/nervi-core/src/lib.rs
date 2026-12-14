@@ -41,6 +41,7 @@ pub mod idealizacion;
 pub mod losas;
 mod mecanismo;
 pub mod modelo;
+pub mod numeros;
 pub mod planta;
 pub mod solucion;
 

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Verificación del reparto de las losas a sus apoyos por áreas tributarias
 //! (issue #78). Cada caso se compara con el cálculo a mano de las zonas a 45° y
 //! con el equilibrio global: la suma de las áreas tributarias es el área de la losa.

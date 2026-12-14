@@ -525,7 +525,7 @@ def aplicar(app: QApplication | None = None, tema: Tema = CLARO) -> None:
 
     Se puede llamar más de una vez: si la hoja ya está, no la vuelve a cargar.
     """
-    global _pulidor, actual
+    global _pulidor, actual  # noqa: PLW0603 deuda: ver docs/ESTADO.md §Deuda de seguridad
     actual = tema
     _colores_de_dibujo(tema)
     app = app or QApplication.instance()

@@ -266,5 +266,5 @@ $$
 - **Rust:** `cargo test` con pruebas unitarias de cada matriz (simetría, rango, movimientos de sólido rígido producen fuerza cero) y pruebas de integración con solución cerrada.
 - **Python:** `pytest`, incluyendo pruebas de propiedades (por ejemplo, equilibrio global $\sum R + \sum F = 0$ en todo modelo aleatorio).
 - **Casos de referencia** en `verification/`: cada uno con modelo, resultado esperado y **fuente citada** (fórmula, libro o manual de verificación publicado). Se ejecutan en CI.
-- **Formato:** `rustfmt`, `clippy -D warnings`, `ruff`, `mypy`.
+- **Formato y uso seguro:** `rustfmt`, `clippy -D warnings` con los lints del espacio de trabajo (`unsafe` prohibido, sin `unwrap`/`expect`/`panic` ni conversiones `as` con pérdida en el código de producción), `ruff` (sin excepciones atrapadas a ciegas ni tragadas, sin `eval`/`exec`, tipado explícito) y `mypy`. Detalle en `CONTRIBUTING.md` §Rust y Python seguros.
 - **Contribuciones de agentes de IA:** cada PR debe incluir pruebas, citar la fuente de cada fórmula y ser revisado por una persona. Ningún módulo normativo se publica sin revisión de un ingeniero estructural.

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// En las pruebas, un unwrap/expect/panic que falla es la prueba que falla
+// (CONTRIBUTING.md §Rust y Python seguros).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Pruebas del enganche de puntos en planta (`nervi_core::enganche`).
 
 use nervi_core::enganche::{Enganche, IndiceEnganche, Opciones, Tipo};
@@ -24,7 +27,7 @@ fn planta() -> IndiceEnganche {
             pts.push([x, y]);
         }
     }
-    IndiceEnganche::nuevo(pts, segs)
+    IndiceEnganche::nuevo(pts, segs).unwrap()
 }
 
 fn op(radio: f64) -> Opciones {
@@ -70,7 +73,8 @@ fn cruce_de_dos_segmentos() {
     let idx = IndiceEnganche::nuevo(
         vec![],
         vec![[[0.0, 0.0], [4.0, 4.0]], [[0.0, 4.0], [4.0, 0.0]]],
-    );
+    )
+    .unwrap();
     let e = idx.enganchar([2.05, 1.9], &op(0.3));
     assert_eq!(e.tipo, Tipo::Cruce);
     assert!(cerca(e.punto, [2.0, 2.0]));
@@ -79,7 +83,7 @@ fn cruce_de_dos_segmentos() {
 
 #[test]
 fn perpendicular_desde_el_punto_anterior() {
-    let idx = IndiceEnganche::nuevo(vec![], vec![[[0.0, 0.0], [10.0, 0.0]]]);
+    let idx = IndiceEnganche::nuevo(vec![], vec![[[0.0, 0.0], [10.0, 0.0]]]).unwrap();
     let o = Opciones {
         anterior: Some([3.7, 4.0]),
         paso_polar: 0.0,
@@ -107,7 +111,7 @@ fn polar_cruza_un_segmento() {
 
 #[test]
 fn polar_y_grilla_sobre_la_guia() {
-    let idx = IndiceEnganche::nuevo(vec![], vec![]);
+    let idx = IndiceEnganche::nuevo(vec![], vec![]).unwrap();
     let o = Opciones {
         anterior: Some([12.0, 0.0]),
         paso_grilla: 0.5,
@@ -126,7 +130,7 @@ fn polar_y_grilla_sobre_la_guia() {
 
 #[test]
 fn orto_obliga_la_direccion() {
-    let idx = IndiceEnganche::nuevo(vec![], vec![]);
+    let idx = IndiceEnganche::nuevo(vec![], vec![]).unwrap();
     let o = Opciones {
         anterior: Some([0.0, 0.0]),
         orto: true,
@@ -139,14 +143,14 @@ fn orto_obliga_la_direccion() {
     let e = idx.enganchar([-0.4, -2.6], &o);
     assert!(cerca(e.punto, [0.0, -2.5]));
     // Un punto notable le gana a orto.
-    let idx = IndiceEnganche::nuevo(vec![[3.05, 1.45]], vec![]);
+    let idx = IndiceEnganche::nuevo(vec![[3.05, 1.45]], vec![]).unwrap();
     let e = idx.enganchar([3.07, 1.4], &o);
     assert_eq!(e.tipo, Tipo::Punto);
 }
 
 #[test]
 fn prolongacion_y_cruce_de_guias() {
-    let idx = IndiceEnganche::nuevo(vec![], vec![[[0.0, 0.0], [6.0, 0.0]]]);
+    let idx = IndiceEnganche::nuevo(vec![], vec![[[0.0, 0.0], [6.0, 0.0]]]).unwrap();
     let o = Opciones {
         recientes: vec![0],
         ..op(0.2)
@@ -199,7 +203,7 @@ fn el_indice_da_lo_mismo_que_recorrer_todo() {
     for _ in 0..300 {
         pts.push([azar(&mut s) * 100.0, azar(&mut s) * 60.0]);
     }
-    let idx = IndiceEnganche::nuevo(pts, segs);
+    let idx = IndiceEnganche::nuevo(pts, segs).unwrap();
     for k in 0..3000 {
         let c = [azar(&mut s) * 110.0 - 5.0, azar(&mut s) * 70.0 - 5.0];
         let o = Opciones {
