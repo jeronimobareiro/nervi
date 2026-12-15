@@ -15,7 +15,9 @@ Las operaciones se aplican en orden sobre una copia, y el lote entra entero o no
 entra: si una falla, el error dice cuál y por qué, y no cambia nada. Un argumento
 puede usar lo que devolvió una operación anterior del mismo lote con ``"$k"`` (el
 resultado de la operación ``k``, contando desde 0) o ``"$k[i]"`` (su elemento ``i``
-si es una lista): por ejemplo, el ``id`` del piso recién creado.
+si es una lista): por ejemplo, el ``id`` del piso recién creado. En el edificio,
+pisos, materiales y secciones se nombran también por su nombre, que es único
+(``piso="Piso 1"``, ``material="H-25"``).
 
 Aquí no hay cálculo: solo se arman los datos, que se validan con
 :mod:`nervi.formato` como cualquier edición de la persona.
@@ -107,12 +109,124 @@ OPERACIONES_EDIFICIO: dict[str, Callable[..., Any]] = {
 }
 
 
+#: Listas cuyos elementos se pueden nombrar por su nombre en vez de su id: las de
+#: nombre único en el formato (``nervi.formato.fisico``), menos los ejes, que
+#: ninguna operación referencia.
+LISTAS_POR_NOMBRE = ("pisos", "materiales", "secciones")
+
+#: Argumentos que referencian un piso, material o sección. ``"[pisos]"`` es una lista
+#: de pisos; ``"tramos"``, los pares (piso, sección) de una columna.
+_ARGUMENTOS_REF: dict[str, str] = {
+    "piso": "pisos",
+    "desde": "pisos",
+    "hasta": "pisos",
+    "material": "materiales",
+    "seccion": "secciones",
+    "tramos": "tramos",
+}
+#: Argumentos de cada operación que se traducen. Las que tienen ``lista`` e ``id``
+#: (``editar``, ``quitar``…) traducen además el id si la lista es de
+#: :data:`LISTAS_POR_NOMBRE`, y ``editar`` y ``editar_varios`` los ``cambios``.
+_REFERENCIAS_EDIFICIO: dict[str, dict[str, str]] = {
+    "agregar_columna": {
+        k: _ARGUMENTOS_REF[k] for k in ("desde", "hasta", "seccion", "material", "tramos")
+    },
+    "agregar_viga": {k: _ARGUMENTOS_REF[k] for k in ("piso", "seccion", "material")},
+    "agregar_losa": {k: _ARGUMENTOS_REF[k] for k in ("piso", "material")},
+    "agregar_muro": {k: _ARGUMENTOS_REF[k] for k in ("desde", "hasta", "material")},
+    "agregar_hueco": {"piso": "pisos"},
+    "vigas_automaticas": {k: _ARGUMENTOS_REF[k] for k in ("piso", "seccion", "material")},
+    "losas_automaticas": {k: _ARGUMENTOS_REF[k] for k in ("piso", "material")},
+    "copiar_piso": {"origen": "pisos", "destinos": "[pisos]"},
+    "cambiar_nivel": {"piso": "pisos"},
+    "quitar_piso": {"piso": "pisos"},
+    "editar": {"cambios": "cambios"},
+    "editar_varios": {"cambios": "cambios"},
+}
+
+
+def _id_por_nombre(mf: ModeloFisico, lista: str, valor: Any) -> Any:
+    """El id del elemento de ``lista`` llamado ``valor``. Un valor que no es texto
+    (un id, o lo que dé un error de formato más adelante) pasa tal cual."""
+    if not isinstance(valor, str):
+        return valor
+    elementos = mf.lista(lista)
+    for el in elementos:
+        if el["nombre"] == valor:
+            return int(el["id"])
+    hay = ", ".join(repr(el["nombre"]) for el in elementos)
+    raise ErrorOperacion(f"no existe {valor!r} en {lista}; hay: {hay or 'ninguno'}")
+
+
+def _traducir_tramos(mf: ModeloFisico, tramos: Any) -> Any:
+    """Los pares ``[piso, seccion]`` o ``{"piso":, "seccion":}`` con nombres a ids."""
+    if not isinstance(tramos, list):
+        return tramos
+    salida: list[Any] = []
+    for t in tramos:
+        if isinstance(t, Mapping):
+            t = dict(t)
+            if "piso" in t:
+                t["piso"] = _id_por_nombre(mf, "pisos", t["piso"])
+            if "seccion" in t:
+                t["seccion"] = _id_por_nombre(mf, "secciones", t["seccion"])
+        elif isinstance(t, list | tuple) and len(t) == 2:
+            t = [_id_por_nombre(mf, "pisos", t[0]), _id_por_nombre(mf, "secciones", t[1])]
+        salida.append(t)
+    return salida
+
+
+def _traducir(mf: ModeloFisico, tipo: str, valor: Any) -> Any:
+    if tipo == "tramos":
+        return _traducir_tramos(mf, valor)
+    if tipo == "[pisos]":
+        if isinstance(valor, list):
+            return [_id_por_nombre(mf, "pisos", v) for v in valor]
+        return valor
+    if tipo == "cambios":
+        if not isinstance(valor, Mapping):
+            return valor
+        return {
+            k: _traducir(mf, _ARGUMENTOS_REF[k], v) if k in _ARGUMENTOS_REF else v
+            for k, v in valor.items()
+        }
+    return _id_por_nombre(mf, tipo, valor)
+
+
+def _nombres_a_ids(mf: ModeloFisico, operacion: str, argumentos: dict[str, Any]) -> dict[str, Any]:
+    """Cambia los nombres de pisos, materiales y secciones de los argumentos por sus
+    ids, sobre el modelo tal como quedó después de las operaciones anteriores del lote
+    (así se nombra algo creado en el mismo lote)."""
+    salida = dict(argumentos)
+    for nombre, tipo in _REFERENCIAS_EDIFICIO.get(operacion, {}).items():
+        if nombre in salida:
+            salida[nombre] = _traducir(mf, tipo, salida[nombre])
+    lista = salida.get("lista")
+    if isinstance(lista, str) and lista in LISTAS_POR_NOMBRE:
+        if "id" in salida:
+            salida["id"] = _id_por_nombre(mf, lista, salida["id"])
+        if isinstance(salida.get("ids"), list):
+            salida["ids"] = [_id_por_nombre(mf, lista, v) for v in salida["ids"]]
+    if operacion == "quitar_varios" and isinstance(salida.get("elementos"), list):
+        salida["elementos"] = [
+            [par[0], _id_por_nombre(mf, par[0], par[1])]
+            if isinstance(par, list | tuple) and len(par) == 2 and par[0] in LISTAS_POR_NOMBRE
+            else par
+            for par in salida["elementos"]
+        ]
+    return salida
+
+
 def aplicar_edificio(fisico: dict, operaciones: Sequence[Any]) -> tuple[dict, list[Any]]:
     """Aplica el lote a una copia de ``fisico.json``. Devuelve los datos nuevos y lo
     que devolvió cada operación (ids creados, cantidades). Lanza
-    :class:`ErrorOperacion` si alguna falla; ``fisico`` no cambia nunca."""
+    :class:`ErrorOperacion` si alguna falla; ``fisico`` no cambia nunca.
+
+    Pisos, materiales y secciones se pueden nombrar por su nombre (único en el
+    edificio) o por su id; los nombres se traducen antes de aplicar cada operación,
+    así vale el de algo creado antes en el mismo lote."""
     mf = ModeloFisico.desde_json(fisico)
-    resultados = _aplicar(OPERACIONES_EDIFICIO, mf, operaciones)
+    resultados = _aplicar(OPERACIONES_EDIFICIO, mf, operaciones, _nombres_a_ids)
     return mf.a_json(), resultados
 
 
@@ -288,8 +402,14 @@ def _resolver(valor: Any, previos: list[Any]) -> Any:
 
 
 def _aplicar(
-    catalogo: Mapping[str, Callable[..., Any]], destino: Any, operaciones: Sequence[Any]
+    catalogo: Mapping[str, Callable[..., Any]],
+    destino: Any,
+    operaciones: Sequence[Any],
+    preparar: Callable[[Any, str, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> list[Any]:
+    """Aplica cada operación en orden. ``preparar(destino, nombre, argumentos)``, si
+    se da, ajusta los argumentos (ya con las referencias ``"$k"`` resueltas) antes de
+    llamar a la operación."""
     from ..formato import FormatoError
 
     if isinstance(operaciones, str | bytes) or not isinstance(operaciones, Sequence):
@@ -309,6 +429,8 @@ def _aplicar(
             )
         try:
             argumentos = _resolver(argumentos, resultados)
+            if preparar is not None:
+                argumentos = preparar(destino, nombre, argumentos)
             firma = inspect.signature(funcion)
             firma.bind(destino, **argumentos)
         except ErrorOperacion as e:

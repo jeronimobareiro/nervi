@@ -38,12 +38,16 @@ import copy
 import os
 import warnings
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from .. import CondicionamientoError, MecanismoError, formato
 from ..proyecto import PARTES_PROPONIBLES, Proyecto, resumir_parte
 from . import operaciones as ops
+
+if TYPE_CHECKING:
+    from ..design.edificio import TramoColumnaDiseno
 
 #: Orden de las componentes que devuelven las herramientas.
 COMPONENTES_NUDO = ("ux", "uy", "rz")
@@ -172,6 +176,44 @@ def _lista(a) -> list:
 
 def _por_componente(valores, nombres) -> dict[str, float]:
     return {n: float(v) for n, v in zip(nombres, valores, strict=True)}
+
+
+def _tramo_columna(t: TramoColumnaDiseno, pisos: dict[int, str], secciones: dict[int, str]) -> dict:
+    """Un tramo de columna del edificio a JSON: la armadura elegida, lo que manda y
+    las verificaciones, sin redondear. No lleva cada solicitación verificada (son
+    todas las estaciones de todas las combinaciones): manda la ``critica``."""
+    salida: dict[str, Any] = {
+        "barra": t.barra,
+        "desde": {"id": t.desde, "nombre": pisos.get(t.desde, str(t.desde))},
+        "hasta": {"id": t.hasta, "nombre": pisos.get(t.hasta, str(t.hasta))},
+        "seccion": {"id": t.seccion, "nombre": secciones.get(t.seccion, str(t.seccion))},
+        "dimensiones": ops.a_json(t.dimensiones),
+        "estado": t.estado,
+        "relacion": ops.a_json(t.relacion),
+        "armadura": None,
+        "verificaciones": ops.a_json(t.verificaciones),
+        "mensajes": list(t.mensajes),
+    }
+    d = t.diseno
+    if d is not None:
+        s = d.seccion
+        diametros = s.barras[:, 2]
+        salida["armadura"] = {
+            "descripcion": s.descripcion,
+            "barras": [
+                {"cantidad": int(np.count_nonzero(diametros == x)), "diametro": float(x)}
+                for x in sorted({float(x) for x in diametros}, reverse=True)
+            ],
+            "Ast": s.Ast,
+            "cuantia": s.cuantia,
+            "recubrimiento": s.recubrimiento,
+            "d_estribo": s.d_estribo,
+        }
+        salida["axial"] = ops.a_json(d.axial)
+        salida["critica"] = ops.a_json(d.critica)
+        salida["esbeltez"] = ops.a_json(d.esbeltez.get(d.critica.combinacion, {}))
+        salida["solicitaciones_verificadas"] = len(d.demandas)
+    return salida
 
 
 Fuente = FuenteProyecto | FuenteArchivo | FuenteTrabajo
@@ -745,6 +787,55 @@ class Herramientas:
             "vigas": ops.a_json(resultados),
         }
 
+    def disenar_columnas(self, columnas: list[int | str] | None = None) -> dict:
+        """Dimensiona las columnas del edificio de hormigón armado (experimental) a
+        flexocompresión biaxial, un diseño por cada tramo entre pisos, sobre todas
+        las estaciones de todas las combinaciones con sus Pu, Mz y My simultáneos y
+        los momentos magnificados si el tramo es esbelto (ACI 318-19 §6.6.4.5). Cada
+        tramo da su armadura (la de menor área con barras iguales en el perímetro),
+        la solicitación que manda, la resistencia axial, la esbeltez de la
+        combinación que manda y cada verificación (solicitación, resistencia,
+        relación y artículo de la norma). Sin columnas, todas. La norma, el acero y
+        los criterios son los de los datos de diseño (leer_datos "diseno"); el
+        hormigón, la sección de cada tramo, el pandeo y el recubrimiento, los de
+        cada columna. Los estribos de columnas todavía no se diseñan. Se calcula
+        sin cambiar el proyecto."""
+        from ..design import edificio as diseno_edificio
+        from ..design import proyecto as diseno_proyecto
+
+        p, mf, mc, res = self._edificio()
+        ids = None if columnas is None else [self._id_elemento(mf, "columnas", c) for c in columnas]
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                resultados = diseno_edificio.disenar_columnas(mc, res, mf, p.diseno, ids)
+        except ValueError as e:
+            raise ErrorConsulta(str(e)) from None
+        pisos = {int(e["id"]): str(e["nombre"]) for e in mf.lista("pisos")}
+        secciones = {int(e["id"]): str(e["nombre"]) for e in mf.lista("secciones")}
+        return {
+            "aviso": diseno_proyecto.AVISO_EXPERIMENTAL,
+            "norma": diseno_proyecto.norma_hormigon(p.diseno).titulo,
+            "unidades": {
+                "secciones": "mm (también lu y r de la esbeltez)",
+                "areas": "mm²",
+                "fuerzas": "kN",
+                "momentos": "kN·m",
+                "x": "m (posición sobre la barra del tramo)",
+            },
+            "columnas": [
+                {
+                    "id": r.id,
+                    "nombre": r.nombre,
+                    "estado": r.estado,
+                    "relacion": ops.a_json(r.relacion),
+                    "mensajes": list(r.mensajes),
+                    "tramos": [_tramo_columna(t, pisos, secciones) for t in r.tramos],
+                }
+                for r in resultados
+            ],
+        }
+
     # --- Edición: directa en el proyecto propio, propuesta en la ventana ---------------
     def _editable(self) -> Proyecto:
         if isinstance(self.fuente, FuenteArchivo):
@@ -784,13 +875,16 @@ class Herramientas:
         }
 
     def editar_edificio(self, operaciones: list[dict], descripcion: str) -> dict:
-        """Arma o cambia el edificio con una lista de operaciones que se aplican en
-        orden y entran todas o ninguna. Cada operación es un objeto {"operacion":
-        nombre, ...argumentos}. Un argumento puede usar lo que devolvió una operación
-        anterior del lote: "$k" (resultado de la operación k, desde 0) o "$k[i]".
-        Coordenadas y niveles en la unidad del edificio (m por omisión), secciones y
-        espesores en mm, resistencias en MPa, cargas de superficie en kN/m². Las
-        listas son pisos, ejes, materiales, secciones, columnas, vigas, losas, muros
+        """Arma o cambia el edificio con una lista de operaciones que se aplican en orden y
+        entran todas o ninguna. Cada operación es un objeto {"operacion": nombre,
+        ...argumentos}. Un argumento puede usar lo que devolvió una operación anterior
+        del lote: "$k" (resultado de la operación k, desde 0) o "$k[i]". Pisos,
+        materiales y secciones se nombran por su id o por su nombre, que es único
+        (piso="Piso 1", material="H-25", seccion="C 30x30", también en tramos, destinos
+        y cambios, y en id cuando la lista es la suya), incluso si se crearon antes en
+        el mismo lote. Coordenadas y niveles en la unidad del edificio (m por omisión),
+        secciones y espesores en mm, resistencias en MPa, cargas de superficie en kN/m².
+        Las listas son pisos, ejes, materiales, secciones, columnas, vigas, losas, muros
         y huecos (aberturas de escalera, ascensor, ductos o rampas: descuentan área,
         peso y cargas de las losas que tocan; no se usan elementos sin peso para
         armarlos). Con el proyecto propio el cambio se aplica (y se puede deshacer); con
@@ -1077,6 +1171,7 @@ NOMBRES = (
     "leer_elemento_edificio",
     "modos_edificio",
     "disenar_edificio",
+    "disenar_columnas",
 )
 #: Herramientas que necesitan la ventana abierta.
 NOMBRES_VENTANA = ("leer_seleccion", "proponer_modelo", "proponer_dxf", "listar_propuestas")

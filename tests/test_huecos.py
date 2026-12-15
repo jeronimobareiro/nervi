@@ -121,3 +121,19 @@ def test_operacion_de_agente_agregar_hueco():
     )
     assert resultados == [1]
     assert ModeloFisico.desde_json(nuevo).area_losa(1) == pytest.approx(12.0)
+
+
+def test_operacion_de_agente_agregar_hueco_con_nombre_de_piso():
+    mf, p1, _ = _losa_con_vigas()
+    nombre = mf.elemento("pisos", p1)["nombre"]
+    nuevo, _ = ops.aplicar_edificio(
+        mf.a_json(),
+        [
+            {
+                "operacion": "agregar_hueco",
+                "piso": nombre,
+                "contorno": [[1, 1], [3, 1], [3, 3], [1, 3]],
+            }
+        ],
+    )
+    assert ModeloFisico.desde_json(nuevo).area_losa(1) == pytest.approx(12.0)

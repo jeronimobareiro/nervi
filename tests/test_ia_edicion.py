@@ -173,6 +173,162 @@ def test_disenar_y_modos_son_los_del_motor(edificio):
     assert [x["periodo_s"] for x in m["modos"]] == modal.periodos.tolist()
 
 
+def test_disenar_columnas_es_el_del_motor(edificio):
+    """#156: el diseño de columnas por tramo del agente es el de
+    :func:`nervi.design.edificio.disenar_columnas`, sin redondear."""
+    p = edificio.fuente.vivo
+    mf = ModeloFisico.desde_json(p.fisico)
+    mc = mf.modelo_calculo()
+    res = mc.resolver(p.combinaciones_edificio(), envolvente=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        directo = diseno_edificio.disenar_columnas(mc, res, mf, p.diseno)
+    d = edificio.disenar_columnas()
+    json.dumps(d, allow_nan=False)  # JSON estricto
+    assert "experimental" in d["aviso"].lower() and d["norma"].startswith("ACI 318-19")
+    assert [c["nombre"] for c in d["columnas"]] == ["C1", "C2", "C3", "C4"]
+    for c, r in zip(d["columnas"], directo, strict=True):
+        assert (c["id"], c["estado"], c["relacion"]) == (r.id, r.estado, r.relacion)
+        assert len(c["tramos"]) == len(r.tramos) == 1
+        t, tr = c["tramos"][0], r.tramos[0]
+        assert tr.diseno is not None
+        assert t["desde"] == {"id": 1, "nombre": "Planta baja"}
+        assert t["hasta"] == {"id": 2, "nombre": "Piso 1"}
+        assert t["seccion"] == {"id": 1, "nombre": "C 30x30"}
+        assert t["armadura"]["descripcion"] == tr.diseno.seccion.descripcion
+        assert t["armadura"]["Ast"] == tr.diseno.seccion.Ast
+        assert sum(b["cantidad"] for b in t["armadura"]["barras"]) == len(tr.diseno.seccion.barras)
+        assert t["critica"] == ops.a_json(tr.diseno.critica)
+        assert t["axial"] == ops.a_json(tr.diseno.axial)
+        assert t["verificaciones"] == ops.a_json(tr.verificaciones)
+        assert t["solicitaciones_verificadas"] == len(tr.diseno.demandas)
+        assert set(t["esbeltez"]) == {"z", "y"}
+    solo = edificio.disenar_columnas(["C3", 2])["columnas"]
+    assert [c["id"] for c in solo] == [3, 2]
+    assert solo[0] == d["columnas"][2]
+    with pytest.raises(ErrorConsulta, match="No existe 'C9' en columnas"):
+        edificio.disenar_columnas(["C9"])
+
+
+#: El mismo edificio de :data:`LOTE`, nombrando pisos, materiales y secciones (#165).
+LOTE_CON_NOMBRES = [
+    *LOTE[:6],
+    *[
+        {**op, "desde": "Planta baja", "hasta": "Piso 1", "seccion": "C 30x30", "material": "H-25"}
+        for op in LOTE[6:10]
+    ],
+    {"operacion": "vigas_automaticas", "piso": "Piso 1", "seccion": "V 20x50", "material": "H-25"},
+    {"operacion": "losas_automaticas", "piso": "Piso 1", "espesor": 120.0, "material": "H-25"},
+]
+
+
+def test_pisos_materiales_y_secciones_por_nombre(trabajo):
+    """#165: un lote que nombra pisos, materiales y secciones arma exactamente lo
+    mismo que el que usa ids o ``"$k"``, también con lo creado en el mismo lote."""
+    r = trabajo.editar_edificio(LOTE_CON_NOMBRES, "Edificio por nombres")
+    assert trabajo.fuente.vivo.fisico == _a_mano().a_json()
+    assert r["resultados"][-2] == [1, 2, 3, 4]
+    mf = _a_mano()
+    pb, p1 = 1, 2
+    p2 = mf.agregar_piso("Piso 2", 6.0)
+    c25 = mf.agregar_seccion("C 25x25", "rectangular", b=250.0, h=250.0)
+    mf.agregar_columna((0.0, 0.0), pb, p2, 1, 1, nombre="C9", tramos=[(p1, c25)])
+    mf.agregar_columna(
+        (5.0, 0.0), pb, p2, 1, 1, nombre="C10", tramos=[{"piso": p1, "seccion": c25}]
+    )
+    mf.editar("columnas", 1, hasta=p2, tramos=[{"piso": p1, "seccion": c25}])
+    mf.editar("pisos", p2, sobrecarga=3.0)
+    mf.copiar_piso(p1, [p2], ["vigas"])
+    mf.cambiar_nivel(p2, 6.5)
+    trabajo.editar_edificio(
+        [
+            {"operacion": "agregar_piso", "nombre": "Piso 2", "nivel": 6.0},
+            {
+                "operacion": "agregar_seccion",
+                "nombre": "C 25x25",
+                "forma": "rectangular",
+                "b": 250.0,
+                "h": 250.0,
+            },
+            {
+                "operacion": "agregar_columna",
+                "punto": [0.0, 0.0],
+                "desde": "Planta baja",
+                "hasta": "Piso 2",
+                "seccion": "C 30x30",
+                "material": "H-25",
+                "nombre": "C9",
+                "tramos": [["Piso 1", "C 25x25"]],
+            },
+            {
+                "operacion": "agregar_columna",
+                "punto": [5.0, 0.0],
+                "desde": 1,
+                "hasta": "$0",
+                "seccion": 1,
+                "material": "H-25",
+                "nombre": "C10",
+                "tramos": [{"piso": "Piso 1", "seccion": "C 25x25"}],
+            },
+            {
+                "operacion": "editar",
+                "lista": "columnas",
+                "id": 1,
+                "cambios": {"hasta": "Piso 2", "tramos": [{"piso": "Piso 1", "seccion": "$1"}]},
+            },
+            {
+                "operacion": "editar",
+                "lista": "pisos",
+                "id": "Piso 2",
+                "cambios": {"sobrecarga": 3.0},
+            },
+            {
+                "operacion": "copiar_piso",
+                "origen": "Piso 1",
+                "destinos": ["Piso 2"],
+                "listas": ["vigas"],
+            },
+            {"operacion": "cambiar_nivel", "piso": "Piso 2", "nivel": 6.5},
+        ],
+        "Piso 2 por nombres",
+    )
+    assert trabajo.fuente.vivo.fisico == mf.a_json()
+    # quitar por nombre: una sección sin uso
+    trabajo.editar_edificio(
+        [
+            {"operacion": "agregar_seccion", "nombre": "Sobra", "forma": "circular", "d": 400.0},
+            {"operacion": "quitar", "lista": "secciones", "id": "Sobra"},
+        ],
+        "Sección que sobra",
+    )
+    assert trabajo.fuente.vivo.fisico == mf.a_json()
+
+
+def test_un_nombre_que_no_existe_no_aplica_nada(edificio):
+    antes = edificio.fuente.vivo.fisico
+    lote = [
+        {"operacion": "agregar_piso", "nombre": "Piso 2", "nivel": 6.0},
+        {
+            "operacion": "agregar_viga",
+            "piso": "Piso 2",
+            "p1": [0, 0],
+            "p2": [5, 0],
+            "seccion": "V 20x50",
+            "material": "H-30",
+        },
+    ]
+    with pytest.raises(
+        ErrorConsulta,
+        match=r"operación 1 \(agregar_viga\): no existe 'H-30' en materiales; hay: 'H-25'",
+    ):
+        edificio.editar_edificio(lote, "Piso 2")
+    with pytest.raises(
+        ErrorConsulta, match="no existe 'Techo' en pisos; hay: 'Planta baja', 'Piso 1'"
+    ):
+        edificio.editar_edificio([{"operacion": "quitar_piso", "piso": "Techo"}], "x")
+    assert edificio.fuente.vivo.fisico == antes
+
+
 def test_deshacer_historial_y_guardar(edificio, tmp_path):
     p = edificio.fuente.vivo
     edificio.editar_edificio(

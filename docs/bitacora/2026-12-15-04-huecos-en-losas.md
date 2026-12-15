@@ -1,4 +1,4 @@
-# 2026-12-15-03 · Huecos en las losas: motor, formato, API e interfaz
+# 2026-12-15-04 · Huecos en las losas: motor, formato, API e interfaz
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro (15/12/2026)

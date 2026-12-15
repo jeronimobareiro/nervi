@@ -103,13 +103,14 @@ Las de consulta son de solo lectura (`readOnlyHint`) y devuelven JSON. Nudos y b
 | `esfuerzos_edificio(lista, resultado?)` | Edificio: `N, Vy, Vz, T, My, Mz` de cada columna, viga o muro al principio, al final, máximo y mínimo en un caso o combinación; sin `resultado`, la envolvente con la combinación y la posición de cada extremo |
 | `leer_elemento_edificio(lista, elemento, resultado?)` | Edificio: diagramas de un elemento por estación (abscisa `s` sobre su eje y barra del modelo de cálculo), o su envolvente |
 | `modos_edificio` | Edificio: análisis modal con la masa de los casos del edificio (periodos, frecuencias, masa participante en X, Y y Z, y masa y centro de masa de cada diafragma) |
-| `disenar_edificio(vigas?)` | Edificio: vigas continuas de hormigón armado (experimental) con armadura superior por apoyo, inferior por tramo, estribos y cada verificación con su artículo. Las columnas por tramo se suman con la tanda 3 de C5 |
+| `disenar_edificio(vigas?)` | Edificio: vigas continuas de hormigón armado (experimental) con armadura superior por apoyo, inferior por tramo, estribos y cada verificación con su artículo |
+| `disenar_columnas(columnas?)` | Edificio: columnas de hormigón armado (experimental) a flexocompresión biaxial, un diseño por tramo entre pisos (`nervi.design.edificio.disenar_columnas`): armadura con barras iguales en el perímetro, solicitación que manda, resistencia axial, esbeltez y momentos magnificados (ACI 318-19 §6.6.4.5) y cada verificación con su artículo. Los estribos de columnas todavía no se diseñan |
 
 Para editar hay tres herramientas. Con la ventana abierta dejan **propuestas**; en el proyecto propio (`--editar`) **aplican** el cambio, que se puede deshacer. Con un archivo de solo lectura no están.
 
 | Herramienta | Qué hace |
 |---|---|
-| `editar_edificio(operaciones, descripcion)` | Arma o cambia el edificio con una lista de operaciones que se aplican en orden y entran todas o ninguna: `agregar_piso`, `agregar_eje`, `agregar_grilla`, `agregar_material`, `agregar_seccion`, `agregar_columna` (con `tramos`, `pandeo`, `apoyo`…), `agregar_viga`, `agregar_losa`, `agregar_muro`, `agregar_hueco`, `vigas_automaticas`, `losas_automaticas`, `copiar_piso`, `cambiar_nivel`, `editar`, `editar_varios`, `mover`, `copiar`, `quitar`, `quitar_varios`, `quitar_piso` y `fusionar_nudos` (los métodos de `nervi.fisico.ModeloFisico`). Un argumento puede usar el resultado de una operación anterior del lote con `"$k"` o `"$k[i]"` (por ejemplo el `id` del piso recién creado). La descripción de la herramienta lista cada operación con sus argumentos |
+| `editar_edificio(operaciones, descripcion)` | Arma o cambia el edificio con una lista de operaciones que se aplican en orden y entran todas o ninguna: `agregar_piso`, `agregar_eje`, `agregar_grilla`, `agregar_material`, `agregar_seccion`, `agregar_columna` (con `tramos`, `pandeo`, `apoyo`…), `agregar_viga`, `agregar_losa`, `agregar_muro`, `agregar_hueco`, `vigas_automaticas`, `losas_automaticas`, `copiar_piso`, `cambiar_nivel`, `editar`, `editar_varios`, `mover`, `copiar`, `quitar`, `quitar_varios`, `quitar_piso` y `fusionar_nudos` (los métodos de `nervi.fisico.ModeloFisico`). Un argumento puede usar el resultado de una operación anterior del lote con `"$k"` o `"$k[i]"` (por ejemplo el `id` del piso recién creado). Pisos, materiales y secciones se nombran por su `id` o por su nombre, que es único en el edificio (`"piso": "Piso 1"`, `"material": "H-25"`), también en `tramos`, `destinos`, los `cambios` de `editar` y el `id` de `editar` o `quitar` cuando la lista es la suya, aunque se hayan creado antes en el mismo lote. La descripción de la herramienta lista cada operación con sus argumentos |
 | `editar_barras(operaciones, descripcion)` | Lo mismo para una estructura de barras: `agregar_nudo`, `agregar_barra` (usa, crea y parte nudos como el dibujo con el mouse), `partir_barra`, `poner_apoyo`, `agregar_caso`, `agregar_carga_nudo`, `agregar_carga_barra`, `poner_combinacion`, `quitar_combinacion`, `editar`, `quitar_barra` y `quitar_nudo` |
 | `reemplazar_datos(parte, datos, descripcion)` | Reemplaza una parte completa (la de `leer_datos` con lo pedido cambiado): datos de diseño, combinaciones del edificio, dinámica, o el modelo entero |
 
@@ -118,7 +119,7 @@ Ejemplo de lote:
 ```json
 [
   {"operacion": "agregar_piso", "nombre": "Piso 2", "nivel": 6.0},
-  {"operacion": "copiar_piso", "origen": 2, "destinos": ["$0"]}
+  {"operacion": "copiar_piso", "origen": "Piso 1", "destinos": ["Piso 2"]}
 ]
 ```
 
