@@ -8,9 +8,15 @@ Fuentes:
 - Servicio: ACI 318-19 §24.2 (flechas inmediatas con cargas de servicio, sin
   mayorar): ``D``, ``D + L`` y ``D + L`` más una carga de cubierta.
 
+- Empuje de suelos ``H``: ACI 318-19 §5.3.8 (y ASCE/SEI 7-16 §2.3.1): con factor
+  1.6 si suma al efecto de las demás cargas y 0.9 si se opone y es permanente (0 si
+  no es permanente). Como el signo del efecto cambia de un esfuerzo a otro, cada
+  combinación de resistencia se genera con las dos variantes y la envolvente toma la
+  que manda. En servicio ``H`` entra con 1.0.
+
 Se implementa el método y se cita el artículo; no se transcribe la tabla. Las
-combinaciones con ``H``, ``F`` y ``T`` (empuje de suelos, fluidos y efectos
-diferidos) no están incluidas todavía.
+combinaciones con ``F`` y ``T`` (fluidos y efectos diferidos) no están incluidas
+todavía.
 """
 
 from __future__ import annotations
@@ -60,6 +66,17 @@ def combinaciones_con(
     sismo = _laterales(grupos["E"], opciones["invertir_laterales"])
     # §5.3.3: el factor 1.0 de L en 5.3.1c, d y e puede bajar a 0.5 en algunos destinos.
     f_l = 0.5 if opciones["reducir_sobrecarga"] else 1.0
+    # §5.3.8 (ASCE 7-16 §2.3.1): H con 1.6 si suma y con 0.9 si se opone y es
+    # permanente, o sin H si no lo es. Sin casos H, una sola variante sin H.
+    empuje = grupos["H"]
+    if empuje:
+        variantes_h: list[list[tuple[list[str], float]]] = [[(empuje, 1.6)]]
+        variantes_h.append([(empuje, 0.9)] if opciones["empuje_permanente"] else [])
+        servicio_h: list[list[tuple[list[str], float]]] = (
+            [[(empuje, 1.0)]] if opciones["empuje_permanente"] else [[(empuje, 1.0)], []]
+        )
+    else:
+        variantes_h = servicio_h = [[]]
 
     def comb(clave: str, *partes: tuple[list[str] | str, float]) -> Combinacion:
         factores: dict[str, float] = {}
@@ -74,40 +91,45 @@ def combinaciones_con(
             nombre_de(articulo, factores), factores, "resistencia", prefijo + articulo
         )
 
+    def res(clave: str, *partes: tuple[list[str] | str, float]) -> Iterator[Combinacion]:
+        for h in variantes_h:
+            yield comb(clave, *partes, *h)
+
     if "resistencia" in opciones["estados"]:
-        yield comb("a", (d, 1.4))
+        yield from res("a", (d, 1.4))
         for jl in juegos_l:
             # 5.3.1b: 1.2D + 1.6L + 0.5(Lr o S o R)
             for x in [None, *cubierta]:
-                yield comb("b", (d, 1.2), (jl, 1.6), *([(x, 0.5)] if x else []))
+                yield from res("b", (d, 1.2), (jl, 1.6), *([(x, 0.5)] if x else []))
             # 5.3.1c: 1.2D + 1.6(Lr o S o R) + (1.0L o 0.5W)
             for x in cubierta:
-                yield comb("c", (d, 1.2), (x, 1.6), (jl, f_l))
+                yield from res("c", (d, 1.2), (x, 1.6), (jl, f_l))
                 for w, s in viento:
-                    yield comb("c", (d, 1.2), (x, 1.6), (w, 0.5 * s))
+                    yield from res("c", (d, 1.2), (x, 1.6), (w, 0.5 * s))
             # 5.3.1d: 1.2D + 1.0W + 1.0L + 0.5(Lr o S o R)
             for w, s in viento:
                 for x in [None, *cubierta]:
-                    yield comb("d", (d, 1.2), (w, s), (jl, f_l), *([(x, 0.5)] if x else []))
+                    yield from res("d", (d, 1.2), (w, s), (jl, f_l), *([(x, 0.5)] if x else []))
             # 5.3.1e: 1.2D + 1.0E + 1.0L + 0.2S
             for e, s in sismo:
                 for x in [None, *nieve]:
-                    yield comb("e", (d, 1.2), (e, s), (jl, f_l), *([(x, 0.2)] if x else []))
+                    yield from res("e", (d, 1.2), (e, s), (jl, f_l), *([(x, 0.2)] if x else []))
         # 5.3.1f: 0.9D + 1.0W ; 5.3.1g: 0.9D + 1.0E
         for w, s in viento:
-            yield comb("f", (d, 0.9), (w, s))
+            yield from res("f", (d, 0.9), (w, s))
         for e, s in sismo:
-            yield comb("g", (d, 0.9), (e, s))
+            yield from res("g", (d, 0.9), (e, s))
 
     if "servicio" in opciones["estados"]:
 
-        def serv(*partes: tuple[list[str] | str, float]) -> Combinacion:
-            c = comb("servicio", *partes)
-            return Combinacion("Servicio " + c.nombre, c.factores, "servicio", c.referencia)
+        def serv(*partes: tuple[list[str] | str, float]) -> Iterator[Combinacion]:
+            for h in servicio_h:
+                c = comb("servicio", *partes, *h)
+                yield Combinacion("Servicio " + c.nombre, c.factores, "servicio", c.referencia)
 
-        yield serv((d, 1.0))
+        yield from serv((d, 1.0))
         for jl in juegos_l:
             if jl:
-                yield serv((d, 1.0), (jl, 1.0))
+                yield from serv((d, 1.0), (jl, 1.0))
             for x in cubierta:
-                yield serv((d, 1.0), (jl, 1.0), (x, 1.0))
+                yield from serv((d, 1.0), (jl, 1.0), (x, 1.0))

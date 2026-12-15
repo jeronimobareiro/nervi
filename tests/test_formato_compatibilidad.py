@@ -222,7 +222,9 @@ def test_referencia_del_modulo_fisico_v2():
     for fila in esperado["reparto"]["resultantes"]:
         apoyo = (fila["lista"], fila["id"])
         for caso in r.casos:
-            assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
+            # Los casos de techo y nieve (issue #150) no estaban: dan cero.
+            esperada = fila.get(caso, 0.0)
+            assert r.resultante(apoyo, caso) == pytest.approx(esperada, rel=1e-12, abs=1e-12)
 
 
 def _calculo_igual(p, esperado):
@@ -263,11 +265,62 @@ def test_referencia_del_modulo_fisico_v4():
 
     esperado = _esperado(DATOS / "fisico-v4.nrv")
     doc = formato.abrir(DATOS / "fisico-v4.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 4}
     mf = ModeloFisico.desde_json(doc.fisico)
     tramos = [c for c in mf.lista("columnas") if c.get("tramos")]
     assert len(tramos) == 1 and len(mf.tramos_columna(tramos[0]["id"])) == 2
     _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_referencia_del_modulo_fisico_v5():
+    # fisico-v5.nrv (#150): el edificio de fisico-v4.nrv con techo y nieve en el
+    # Piso 3 (y nieve propia en la losa 6), viento en los tres pisos y empuje en el
+    # muro: los casos Lr, S, H, Wx y Wy y las combinaciones de ASCE 7-16 con ellos.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v5.nrv")
+    doc = formato.abrir(DATOS / "fisico-v5.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    p = Proyecto(doc)
+    assert p.casos_edificio() == esperado["calculo"]["casos_modelo"]
+    assert [*p.casos_edificio(), *p.combinaciones_edificio()] == list(
+        esperado["calculo"]["resultados"]
+    )
+    _calculo_igual(p, esperado["calculo"])
+
+
+def test_fisico_v4_se_migra_a_5_sin_cambios():
+    from nervi.proyecto import Proyecto
+
+    doc = formato.abrir(DATOS / "fisico-v4.nrv")
+    assert doc.migrado_desde == {"fisico": 4}
+    assert doc.fisico == _esperado(DATOS / "fisico-v4.nrv")["fisico"]
+    # Sin las cargas nuevas, el edificio sigue con D y L y las mismas combinaciones.
+    assert Proyecto(doc).casos_edificio() == ["D", "L"]
+
+
+def test_referencia_del_modulo_edificio_v2():
+    # edificio-v2.nrv (#150): combinaciones propias con Lr, S, H, Wx y Wy (una de
+    # servicio) y modal con masa D + 0,25 L + 0,2 S y 4 modos.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "edificio-v2.nrv")
+    doc = formato.abrir(DATOS / "edificio-v2.nrv")
+    assert doc.edificio == esperado["edificio"] and not doc.migrado_desde
+    p = Proyecto(doc)
+    assert list(p.combinaciones_edificio()) == [
+        c["nombre"] for c in esperado["edificio"]["combinaciones"]
+    ]
+    _calculo_igual(p, esperado["calculo"])
+    md = p.calcular_modal_edificio()
+    np.testing.assert_allclose(md.periodos, esperado["modal"]["periodos"], rtol=1e-9)
+    np.testing.assert_allclose(md.masa_total, esperado["modal"]["masa_total"], rtol=1e-12)
+
+
+def test_edificio_v1_se_migra_a_2_sin_cambios():
+    doc = formato.abrir(DATOS / "edificio-v1.nrv")
+    assert doc.migrado_desde["edificio"] == 1
+    assert doc.edificio == _esperado(DATOS / "edificio-v1.nrv")["edificio"]
 
 
 def test_fisico_v3_se_migra_a_4_sin_cambios():
