@@ -1003,7 +1003,8 @@ class Herramientas:
         ft; si no se dice, la que declara el DXF); ``tolerancia_mm`` une puntos más
         cercanos que eso; ``al_origen`` lleva el dibujo al (0, 0) si el modelo está
         vacío; ``empotrar_base`` empotra los nudos nuevos más bajos. Devuelve las capas
-        del dibujo, lo que se agrega y los avisos del importador."""
+        del dibujo, lo que se agrega y los avisos del importador. Los DWG no se leen
+        (formato propietario): hay que exportarlos a DXF antes."""
         from ..importar import dxf
 
         p = self._vivo()

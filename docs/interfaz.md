@@ -160,7 +160,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Ventana | Etapa | Código | Estado |
 |---|---|---|---|
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
-| Importar DXF | Modelo | `gui.importar` (`DialogoImportarDXF` en Estructura de barras; `DialogoCalcoDXF` en Edificio) | hecho. En un edificio cada capa queda de calco o no se usa; ejes, columnas, vigas y muros están en la lista, apagados, hasta la tarea C13. Los avisos van en una lista *Avisos (N)* con el ícono `aviso`, como la revisión de geometría, y la ayuda en el ícono «?» de la cabecera (§3.1) |
+| Importar DXF | Modelo | `gui.importar` (`DialogoImportarDXF` en Estructura de barras; `DialogoCalcoDXF` en Edificio) | hecho. En un edificio cada capa queda de calco o no se usa; ejes, columnas, vigas y muros están en la lista, apagados, hasta la tarea C13. Los avisos van en una lista *Avisos (N)* con el ícono `aviso`, como la revisión de geometría, y la ayuda en el ícono «?» de la cabecera (§3.1), en los dos diálogos. Solo se lee DXF en texto: la ayuda lo dice y un DWG da el aviso *No se pudo importar el DXF* (`avisos.aviso`) que pide exportarlo a DXF (#158) |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |
 | Grilla de ejes (Idea 5, M14) | Modelo | `gui.generacion.DialogoGrilla` | hecho |
 | Columna completa (Idea 6): doble clic sobre una columna de la planta o *Columna completa…* de Propiedades | Modelo (`etapas.EMERGENTES`) | `gui.columna.DialogoColumna` | hecho, parte hormigón (U4, 08/12/2026) |

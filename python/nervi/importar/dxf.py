@@ -24,6 +24,7 @@ import copy
 import itertools
 import math
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -76,10 +77,23 @@ class Importacion:
 
 
 # --- Lectura -------------------------------------------------------------------------
+#: Nervi no lee DWG: es un formato propietario y no se lee por ingeniería inversa
+#: (regla del proyecto, decisión del 24/11/2026). Solo se reconoce para avisarlo.
+NO_LEE_DWG = (
+    "Nervi no lee archivos DWG (formato propietario). Exportalo a DXF desde el "
+    "programa de dibujo (con Guardar como) e importá ese archivo."
+)
+#: Los DWG empiezan con su versión en seis caracteres (``AC1015``, ``AC1032``, ``AC2.10``…).
+_FIRMA_DWG = re.compile(rb"AC[0-9.]{4}")
+
+
 def leer(ruta: str | os.PathLike) -> Dibujo:
-    """Lee un archivo DXF. Lanza :class:`DXFError` si no es un DXF en texto."""
+    """Lee un archivo DXF. Lanza :class:`DXFError` si no es un DXF en texto (con un
+    aviso propio si es un DWG, que Nervi no lee)."""
     with open(ruta, "rb") as f:
         crudo = f.read()
+    if os.fspath(ruta).lower().endswith(".dwg") or _FIRMA_DWG.match(crudo):
+        raise DXFError(NO_LEE_DWG)
     if crudo.startswith(b"AutoCAD Binary DXF"):
         raise DXFError(
             "Es un DXF binario. Guardalo como DXF de texto (ASCII) desde el programa de dibujo."

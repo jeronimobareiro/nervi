@@ -938,6 +938,24 @@ def test_importar_un_archivo_que_no_es_dxf(ventana, tmp_path, monkeypatch):
     ruta.write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
     assert ventana.importar_dxf(ruta) is None
     assert "binario" in avisos[0]
+    dwg = tmp_path / "plano.dwg"
+    dwg.write_bytes(b"AC1032\x00\x00\x00\x00")
+    assert ventana.importar_dxf(dwg) is None
+    assert "no lee archivos DWG" in avisos[1] and "DXF" in avisos[1]
+
+
+def test_la_ayuda_de_importar_dxf_aclara_que_no_se_leen_dwg(ventana, tmp_path):
+    """Issue #158: el «?» de Importar DXF dice que los DWG se exportan a DXF."""
+    from nervi.gui.avisos import IconoAyuda
+    from nervi.importar import dxf
+
+    ruta = tmp_path / "nave.dxf"
+    ruta.write_text(dxf._EJEMPLO, "utf-8")
+    d = ventana.importar_dxf(ruta)
+    assert d is not None
+    (ayuda,) = d.findChildren(IconoAyuda)
+    assert "DWG" in ayuda.toolTip() and "exportalos a DXF" in ayuda.toolTip()
+    d.reject()
 
 
 # --- Normas (capa de normas, docs/normas.md) --------------------------------------------
