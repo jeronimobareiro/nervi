@@ -1,6 +1,6 @@
 # Estado actual del proyecto
 
-_Última actualización: 2026-12-14 · entradas [2026-12-14-01](bitacora/2026-12-14-01-vigas-continuas.md), [2026-12-14-02](bitacora/2026-12-14-02-rust-python-seguros.md), [2026-12-14-03](bitacora/2026-12-14-03-sitio-visor-y-patron.md), [2026-12-14-04](bitacora/2026-12-14-04-mcp-editar-y-disenar.md) y [2026-12-14-05](bitacora/2026-12-14-05-columnas-biaxiales.md)_
+_Última actualización: 2026-12-15 · entradas [2026-12-14-01](bitacora/2026-12-14-01-vigas-continuas.md), [2026-12-14-02](bitacora/2026-12-14-02-rust-python-seguros.md), [2026-12-14-03](bitacora/2026-12-14-03-sitio-visor-y-patron.md), [2026-12-14-04](bitacora/2026-12-14-04-mcp-editar-y-disenar.md), [2026-12-14-05](bitacora/2026-12-14-05-columnas-biaxiales.md) y [2026-12-15-01](bitacora/2026-12-15-01-issues-en-vez-de-pr.md)_
 
 Este archivo es la foto de hoy. Se **reescribe** en cada aporte; la historia está en [`bitacora/`](bitacora/).
 
@@ -80,6 +80,7 @@ El proyecto se llama **Nervi**: crates `nervi-core` y `nervi-py`, paquete Python
 
 ## En curso o bloqueado
 
+- **Reportes y faltantes** (entrada [2026-12-15-01](bitacora/2026-12-15-01-issues-en-vez-de-pr.md)): errores, faltantes e ideas entran por las plantillas de issue *Algo falla*, *Le falta a Nervi* e *Idea*; lo que detecta una IA va a un issue con `detectado-por-ia` y no a un PR hasta que se prioriza. Los faltantes del caso del hotel de losas sin vigas están en #144 a #161 (sin fase asignada, esperan priorización). Las ideas abiertas van a Discussions.
 - **Dimensionamiento del edificio** (C5, #22, #23, #24), por tandas con un PR cada una: 1 envolventes 3D por elemento físico (hecha, entrada 2026-12-10-01); 2a cortante de vigas en Rust (hecha, entrada 2026-12-10-02); 2b vigas continuas por elemento físico con flexión y cortante (hecha, entrada 2026-12-14-01); 3 columnas biaxiales por tramo con esbeltez en las dos direcciones (hecha, entrada 2026-12-14-05). Sigue la etapa *Dimensionamiento* del edificio en la interfaz (U7); δs del pórtico desplazable llega con C6.
 - **Idea 5, Modelo esencial** (U8): muestra visual aprobada el 04/12/2026 (`nervi/gui/modelo-esencial/` en los archivos del proyecto); M1 a M5, M14 a M16, M32 y M33 hechos en el motor y en la ventana. Siguen M26, M36 y M37. M30 espera C13.
 - **Instaladores**: el workflow de publicación ya genera el `.exe` de Windows, el AppImage de Linux y el `.rpm` de Fedora (la descarga de `appimagetool` se arregló en la entrada 2026-11-10-05). Falta probarlos en equipos reales antes de la primera etiqueta `v0.1.0`; desde la entrada 2026-11-17-03 incluyen el visor 3D, y el workflow comprueba que esté dentro del ejecutable. El formato `.nrv` (contenedor 1, módulo `modelo` 1) se congela con esa etiqueta.

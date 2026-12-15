@@ -6,7 +6,7 @@ Al participar aceptás el [Código de conducta](CODE_OF_CONDUCT.md). Las reglas 
 
 ## Formas de aportar
 
-- **Reportar un error.** Si un resultado te parece incorrecto, abrí un issue con el modelo mínimo que lo reproduce y el valor que esperabas, con su fuente. Si el error puede afectar una estructura real, seguí [`SECURITY.md`](SECURITY.md).
+- **Reportar un error, un faltante o una idea.** Hay tres plantillas de issue: *Algo falla* (un resultado incorrecto o un error, con los pasos para reproducirlo y el valor esperado con su fuente), *Le falta a Nervi* (algo que un proyecto concreto pidió y Nervi no permite, con el caso de ejemplo, el recurso provisorio que usaste y la norma) e *Idea* (una propuesta concreta). Las ideas que todavía están verdes se conversan en [Discussions](https://github.com/jeronimobareiro/nervi/discussions). Si el error puede afectar una estructura real, seguí [`SECURITY.md`](SECURITY.md).
 - **Agregar un caso de verificación.** Un ejemplo resuelto de un libro o una solución analítica es un aporte valioso aunque no toques el motor: es un archivo de texto en [`verification/`](verification/README.md).
 - **Implementar una funcionalidad.** Mirá los issues marcados `buen-primer-aporte` (tareas acotadas), `proyecto-academico` (del tamaño de un trabajo práctico, final o práctica profesional) o `tesis-posible` (temas para una tesis de grado o posgrado). El plan con hitos y tareas está en [`docs/hoja-de-ruta.md`](docs/hoja-de-ruta.md), y el orden en que conviene tomarlas, en su [cronograma de tareas encadenadas](docs/hoja-de-ruta.md#cronograma-de-tareas-encadenadas).
 - **Mejorar la documentación o el material didáctico.** Ejemplos, notebooks y traducciones son bienvenidos.
@@ -115,6 +115,8 @@ Los cambios de código o configuración agregan una entrada en [`docs/bitacora/`
 ## Usar IA para contribuir
 
 Se puede. Quien envía el PR es responsable de lo que contiene: revisalo, entendelo y verificá que no reproduzca código o texto con derechos de terceros. Indicá en la bitácora qué agente usaste.
+
+Lo que una IA detecta por su cuenta (errores, faltantes, ideas) va a un issue con la etiqueta `detectado-por-ia`, uno por cada cosa, y no a un PR: el PR llega cuando quien mantiene el proyecto prioriza ese issue. Lo mismo vale para la hoja de ruta y las prioridades de `docs/ESTADO.md`, que cambian solo con su visto bueno. Detalle en [`AGENTS.md`](AGENTS.md) §2.
 
 ## Licencia de tus aportes
 
