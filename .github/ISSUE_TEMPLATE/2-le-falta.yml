@@ -1,0 +1,58 @@
+name: Le falta a Nervi
+description: Algo que necesitaste modelar, calcular o dimensionar y Nervi todavía no permite.
+title: "Falta: "
+labels: ["faltante"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Usá esta plantilla cuando un proyecto concreto te pidió algo que Nervi no tiene. Para una idea abierta, sin un caso que la pida, usá [Discussions](https://github.com/jeronimobareiro/nervi/discussions).
+        Un faltante se registra acá y se prioriza en la hoja de ruta: no abras un PR hasta que quien mantiene el proyecto lo priorice.
+  - type: textarea
+    id: que_falta
+    attributes:
+      label: Qué falta
+      description: La capacidad que no está, en una o dos oraciones.
+    validations:
+      required: true
+  - type: textarea
+    id: caso
+    attributes:
+      label: Caso de ejemplo
+      description: El proyecto o el ejemplo que lo pidió, con los datos mínimos para entenderlo (luces, cargas, materiales). No copies enunciados, planos ni modelos con derechos de terceros.
+    validations:
+      required: true
+  - type: textarea
+    id: como_se_resolvio
+    attributes:
+      label: Cómo lo resolviste mientras tanto
+      description: El recurso provisorio que usaste, si hubo uno (por ejemplo una viga ficticia o un material con peso inflado), y qué deja mal.
+  - type: dropdown
+    id: impacto
+    attributes:
+      label: Impacto en los resultados
+      options:
+        - Alto (los resultados de ese aspecto no sirven)
+        - Medio (cambian de forma apreciable)
+        - Bajo (detalle o dato que no gobierna)
+    validations:
+      required: true
+  - type: textarea
+    id: norma
+    attributes:
+      label: Norma o fuente técnica
+      description: Norma con edición y artículo, libro o paper que define lo que falta. Citá el artículo, no pegues el texto.
+  - type: input
+    id: relacionados
+    attributes:
+      label: Issues o fases relacionados
+      placeholder: "#78, fase-8"
+  - type: dropdown
+    id: origen
+    attributes:
+      label: Quién lo detectó
+      options:
+        - Una persona usando Nervi
+        - Un agente de IA (sumá la etiqueta detectado-por-ia)
+    validations:
+      required: true

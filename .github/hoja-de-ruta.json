@@ -26,7 +26,9 @@
     {"nombre": "revision-ingenieria", "color": "D93F0B", "descripcion": "Necesita la revisión de un ingeniero estructural antes de dejar de ser experimental"},
     {"nombre": "decision", "color": "E99695", "descripcion": "Decisión abierta del responsable del proyecto"},
     {"nombre": "propuesta", "color": "BFD4F2", "descripcion": "Propuesta de funcionalidad"},
-    {"nombre": "error", "color": "D73A4A", "descripcion": "Resultado incorrecto o fallo"}
+    {"nombre": "error", "color": "D73A4A", "descripcion": "Resultado incorrecto o fallo"},
+    {"nombre": "faltante", "color": "FEF2C0", "descripcion": "Algo que un proyecto pidió y Nervi todavía no permite"},
+    {"nombre": "detectado-por-ia", "color": "C2E0C6", "descripcion": "Lo detectó un agente de IA; espera que una persona lo revise y lo priorice"}
   ],
   "hitos": [
     {"titulo": "Fase 1 · Cierre del pórtico plano", "etiqueta": "fase-1", "descripcion": "Cargas que faltan, biblioteca de verificación y material didáctico. Ver docs/hoja-de-ruta.md."},

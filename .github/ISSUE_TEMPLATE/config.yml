@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Conversar una idea abierta
+    url: https://github.com/jeronimobareiro/nervi/discussions
+    about: Para ideas que todavía no son un faltante concreto ni una propuesta cerrada.
+  - name: Problema de seguridad de una estructura real
+    url: https://github.com/jeronimobareiro/nervi/blob/main/SECURITY.md
+    about: No lo publiques en un issue; seguí SECURITY.md.

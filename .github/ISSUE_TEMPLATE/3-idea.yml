@@ -1,0 +1,47 @@
+name: Idea
+description: Una propuesta concreta para Nervi (un elemento, una norma, un tipo de carga, una mejora de la interfaz).
+title: "Idea: "
+labels: ["propuesta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Si la idea todavía está verde y querés conversarla, empezá en [Discussions](https://github.com/jeronimobareiro/nervi/discussions); cuando tome forma se pasa a un issue.
+        Para cambios de interfaz, una maqueta propia ayuda mucho. No subas capturas de otros programas.
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Qué se propone
+    validations:
+      required: true
+  - type: textarea
+    id: para_que
+    attributes:
+      label: Para qué sirve
+      description: Qué problema resuelve y a quién, con un caso de ejemplo si lo hay.
+    validations:
+      required: true
+  - type: textarea
+    id: norma
+    attributes:
+      label: Norma o fuente técnica
+      description: Norma con edición y artículo, libro o paper. Citá el artículo, no pegues el texto.
+  - type: textarea
+    id: verificacion
+    attributes:
+      label: Cómo se verificaría
+      description: Ejemplo resuelto o solución analítica contra la que se compararían los resultados.
+  - type: textarea
+    id: implementar
+    attributes:
+      label: ¿Querés implementarlo vos?
+      description: Por ejemplo como trabajo práctico, tesis o proyecto de investigación.
+  - type: dropdown
+    id: origen
+    attributes:
+      label: Quién la propone
+      options:
+        - Una persona
+        - Un agente de IA (sumá la etiqueta detectado-por-ia)
+    validations:
+      required: true

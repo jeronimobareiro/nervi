@@ -1,0 +1,60 @@
+name: Algo falla
+description: Un resultado incorrecto, un error, un cierre inesperado o un mensaje confuso.
+title: "Falla: "
+labels: ["error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. Si el error puede afectar la seguridad de una estructura real, no lo publiques acá: seguí [SECURITY.md](https://github.com/jeronimobareiro/nervi/blob/main/SECURITY.md).
+        No adjuntes proyectos de clientes, planos con derechos de terceros ni capturas de otros programas: armá un caso de ejemplo propio y chico.
+  - type: textarea
+    id: que_paso
+    attributes:
+      label: Qué pasó
+      description: Qué hiciste, qué esperabas que pasara y qué pasó en cambio.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      description: Numerados, desde abrir Nervi (o desde `import nervi`). Si es en la interfaz, decí en qué etapa (Modelo, Cargas, Cálculo, Dimensionamiento o Memoria).
+      placeholder: |
+        1. Abrir un proyecto de edificio nuevo
+        2. En Modelo, dibujar…
+        3. Calcular
+    validations:
+      required: true
+  - type: textarea
+    id: caso
+    attributes:
+      label: Caso de ejemplo mínimo
+      description: El modelo más chico que muestra el problema, como código Python o como un `.nrv` adjunto.
+      render: python
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Resultado esperado y su fuente
+      description: Si es un número, el valor esperado y de dónde sale (fórmula, libro con página, norma con artículo u otro cálculo propio). No pegues texto de normas.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Nervi
+      description: La que muestra *Acerca de Nervi*, o `pip show nervi`, o el nombre del instalador.
+    validations:
+      required: true
+  - type: input
+    id: sistema
+    attributes:
+      label: Sistema operativo
+      placeholder: Windows 11, Fedora 41, macOS 15…
+  - type: dropdown
+    id: origen
+    attributes:
+      label: Quién lo detectó
+      options:
+        - Una persona usando Nervi
+        - Un agente de IA (sumá la etiqueta detectado-por-ia)
+    validations:
+      required: true
