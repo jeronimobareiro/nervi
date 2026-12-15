@@ -227,7 +227,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 
 # Reparto de losas (`repartir_losas`)
 
-Reparte las losas del modelo físico a sus vigas y muros por áreas tributarias (issue #78, `nervi_core::losas`). Contrato propio, `VERSION_CONTRATO_LOSAS = 1`, que se versiona aparte de los demás. Lo usa `nervi.reparto`; no es API pública. Método, fuentes y lo que todavía no se reparte en la documentación del módulo de Rust.
+Reparte las losas del modelo físico a sus vigas y muros por áreas tributarias (issue #78, `nervi_core::losas`). Contrato propio, `VERSION_CONTRATO_LOSAS = 2`, que se versiona aparte de los demás. Lo usa `nervi.reparto`; no es API pública. Método, fuentes y lo que todavía no se reparte en la documentación del módulo de Rust.
 
 ## Entrada
 
@@ -240,6 +240,9 @@ Reparte las losas del modelo físico a sus vigas y muros por áreas tributarias 
 | `apoyos` | `(M, 4)` float64 | Eje de cada viga o muro, `x1 y1 x2 y2` |
 | `grupos_apoyos` | `(M,)` int64 | Grupo de cada apoyo (un muro que alcanza varios pisos va una vez por piso) |
 | `cargas` | `(L, C)` float64 | Carga de superficie de cada losa en cada caso, ya multiplicada por el factor que deja la carga lineal en las unidades buscadas |
+| `huecos` | `(H, 2)` float64 | Contornos de todos los huecos (#148), uno detrás del otro, en planta (versión 2). Los huecos de un mismo grupo no se superponen |
+| `inicio_huecos` | `(N + 1,)` int64 | Dónde empieza cada contorno en `huecos` (el último es `H`) |
+| `grupos_huecos` | `(N,)` int64 | Grupo (piso) de cada hueco: solo descuenta de las losas del mismo grupo |
 | `tol` | float | Tolerancia geométrica (unidades de longitud): un apoyo está sobre un borde si sus extremos están a menos de `tol` de su recta; no cambia la exactitud del reparto |
 
 ## Salida
@@ -251,16 +254,18 @@ Un diccionario con:
 - `regiones`: lista de `(losa, [apoyos], vértices (R, 2))`, la zona tributaria de cada borde apoyado, en sentido antihorario.
 - `avisos`: lista de `(losa, lado o None, motivo)`, con `motivo` ∈ {`no_convexa`, `sin_apoyos`, `borde_parcial`, `fuera_del_borde`}. `lado` cuenta desde el lado que va del punto 0 al 1 del contorno dado.
 - `repartida (L,)` bool: si la losa se repartió entera. Una losa no convexa, sin bordes apoyados o con una zona que se sale de su borde no recibe ninguna pieza.
+- `area_huecos (L,)` float64: área del contorno de cada losa que cae dentro de los huecos de su grupo (0 si no toca ninguno). El área neta de la losa es la de su contorno menos esta (versión 2).
 
-Garantía: para cada losa repartida, la suma de `0,5 · (ancho_a + ancho_b) · (b − a)` de sus piezas es el área de la losa, salvo el redondeo de la aritmética de doble precisión (equilibrio global exacto).
+Garantía: para cada losa repartida, la suma de `0,5 · (ancho_a + ancho_b) · (b − a)` de sus piezas es el área neta de la losa (la del contorno menos `area_huecos`), salvo el redondeo de la aritmética de doble precisión (equilibrio global exacto). Sin huecos que toquen una losa, sus piezas son bit a bit las de la versión 1.
 
-Errores: `ValueError` si la versión no coincide, las formas no son las esperadas, `tol` no es positiva, una losa tiene menos de 3 puntos, coordenadas no finitas o área nula, o un apoyo no es un segmento.
+Errores: `ValueError` si la versión no coincide, las formas no son las esperadas, `tol` no es positiva, una losa o un hueco tiene menos de 3 puntos, coordenadas no finitas o área nula, o un apoyo no es un segmento.
 
 ### Historial de versiones (losas)
 
 | Versión | Cambio |
 |---|---|
 | 1 | Versión inicial: reparto por áreas tributarias en losas convexas. |
+| 2 | Huecos (#148): entradas `huecos`, `inicio_huecos` y `grupos_huecos` y salida `area_huecos`; a cada zona tributaria se le resta lo que cae dentro de los huecos. |
 
 # Modelo de cálculo generado (`idealizar_edificio`)
 

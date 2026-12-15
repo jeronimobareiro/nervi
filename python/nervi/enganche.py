@@ -254,11 +254,13 @@ def panos(segmentos, tol: float = 1e-6) -> list[list[Punto]]:
     return _core.panos(_segmentos(segmentos), float(tol))
 
 
-def panos_libres(segmentos, ocupados, tol: float = 1e-6) -> list[list[Punto]]:
+def panos_libres(segmentos, ocupados, tol: float = 1e-6, huecos=()) -> list[list[Punto]]:
     """Los paños de :func:`panos` que no caen dentro de ninguno de los polígonos
-    ``ocupados`` (las losas que ya hay)."""
+    ``ocupados`` (las losas que ya hay) ni quedan tapados por los ``huecos`` del piso
+    (#148: los que tienen toda su área dentro de los huecos)."""
     oc = [[(float(q[0]), float(q[1])) for q in pol] for pol in ocupados]
-    return _core.panos_libres(_segmentos(segmentos), oc, float(tol))
+    hu = [[(float(q[0]), float(q[1])) for q in pol] for pol in huecos]
+    return _core.panos_libres(_segmentos(segmentos), oc, float(tol), hu)
 
 
 def vigas_entre_columnas(ejes, columnas, existentes=(), tol: float = 1e-6):

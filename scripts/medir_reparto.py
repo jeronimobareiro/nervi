@@ -7,6 +7,7 @@ global: lo que reciben las vigas es lo que pesan las losas.
 
     python scripts/medir_reparto.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_reparto.py --vanos 4 --pisos 3
+    python scripts/medir_reparto.py --huecos          # con un hueco en cada losa (#148)
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from itertools import pairwise
 from nervi.fisico import ModeloFisico
 
 
-def edificio(vanos: int, pisos: int) -> ModeloFisico:
+def edificio(vanos: int, pisos: int, huecos: bool = False) -> ModeloFisico:
     mf = ModeloFisico()
     mf.agregar_piso("PB", 0.0)
     h = mf.agregar_material("H-25", "hormigon", fc=25.0)
@@ -37,6 +38,20 @@ def edificio(vanos: int, pisos: int) -> ModeloFisico:
         for x1, x2 in pairwise(xs):
             for y1, y2 in pairwise(ys):
                 mf.agregar_losa(p, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], 120.0, h)
+                if huecos:
+                    # Hueco en L de 2,5 m² cerca de una esquina de cada losa (#148).
+                    hx, hy = x1 + 1.0, y1 + 1.0
+                    mf.agregar_hueco(
+                        p,
+                        [
+                            (hx, hy),
+                            (hx + 2.0, hy),
+                            (hx + 2.0, hy + 0.5),
+                            (hx + 1.0, hy + 0.5),
+                            (hx + 1.0, hy + 2.0),
+                            (hx, hy + 2.0),
+                        ],
+                    )
     return mf
 
 
@@ -45,8 +60,9 @@ def main() -> None:
     ap.add_argument("--vanos", type=int, default=10)
     ap.add_argument("--pisos", type=int, default=20)
     ap.add_argument("--repeticiones", type=int, default=5)
+    ap.add_argument("--huecos", action="store_true", help="un hueco en L en cada losa")
     a = ap.parse_args()
-    mf = edificio(a.vanos, a.pisos)
+    mf = edificio(a.vanos, a.pisos, a.huecos)
     n_losas, n_vigas = len(mf.lista("losas")), len(mf.lista("vigas"))
     tiempos = []
     for _ in range(a.repeticiones):
@@ -56,7 +72,8 @@ def main() -> None:
     for caso in r.casos:
         assert math.isclose(r.total(caso), r.total_losas(caso), rel_tol=1e-12), caso
     print(
-        f"{n_losas} losas, {n_vigas} vigas, {len(r.tramos)} tramos de carga: "
+        f"{n_losas} losas, {n_vigas} vigas, {len(mf.lista('huecos'))} huecos, "
+        f"{len(r.tramos)} tramos de carga: "
         f"mejor {min(tiempos):.3f} s, mediana {sorted(tiempos)[len(tiempos) // 2]:.3f} s "
         f"({a.repeticiones} repeticiones). Equilibrio exacto en {len(r.casos)} casos."
     )

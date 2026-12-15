@@ -37,6 +37,7 @@ pub mod elemento;
 pub mod enganche;
 pub mod error;
 pub mod espacial;
+pub mod huecos;
 pub mod idealizacion;
 pub mod losas;
 mod mecanismo;

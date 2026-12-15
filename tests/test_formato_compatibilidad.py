@@ -263,11 +263,46 @@ def test_referencia_del_modulo_fisico_v4():
 
     esperado = _esperado(DATOS / "fisico-v4.nrv")
     doc = formato.abrir(DATOS / "fisico-v4.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    # Desde fisico 5 (huecos, #148) se migra 4 → 5 sin cambios.
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 4}
     mf = ModeloFisico.desde_json(doc.fisico)
     tramos = [c for c in mf.lista("columnas") if c.get("tramos")]
     assert len(tramos) == 1 and len(mf.tramos_columna(tramos[0]["id"])) == 2
     _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_referencia_del_modulo_fisico_v5():
+    # fisico-v5.nrv (huecos, #148): el edificio de fisico-v4.nrv con una escalera de
+    # 2 x 1,5 m en L102 (Piso 1) y en L202 (Piso 2), un ducto en L de 2 m² en L201 y
+    # un hueco de 2 x 1,5 m sobre la viga entre L301 y L302 (Piso 3). El reparto da
+    # las mismas áreas netas, totales y resultantes, y el modelo generado las mismas
+    # reacciones y desplazamientos.
+    from nervi.fisico import ModeloFisico
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v5.nrv")
+    doc = formato.abrir(DATOS / "fisico-v5.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    assert len(mf.lista("huecos")) == 4
+    r = mf.repartir_cargas()
+    for k, area in esperado["reparto"]["areas"].items():
+        assert r.areas[int(k)] == pytest.approx(area, rel=1e-12)
+    for caso, total in esperado["reparto"]["totales"].items():
+        assert r.total(caso) == pytest.approx(total, rel=1e-12)
+        assert r.total_losas(caso) == pytest.approx(total, rel=1e-12)
+    for fila in esperado["reparto"]["resultantes"]:
+        apoyo = (fila["lista"], fila["id"])
+        for caso in r.casos:
+            assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_fisico_v4_se_migra_a_5_sin_cambios():
+    doc = formato.abrir(DATOS / "fisico-v4.nrv")
+    assert doc.migrado_desde == {"fisico": 4}
+    assert doc.fisico == _esperado(DATOS / "fisico-v4.nrv")["fisico"]
+    assert "huecos" not in doc.fisico or doc.fisico["huecos"] == []
 
 
 def test_fisico_v3_se_migra_a_4_sin_cambios():

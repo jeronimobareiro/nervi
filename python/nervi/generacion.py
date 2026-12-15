@@ -152,7 +152,8 @@ def losas_automaticas(
     tol: float | None = None,
 ) -> list[int]:
     """Agrega una losa de ``espesor`` (mm) en cada paño del ``piso`` cerrado por sus
-    vigas y por los muros que llegan a él, salvo en los que ya tienen losa (M16).
+    vigas y por los muros que llegan a él, salvo en los que ya tienen losa (M16) y en
+    los que tapa un hueco del piso (#148).
 
     Los contornos son los mismos que da la herramienta *Losa* con un clic adentro
     del paño (:func:`nervi.enganche.pano_en`). Devuelve los ``id`` de las losas
@@ -186,7 +187,8 @@ def contornos_losas(mf, piso: int, *, tol: float | None = None) -> list[list[tup
     apoyos = [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "vigas") if e["piso"] == piso]
     apoyos += [(tuple(e["p1"]), tuple(e["p2"])) for e in _lista(mf, "muros") if e["hasta"] == piso]
     ocupados = [losa["contorno"] for losa in _lista(mf, "losas") if losa["piso"] == piso]
-    return panos_libres(apoyos, ocupados, tol)
+    huecos = [h["contorno"] for h in _lista(mf, "huecos") if h["piso"] == piso]
+    return panos_libres(apoyos, ocupados, tol, huecos)
 
 
 def ejes_grilla(

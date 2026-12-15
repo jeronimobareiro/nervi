@@ -1,4 +1,4 @@
-# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 2, `fisico` 4 y `edificio` 1, borrador)
+# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 2, `fisico` 5 y `edificio` 1, borrador)
 
 > **Estado: borrador.** Se congela con la primera versión publicada de la GUI (v0.1.0). Hasta entonces se puede cambiar sin migración; después, todo cambio sigue §6.
 >
@@ -99,7 +99,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `dinamica` | versión 1 | no | Casos de los que sale la masa, cantidad de modos y espectros de respuesta del pórtico plano (§4c). Solo está si el proyecto tiene datos de dinámica. |
 | `proyecto` | versión 1 | no | Datos que identifican el proyecto y salen en la carátula de la memoria (§4d). Solo está si se cargó alguno. |
 | `historial` | versión 2 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
-| `fisico` | versión 4 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas y muros, con las cargas por planta, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo y el recubrimiento (§4f). Solo está si el proyecto tiene modelo físico. |
+| `fisico` | versión 5 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas, muros y huecos de las losas, con las cargas por planta, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo y el recubrimiento (§4f). Solo está si el proyecto tiene modelo físico. |
 | `edificio` | versión 1 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
 | `calco` | versión 1 | no | Calcos del edificio: capas de un DXF que se ven detrás de una planta para dibujar encima (§4h). No son parte de la estructura. Solo está si el proyecto tiene alguno. |
 | `resultados` | previsto (§5) | no | Caché de resultados. |
@@ -293,7 +293,7 @@ Lo escribe `nervi.proyecto` cuando la persona aplica una **propuesta** de cambio
 - Se guardan los últimos 2000 cambios; al agregar uno más se descarta el más viejo. `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.historial.validar`; un error dice `historial.json`, la ruta y el motivo.
 
-## 4f. Módulo `fisico` (`fisico.json`), versión 4
+## 4f. Módulo `fisico` (`fisico.json`), versión 5
 
 El **modelo físico** describe el edificio como lo dibuja quien proyecta: pisos con su nivel, ejes y los elementos (columnas, vigas, losas y muros) con su sección o espesor, material y ubicación (issue #73, Fase 7). Es independiente de `modelo.json`: el modelo analítico de barras se generará desde el físico (#74), y hasta entonces los dos conviven sin referirse uno al otro. Lo escribe `nervi.fisico.ModeloFisico` (API de Python); la edición en la interfaz viene después (#31). Un proyecto sin modelo físico no tiene este módulo.
 
@@ -322,7 +322,8 @@ El **modelo físico** describe el edificio como lo dibuja quien proyecta: pisos 
   ],
   "vigas": [{"id": 1, "nombre": "V1", "piso": 2, "p1": [0.0, 0.0], "p2": [6.0, 0.0], "seccion": 1, "material": 1, "articulada_p2": true}],
   "losas": [{"id": 1, "nombre": "L101", "piso": 2, "contorno": [[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [0.0, 5.0]], "espesor": 120.0, "material": 1, "sobrecarga": 3.0}],
-  "muros": [{"id": 1, "nombre": "M1", "p1": [0.0, 0.0], "p2": [0.0, 5.0], "desde": 1, "hasta": 2, "espesor": 200.0, "material": 1}]
+  "muros": [{"id": 1, "nombre": "M1", "p1": [0.0, 0.0], "p2": [0.0, 5.0], "desde": 1, "hasta": 2, "espesor": 200.0, "material": 1}],
+  "huecos": [{"id": 1, "nombre": "Escalera", "piso": 2, "contorno": [[1.0, 1.0], [3.0, 1.0], [3.0, 2.5], [1.0, 2.5]]}]
 }
 ```
 
@@ -336,12 +337,14 @@ El **modelo físico** describe el edificio como lo dibuja quien proyecta: pisos 
 - `vigas`: `piso` (la cara superior de la viga está en su nivel), `p1` y `p2` distintos, `seccion`, `material` y `nombre` opcional. Opcionales (versión 3): `articulada_p1` y `articulada_p2`.
 - `losas`: `piso`, `contorno` (polígono simple de al menos 3 puntos, sin repetir el primero al final, que no se corta a sí mismo y encierra área, en cualquier sentido), `espesor`, `material` de hormigón, `nombre` opcional y `tipo` ∈ {`maciza`} (ausente vale `maciza`). Las nervadas, las mixtas con steel deck y las pretensadas (#101, #92, #102) entran subiendo la versión. Opcionales (versión 2): `permanente` y `sobrecarga` en kN/m² (≥ 0), que reemplazan a las de su piso.
 - `muros`: eje del muro `p1`–`p2` (distintos), `desde` y `hasta` como las columnas, `espesor`, `material` de hormigón y `nombre` opcional. Opcionales (versión 3): `apoyo` y `resortes`.
+- `huecos` (versión 5, #148): aberturas en las losas de un piso (escaleras, ascensores, ductos, rampas). `piso`, `contorno` (polígono simple como el de las losas, convexo o no) y `nombre` opcional. Los huecos de un mismo piso no se tocan ni se superponen (dos que se tocan se declaran como uno solo). Un hueco no es un elemento: donde hay un hueco no hay losa, así que no lleva espesor, material ni cargas. Ver *Huecos*, abajo.
 - Los `nombre` de pisos, ejes, materiales y secciones no se repiten; los de los elementos sí pueden repetirse (la columna `C1` de cada piso). Un `nombre` es un texto no vacío de hasta 100 caracteres.
 - `extensiones` (opcional) es un objeto libre.
 - La versión 1 no valida superposiciones entre elementos (dos vigas en el mismo lugar, una losa que se sale de sus vigas): eso es tarea de la revisión del modelo, no del formato.
 - **Cargas por planta (versión 2, #78).** Se guardan solo las cargas de superficie; su reparto a vigas y muros por áreas tributarias se calcula al pedirlo (`ModeloFisico.repartir_cargas`, `nervi.reparto`) y no se guarda. La migración 1 → 2 no cambia nada: un `fisico.json` 1 ya es válido como 2 (sin cargas, solo el peso propio).
 - **Vínculos y articulaciones (versión 3, tarea C4).** `apoyo` ∈ {`empotrado`, `articulado`, `elastico`} es el vínculo con la fundación de una columna o un muro que arranca en la base (el piso más bajo); en los que arrancan más arriba no se usa. Ausente vale `empotrado` (los seis GDL restringidos); `articulado` restringe las tres traslaciones y deja libres los giros; `elastico` pone resortes con `resortes` = `[kx, ky, kz, krx, kry, krz]` en ejes globales, en **kN/m** las traslaciones y **kN·m/rad** los giros, cualquiera sea `unidades.longitud` (todos ≥ 0 y al menos uno > 0; `resortes` va solo con `elastico`). `articulada_base` y `articulada_cabeza` (columnas) y `articulada_p1` y `articulada_p2` (vigas) son `true` o `false` (ausentes valen `false`) y liberan los dos momentos de flexión en ese extremo del elemento; el torsor se transmite. En una viga con brazo rígido, la articulación queda en la cara del apoyo. Si el modelo de cálculo parte el elemento en varias barras, la articulación va solo en el extremo del elemento, no en los puntos donde se partió. La migración 2 → 3 no cambia nada: sin estas claves, columnas y muros siguen empotrados y las barras continuas.
 - **Columnas de varios tramos (versión 4, Idea 6).** Una columna va de `desde` a `hasta` pasando por los pisos que haya entre ellos. `tramos` es una lista de objetos `{"piso": id, "seccion": id}`: desde ese piso hacia arriba la columna tiene esa sección, hasta el cambio siguiente o hasta `hasta`; debajo del primer cambio vale `seccion`. Cada `piso` tiene que estar estrictamente entre `desde` y `hasta` y no se repite; el orden de la lista no importa. Dos tramos seguidos con la misma sección valen como uno. `pandeo` es `[kx, ky]`, el factor de longitud efectiva `k` para el pandeo alrededor de los ejes X e Y de la sección (ACI 318-19 §6.6.4.4.3), los dos > 0; sin él, lo decide el diseño. `recubrimiento` es el recubrimiento libre hasta el estribo en **mm** (> 0); sin él vale el de los criterios de diseño del proyecto (`diseno.json` → `criterios.recubrimiento`). El modelo de cálculo parte la columna donde cambia la sección y cada parte lleva la suya; sin `tramos`, todo queda igual que en la versión 3. La migración 3 → 4 no cambia nada.
+- **Huecos (versión 5, #148).** Cada hueco descuenta, de todas las losas de su piso que toca, la parte de su contorno que cae dentro del hueco: bajan juntos el área, el peso propio, la permanente y la sobrecarga. El reparto a vigas y muros (`nervi.reparto`) le resta a cada zona tributaria lo que cae en el hueco; los bordes del hueco no son apoyos. *Losas automáticas* no crea losas en los paños que un hueco tapa entero. No hace falta, ni se admite, inventar elementos sin peso para representar una abertura. La migración 4 → 5 no cambia nada: sin `huecos`, no hay aberturas.
 - Se valida con `nervi.formato.fisico.validar`; un error dice `fisico.json`, la ruta y el motivo (por ejemplo `fisico.json: vigas[0].piso: no existe el piso 77`).
 
 ## 4g. Módulo `edificio` (`edificio.json`), versión 1
@@ -497,5 +500,6 @@ Implementado en `python/nervi/formato/`:
 | `fisico` 2 | 2026-11-27 (borrador) | Cargas por planta (#78): `permanente` y `sobrecarga` opcionales en pisos y losas, y `peso` opcional en materiales. Migración 1 → 2 sin cambios (`fisico_1_a_2`). Archivo de referencia `tests/datos/nrv/fisico-v2.nrv`. |
 | `fisico` 3 | 2026-12-04 (borrador) | Vínculos con la fundación (`apoyo`, `resortes`) de columnas y muros y articulaciones en los extremos de vigas y columnas (tarea C4). Migración 2 → 3 sin cambios (`fisico_2_a_3`). Archivo de referencia `tests/datos/nrv/fisico-v3.nrv`. |
 | `fisico` 4 | 2026-12-08 (borrador) | Columnas de varios tramos (Idea 6, tarea U4): `tramos` (sección por tramo), `pandeo` (`[kx, ky]`) y `recubrimiento` (mm) opcionales en las columnas. Migración 3 → 4 sin cambios (`fisico_3_a_4`). Archivo de referencia `tests/datos/nrv/fisico-v4.nrv`. |
+| `fisico` 5 | 2026-12-15 (borrador) | Huecos en las losas (#148): lista `huecos` con `piso`, `contorno` y `nombre` opcional. Migración 4 → 5 sin cambios (`fisico_4_a_5`). Archivo de referencia `tests/datos/nrv/fisico-v5.nrv`. |
 | `edificio` 1 | 2026-12-04 (borrador) | Módulo opcional con las combinaciones propias y los datos del análisis modal del edificio (§4g, tarea C4). Archivo de referencia `tests/datos/nrv/edificio-v1.nrv`. |
 | `calco` 1 | 2026-12-08 (borrador) | Módulo opcional con los calcos del edificio: capas de un DXF detrás de una planta (§4h, Idea 5, M30). Archivo de referencia `tests/datos/nrv/calco-v1.nrv`. |
