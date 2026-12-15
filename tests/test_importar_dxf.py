@@ -193,3 +193,27 @@ def test_archivos_que_no_son_dxf(tmp_path):
     latin = tmp_path / "l.dxf"
     latin.write_bytes(_dxf([_linea(0, 0, 1, 0, capa="VIGAS_AÑO")], 6).encode("cp1252"))
     assert "VIGAS_AÑO" in dxf.leer(latin).capas
+
+
+@pytest.mark.parametrize(
+    ("nombre", "contenido"),
+    [
+        ("planta.dwg", b"AC1032\x00\x00\x00\x00"),  # DWG con su firma
+        ("planta.DWG", b"cualquier cosa"),  # por la extensión, aunque no tenga la firma
+        ("renombrado.dxf", b"AC1015\x00\x00\x00"),  # un DWG con la extensión cambiada
+    ],
+)
+def test_los_dwg_no_se_leen_y_se_pide_exportarlos_a_dxf(tmp_path, nombre, contenido):
+    """Issue #158: Nervi no lee DWG (formato propietario); el aviso dice que se exporte a DXF."""
+    ruta = tmp_path / nombre
+    ruta.write_bytes(contenido)
+    with pytest.raises(dxf.DXFError, match="no lee archivos DWG") as e:
+        dxf.leer(ruta)
+    assert "Exportalo a DXF" in str(e.value)
+
+
+def test_un_dxf_que_empieza_con_ac_no_es_un_dwg(tmp_path):
+    """La firma del DWG no confunde a un DXF en texto (empiezan con un código de grupo)."""
+    ruta = tmp_path / "a.dxf"
+    ruta.write_text(_dxf([_linea(0, 0, 1, 0, capa="AC1015")], 6))
+    assert "AC1015" in dxf.leer(ruta).capas

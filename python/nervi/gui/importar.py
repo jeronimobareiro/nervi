@@ -38,6 +38,11 @@ from .sesion import Sesion
 
 #: Origen con el que queda anotada la importación en el historial del ``.nrv``.
 ORIGEN = "importador: DXF"
+#: Qué archivos se leen, en la ayuda «?» de los dos diálogos (issue #158).
+AYUDA_FORMATO = (
+    "Se leen dibujos DXF en texto (ASCII). Los DWG no se leen, porque son un formato "
+    "propietario: exportalos a DXF desde el programa de dibujo (con Guardar como)."
+)
 UNIDADES = {"mm": "milímetros", "cm": "centímetros", "m": "metros", "in": "pulgadas", "ft": "pies"}
 
 
@@ -67,6 +72,8 @@ class DialogoImportarDXF(QDialog):
 
     def __init__(self, sesion: Sesion, ruta: str | Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        from .avisos import IconoAyuda
+
         self.sesion = sesion
         self.ruta = Path(ruta)
         self.dibujo = dxf.leer(self.ruta)  # DXFError u OSError: los atiende quien llama
@@ -83,6 +90,13 @@ class DialogoImportarDXF(QDialog):
         c.setContentsMargins(16, 10, 16, 10)
         c.addWidget(_etiqueta("Importar DXF", "titulo"))
         c.addWidget(_etiqueta(self.ruta.name, "tenue"))
+        c.addWidget(
+            IconoAyuda(
+                "Las líneas y polilíneas de las capas elegidas se vuelven nudos y barras; "
+                "a la derecha se ve el modelo que quedaría. Lo importado se suma al modelo "
+                "y se deshace con un Ctrl+Z. " + AYUDA_FORMATO
+            )
+        )
         c.addStretch()
         raiz.addWidget(cabecera)
 
@@ -303,7 +317,7 @@ class DialogoCalcoDXF(QDialog):
                 "la planta en la etapa Modelo, con enganche a sus líneas para dibujar "
                 "encima; se muestra, se oculta o se quita con Calco en la barra de la etapa. "
                 "Reconocer ejes, columnas, vigas y muros llega más adelante. Todo se "
-                "deshace con un Ctrl+Z."
+                "deshace con un Ctrl+Z. " + AYUDA_FORMATO
             )
         )
         c.addStretch()
