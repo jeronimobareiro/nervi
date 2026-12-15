@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 4).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 5).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
@@ -9,7 +9,10 @@ vínculo de columnas y muros con la fundación (``apoyo`` y ``resortes``) y las
 articulaciones en los extremos de vigas y columnas (tarea C4). La versión 4 suma a
 las columnas la sección por tramo (``tramos``), los coeficientes de pandeo
 (``pandeo``) y el recubrimiento (``recubrimiento``), la entrada del dimensionamiento
-de columnas (Idea 6, tarea U4). Es independiente de
+de columnas (Idea 6, tarea U4). La versión 5 suma los casos de carga ``Lr``, ``S``,
+``W`` y ``H`` (issue #150): sobrecarga de cubierta (``techo``) y nieve (``nieve``)
+de pisos y losas, fuerzas de viento por piso (``viento``) y empuje de suelo sobre
+los muros (``empuje``). Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -42,7 +45,7 @@ LISTAS = ("pisos", "ejes", "materiales", "secciones", "columnas", "vigas", "losa
 
 # lista -> (claves obligatorias, claves opcionales)
 _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "pisos": (("id", "nombre", "nivel"), ("permanente", "sobrecarga")),
+    "pisos": (("id", "nombre", "nivel"), ("permanente", "sobrecarga", "techo", "nieve", "viento")),
     "ejes": (("id", "nombre", "p1", "p2"), ()),
     "materiales": (("id", "nombre", "tipo"), ("fc", "fy", "fu", "E", "peso")),
     "secciones": (("id", "nombre", "forma"), ("b", "h", "d")),
@@ -66,11 +69,11 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "losas": (
         ("id", "piso", "contorno", "espesor", "material"),
-        ("nombre", "tipo", "permanente", "sobrecarga"),
+        ("nombre", "tipo", "permanente", "sobrecarga", "techo", "nieve"),
     ),
     "muros": (
         ("id", "p1", "p2", "desde", "hasta", "espesor", "material"),
-        ("nombre", "apoyo", "resortes"),
+        ("nombre", "apoyo", "resortes", "empuje"),
     ),
 }
 #: Vínculo con la fundación de una columna o un muro que arranca en la base (versión
@@ -131,7 +134,18 @@ def _numero(el: dict, clave: str, ruta: str, positivo: bool = False) -> float:
 #: Cargas de superficie de pisos y losas (kN/m², versión 2): ``permanente`` es la
 #: permanente que se suma al peso propio de la losa (pisos, contrapiso, cielorraso,
 #: tabiques repartidos) y ``sobrecarga`` la de uso. La de la losa reemplaza a la del piso.
-CARGAS_SUPERFICIE = ("permanente", "sobrecarga")
+#: La versión 5 suma ``techo`` (sobrecarga de cubierta, caso ``Lr``) y ``nieve`` (caso
+#: ``S``), con la misma regla (issue #150).
+CARGAS_SUPERFICIE = ("permanente", "sobrecarga", "techo", "nieve")
+#: ``viento`` de un piso (versión 5, caso ``W``): ``[Fx, Fy]``, las fuerzas horizontales
+#: en kN que el viento le da a ese nivel en cada dirección global. Van a los casos
+#: ``Wx`` y ``Wy`` del modelo generado, en el nudo maestro del diafragma del piso.
+#: ``empuje`` de un muro (versión 5, caso ``H``): ``[p_cabeza, p_base]``, la presión
+#: del suelo en kN/m² arriba y abajo del muro, que varía linealmente con la altura.
+#: Positiva empuja hacia la izquierda del eje ``p1`` → ``p2`` (el suelo está a la
+#: derecha); negativa, hacia la derecha.
+N_VIENTO = 2
+N_EMPUJE = 2
 
 
 def _cargas(el: dict, ruta: str) -> None:
@@ -139,6 +153,14 @@ def _cargas(el: dict, ruta: str) -> None:
         if clave in el:
             if _numero(el, clave, ruta) < 0:
                 raise _err("no puede ser negativa", f"{ruta}.{clave}")
+
+
+def _par(el: dict, clave: str, ruta: str) -> None:
+    v = el.get(clave)
+    if v is None:
+        return
+    if not isinstance(v, list) or len(v) != 2 or not all(_es_numero(x) for x in v):
+        raise _err("tiene que ser una lista de 2 números finitos", f"{ruta}.{clave}")
 
 
 def _punto(v, ruta: str) -> tuple[float, float]:
@@ -382,6 +404,7 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         if any(p["nivel"] == nivel for p in ctx.ids["pisos"].values()):
             raise _err("ya hay un piso en este nivel", f"{ruta}.nivel")
         _cargas(el, ruta)
+        _par(el, "viento", ruta)
     elif lista == "ejes":
         if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):
             raise _err("tiene que ser distinto de p1", f"{ruta}.p2")
@@ -421,6 +444,7 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         _numero(el, "espesor", ruta, positivo=True)
         _hormigon(el, ctx, ruta)
         _vinculo(el, ruta)
+        _par(el, "empuje", ruta)
 
     ctx.ids[lista][el["id"]] = el
     if lista in _NOMBRES_UNICOS:
