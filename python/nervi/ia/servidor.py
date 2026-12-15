@@ -82,7 +82,7 @@ deshacer, pero el archivo solo cambia con guardar_proyecto. No sobrescribas un \
 archivo que la persona no te pidió.
 - Después de editar, calcular y revisar_modelo dicen si el modelo es estable; los \
 resultados del edificio se leen con esfuerzos_edificio, leer_elemento_edificio, \
-modos_edificio y disenar_edificio.
+modos_edificio, disenar_edificio (vigas) y disenar_columnas.
 - La responsabilidad del cálculo es de la persona profesional que firma.
 """
 
