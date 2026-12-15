@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .. import _core
+
 DIAGRAMAS = {"M": "Momento", "V": "Cortante", "N": "Axil", "D": "Deformada"}
 #: lado del eje ``y`` local hacia el que se dibuja el valor positivo
 LADO = {"M": -1.0, "V": 1.0, "N": 1.0}
@@ -124,8 +126,11 @@ class Escena:
     #: piezas del edificio con volumen: ``(n, 8, 3)``, cuatro esquinas de cada
     #: punta (ver :func:`cajas`); columnas, vigas y muros
     cajas: np.ndarray = field(default_factory=lambda: np.zeros((0, 8, 3)))
-    #: contorno de cada losa, ``(k, 3)``, a la altura de su piso
+    #: contorno de cada losa, ``(k, 3)``, a la altura de su piso; una losa con huecos
+    #: va en piezas convexas que dejan afuera los huecos (#148)
     losas: list[np.ndarray] = field(default_factory=list)
+    #: contorno cerrado de cada hueco, ``(k + 1, 3)``, a la altura de su piso
+    huecos: list[np.ndarray] = field(default_factory=list)
     #: brazos rígidos: segmento del nudo a la cara, ``(2, 3)`` cada uno
     brazos: list[np.ndarray] = field(default_factory=list)
     #: maestro de cada diafragma y las líneas que lo unen a sus nudos
@@ -509,17 +514,38 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
             zc = (z1 + z2) / 2
             a, b = np.column_stack([p1, zc]), np.column_stack([p2, zc])
         partes.append(cajas(a, b, u, v))
-    losas = [
-        np.column_stack(
-            [
-                np.asarray(lo["contorno"], dtype=float),
-                np.full(len(lo["contorno"]), nivel[lo["piso"]]),
-            ]
-        )
-        for lo in mf.lista("losas")
-    ]
+
+    def a_3d(contorno, z: float) -> np.ndarray:
+        c = np.asarray(contorno, dtype=float).reshape(-1, 2)
+        return np.column_stack([c, np.full(len(c), z)])
+
+    huecos_piso: dict[int, list] = {}
+    for h in mf.lista("huecos"):
+        huecos_piso.setdefault(h["piso"], []).append([tuple(q) for q in h["contorno"]])
+    losas: list[np.ndarray] = []
+    for lo in mf.lista("losas"):
+        z = nivel[lo["piso"]]
+        huecos = huecos_piso.get(lo["piso"])
+        if not huecos:
+            losas.append(a_3d(lo["contorno"], z))
+            continue
+        # La losa sin sus huecos, en piezas convexas (Rust, nervi_core::huecos).
+        tol = 1e-9 / A_METROS[mf.longitud]
+        (piezas,) = _core.restar_huecos([[tuple(q) for q in lo["contorno"]]], huecos, tol)
+        losas += [a_3d(pieza, z) for pieza in piezas]
     todas = np.concatenate(partes) if partes else np.zeros((0, 8, 3))
     return todas, losas
+
+
+def contornos_huecos(mf) -> list[np.ndarray]:
+    """Contorno cerrado de cada hueco (#148), a la altura de su piso."""
+    nivel = {p["id"]: p["nivel"] for p in mf.lista("pisos")}
+    salida = []
+    for h in mf.lista("huecos"):
+        c = np.asarray(h["contorno"], dtype=float)
+        c = np.vstack([c, c[:1]])
+        salida.append(np.column_stack([c, np.full(len(c), nivel[h["piso"]])]))
+    return salida
 
 
 def edificio(mc, mf=None, resultados=None, mostrar: str = "ambos") -> Escena:
@@ -556,6 +582,7 @@ def edificio(mc, mf=None, resultados=None, mostrar: str = "ambos") -> Escena:
                 escena.diafragmas.append(np.vstack([centro, coords[n]]))
     if mf is not None and mostrar in ("edificio", "ambos"):
         escena.cajas, escena.losas = piezas_edificio(mf)
+        escena.huecos = contornos_huecos(mf)
     if mf is not None and n_fisicos:
         z = float(todos[:, 2].min())
         escena.ejes_proyecto = [

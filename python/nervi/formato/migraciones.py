@@ -80,6 +80,13 @@ def fisico_4_a_5(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def fisico_5_a_6(datos: Datos) -> Datos:
+    """``fisico`` 5 → 6: la versión 6 solo suma la lista ``huecos`` (aberturas en
+    las losas, issue #148). Sin ella no hay huecos, como en la versión 5: el
+    ``fisico.json`` no cambia."""
+    return dict(datos)
+
+
 def edificio_1_a_2(datos: Datos) -> Datos:
     """``edificio`` 1 → 2: la versión 2 solo admite más casos en las combinaciones
     propias y en la masa (``Lr``, ``S``, ``H``, ``Wx`` y ``Wy``, issue #150), así que un
@@ -101,7 +108,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "dinamica": {},
     "proyecto": {},
     "historial": {1: historial_1_a_2},
-    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3, 3: fisico_3_a_4, 4: fisico_4_a_5},
+    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3, 3: fisico_3_a_4, 4: fisico_4_a_5, 5: fisico_5_a_6},
     "edificio": {1: edificio_1_a_2},
     "calco": {},
 }

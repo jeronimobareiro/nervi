@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 5).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 6).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
@@ -12,7 +12,8 @@ las columnas la sección por tramo (``tramos``), los coeficientes de pandeo
 de columnas (Idea 6, tarea U4). La versión 5 suma los casos de carga ``Lr``, ``S``,
 ``W`` y ``H`` (issue #150): sobrecarga de cubierta (``techo``) y nieve (``nieve``)
 de pisos y losas, fuerzas de viento por piso (``viento``) y empuje de suelo sobre
-los muros (``empuje``). Es independiente de
+los muros (``empuje``). La versión 6 suma la lista ``huecos``: aberturas en las
+losas de un piso (issue #148). Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -41,7 +42,17 @@ TIPOS_LOSA = ("maciza",)
 MAX_NOMBRE = 100
 
 #: Listas del módulo, en el orden en que se validan (las referencias van hacia atrás).
-LISTAS = ("pisos", "ejes", "materiales", "secciones", "columnas", "vigas", "losas", "muros")
+LISTAS = (
+    "pisos",
+    "ejes",
+    "materiales",
+    "secciones",
+    "columnas",
+    "vigas",
+    "losas",
+    "muros",
+    "huecos",
+)
 
 # lista -> (claves obligatorias, claves opcionales)
 _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -75,6 +86,7 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("id", "p1", "p2", "desde", "hasta", "espesor", "material"),
         ("nombre", "apoyo", "resortes", "empuje"),
     ),
+    "huecos": (("id", "piso", "contorno"), ("nombre",)),
 }
 #: Vínculo con la fundación de una columna o un muro que arranca en la base (versión
 #: 3): ``empotrado`` (por omisión) restringe los seis GDL, ``articulado`` las tres
@@ -231,6 +243,34 @@ def _contorno(v, ruta: str) -> list[tuple[float, float]]:
     if area_poligono(puntos) == 0:
         raise _err("el contorno no encierra área", ruta)
     return puntos
+
+
+def _dentro(p: tuple[float, float], poligono: list[tuple[float, float]]) -> bool:
+    """¿Está ``p`` dentro del polígono simple ``poligono``? (regla par-impar; los
+    puntos justo sobre el borde pueden dar cualquiera de las dos respuestas)."""
+    adentro = False
+    n = len(poligono)
+    for k in range(n):
+        (xa, ya), (xb, yb) = poligono[k], poligono[(k + 1) % n]
+        if (ya > p[1]) != (yb > p[1]) and p[0] < xa + (p[1] - ya) / (yb - ya) * (xb - xa):
+            adentro = not adentro
+    return adentro
+
+
+def se_tocan_poligonos(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> bool:
+    """¿Se tocan o se superponen dos polígonos simples? Si ningún lado de uno toca un
+    lado del otro, o están separados o uno está entero dentro del otro, y basta con
+    mirar un vértice de cada uno."""
+    xa, ya = [q[0] for q in a], [q[1] for q in a]
+    xb, yb = [q[0] for q in b], [q[1] for q in b]
+    if max(xa) < min(xb) or max(xb) < min(xa) or max(ya) < min(yb) or max(yb) < min(ya):
+        return False
+    na, nb = len(a), len(b)
+    for i in range(na):
+        for j in range(nb):
+            if _se_tocan(a[i], a[(i + 1) % na], b[j], b[(j + 1) % nb]):
+                return True
+    return _dentro(a[0], b) or _dentro(b[0], a)
 
 
 def _nombre(el: dict, ruta: str) -> None:
@@ -437,6 +477,18 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         if "tipo" in el and el["tipo"] not in TIPOS_LOSA:
             raise _err(f"tiene que ser uno de {TIPOS_LOSA}", f"{ruta}.tipo")
         _cargas(el, ruta)
+    elif lista == "huecos":
+        _referencia(el, "piso", ctx.ids["pisos"], "el piso", ruta)
+        contorno = _contorno(el["contorno"], f"{ruta}.contorno")
+        for otro in ctx.ids["huecos"].values():
+            if otro["piso"] == el["piso"] and se_tocan_poligonos(
+                contorno, [tuple(q) for q in otro["contorno"]]
+            ):
+                raise _err(
+                    f"toca o se superpone con el hueco {otro['id']} del mismo piso "
+                    "(unilos en un solo hueco)",
+                    f"{ruta}.contorno",
+                )
     elif lista == "muros":
         if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):
             raise _err("tiene que ser distinto de p1", f"{ruta}.p2")

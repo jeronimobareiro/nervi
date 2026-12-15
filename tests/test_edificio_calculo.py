@@ -276,7 +276,7 @@ def test_proyecto_calcula_con_las_combinaciones_propias(tmp_path):
     doc = formato.abrir(ruta)
     assert doc.edificio == propias
     assert doc.manifiesto["modulos"]["edificio"]["version"] == 2
-    assert doc.manifiesto["modulos"]["fisico"]["version"] == 5
+    assert doc.manifiesto["modulos"]["fisico"]["version"] == formato.MODULOS["fisico"].version
     # Deshacer vuelve a las de la norma.
     p.deshacer()
     assert p.doc.edificio is None

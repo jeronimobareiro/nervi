@@ -53,6 +53,9 @@ ICONOS_ARBOL = {
         "materiales",
     )
 }
+#: Secciones cuyo ícono del catálogo tiene otro nombre: los huecos de las losas
+#: (#148) usan «abertura».
+ICONO_SECCION = {"huecos": "abertura"}
 
 _CHEVRON = {
     "abierto": '<path d="M4.5 6.2l3.5 3.5 3.5-3.5"/>',
@@ -86,7 +89,7 @@ TABLAS = {
 }
 
 #: Secciones del árbol del modelo físico; el título abre la tabla de la misma lista.
-TABLAS_EDIFICIO = ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales")
+TABLAS_EDIFICIO = ("pisos", "ejes", "columnas", "vigas", "losas", "huecos", "muros", "materiales")
 
 #: Secciones abiertas al empezar (como en la muestra aprobada).
 ABIERTAS = frozenset({"barras", "cargas", "combinaciones", "ok"})
@@ -249,7 +252,11 @@ class _Delegado(QStyledItemDelegate):
         if hover:
             p.fillRect(r.adjusted(0, 1, 0, 0), QColor(estilo.HOVER))
         y = r.top() + (r.height() - 16) // 2
-        p.drawPixmap(r.left() + 10, y, iconos.pixmap(fila.clave, estilo.TEXTO_2, 16, escala))
+        p.drawPixmap(
+            r.left() + 10,
+            y,
+            iconos.pixmap(ICONO_SECCION.get(fila.clave, fila.clave), estilo.TEXTO_2, 16, escala),
+        )
         f = QFont(base)
         f.setWeight(QFont.DemiBold)
         p.setFont(f)

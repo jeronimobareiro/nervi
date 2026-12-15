@@ -280,7 +280,8 @@ def test_referencia_del_modulo_fisico_v5():
 
     esperado = _esperado(DATOS / "fisico-v5.nrv")
     doc = formato.abrir(DATOS / "fisico-v5.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    # Desde fisico 6 (huecos, #148) se migra 5 → 6 sin cambios.
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 5}
     p = Proyecto(doc)
     assert p.casos_edificio() == esperado["calculo"]["casos_modelo"]
     assert [*p.casos_edificio(), *p.combinaciones_edificio()] == list(
@@ -299,6 +300,40 @@ def test_fisico_v4_se_migra_a_5_sin_cambios():
     assert Proyecto(doc).casos_edificio() == ["D", "L"]
 
 
+def test_referencia_del_modulo_fisico_v6():
+    # fisico-v6.nrv (huecos, #148): el edificio de fisico-v5.nrv con una escalera de
+    # 2 x 1,5 m en L102 (Piso 1) y en L202 (Piso 2), un ducto en L de 2 m² en L201 y
+    # un hueco de 2 x 1,5 m sobre la viga entre L301 y L302 (Piso 3). El reparto da
+    # las mismas áreas netas, totales y resultantes, y el modelo generado las mismas
+    # reacciones y desplazamientos.
+    from nervi.fisico import ModeloFisico
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v6.nrv")
+    doc = formato.abrir(DATOS / "fisico-v6.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    assert len(mf.lista("huecos")) == 4
+    r = mf.repartir_cargas()
+    for k, area in esperado["reparto"]["areas"].items():
+        assert r.areas[int(k)] == pytest.approx(area, rel=1e-12)
+    for caso, total in esperado["reparto"]["totales"].items():
+        assert r.total(caso) == pytest.approx(total, rel=1e-12)
+        assert r.total_losas(caso) == pytest.approx(total, rel=1e-12)
+    for fila in esperado["reparto"]["resultantes"]:
+        apoyo = (fila["lista"], fila["id"])
+        for caso in r.casos:
+            assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_fisico_v5_se_migra_a_6_sin_cambios():
+    doc = formato.abrir(DATOS / "fisico-v5.nrv")
+    assert doc.migrado_desde == {"fisico": 5}
+    assert doc.fisico == _esperado(DATOS / "fisico-v5.nrv")["fisico"]
+    assert "huecos" not in doc.fisico or doc.fisico["huecos"] == []
+
+
 def test_referencia_del_modulo_edificio_v2():
     # edificio-v2.nrv (#150): combinaciones propias con Lr, S, H, Wx y Wy (una de
     # servicio) y modal con masa D + 0,25 L + 0,2 S y 4 modos.
@@ -306,7 +341,7 @@ def test_referencia_del_modulo_edificio_v2():
 
     esperado = _esperado(DATOS / "edificio-v2.nrv")
     doc = formato.abrir(DATOS / "edificio-v2.nrv")
-    assert doc.edificio == esperado["edificio"] and not doc.migrado_desde
+    assert doc.edificio == esperado["edificio"] and doc.migrado_desde == {"fisico": 5}
     p = Proyecto(doc)
     assert list(p.combinaciones_edificio()) == [
         c["nombre"] for c in esperado["edificio"]["combinaciones"]

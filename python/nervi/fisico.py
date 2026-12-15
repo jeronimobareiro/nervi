@@ -3,7 +3,8 @@
 
 Representa la estructura como la dibuja quien proyecta: **pisos** con su nivel,
 **ejes**, **materiales**, **secciones** y los elementos **columnas**, **vigas**,
-**losas** y **muros**, cada uno con su sección o espesor, material y ubicación. El
+**losas** y **muros**, cada uno con su sección o espesor, material y ubicación, más
+los **huecos** de las losas de cada piso (#148). El
 modelo de cálculo se genera desde él (#74). Se guarda en el módulo ``fisico`` del
 ``.nrv`` (``docs/formato-nrv.md`` §4f). :meth:`ModeloFisico.modelo_calculo` genera
 el pórtico espacial desde él (:mod:`nervi.idealizacion`).
@@ -41,6 +42,7 @@ _REFERENCIAS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ("vigas", ("piso",)),
         ("losas", ("piso",)),
         ("muros", ("desde", "hasta")),
+        ("huecos", ("piso",)),
     ),
     "materiales": (
         ("columnas", ("material",)),
@@ -70,7 +72,7 @@ def _punto(p: Punto) -> list[float]:
 
 
 #: Listas que se mueven y se copian en planta (Idea 5: M4 y M5).
-_MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes")
+_MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes", "huecos")
 
 
 def _trasladar(el: dict, d: tuple[float, float]) -> None:
@@ -140,8 +142,9 @@ class ModeloFisico:
         return self._ctx.ids["pisos"][piso]["nivel"]
 
     def en_piso(self, piso: int) -> dict[str, list[dict]]:
-        """Vigas y losas de un piso, y columnas y muros que llegan a él desde abajo o lo
-        atraviesan (los de varios tramos se ven en la planta de cada piso que cruzan)."""
+        """Vigas, losas y huecos de un piso, y columnas y muros que llegan a él desde
+        abajo o lo atraviesan (los de varios tramos se ven en la planta de cada piso que
+        cruzan)."""
         if piso not in self._ctx.ids["pisos"]:
             raise KeyError(f"no existe el piso {piso}")
         nivel = {p["id"]: p["nivel"] for p in self._datos["pisos"]}
@@ -156,7 +159,14 @@ class ModeloFisico:
             "vigas": [e for e in self.lista("vigas") if e["piso"] == piso],
             "losas": [e for e in self.lista("losas") if e["piso"] == piso],
             "muros": [e for e in self.lista("muros") if llega(e)],
+            "huecos": [e for e in self.lista("huecos") if e["piso"] == piso],
         }
+
+    def huecos_en_piso(self, piso: int) -> list[dict]:
+        """Huecos de las losas del piso (#148)."""
+        if piso not in self._ctx.ids["pisos"]:
+            raise KeyError(f"no existe el piso {piso}")
+        return [e for e in self.lista("huecos") if e["piso"] == piso]
 
     def altura_columna(self, id: int) -> float:
         c = self._ctx.ids["columnas"][id]
@@ -194,9 +204,13 @@ class ModeloFisico:
         return math.dist(v["p1"], v["p2"])
 
     def area_losa(self, id: int) -> float:
-        """Área en planta del contorno de la losa (siempre positiva)."""
-        contorno = self._ctx.ids["losas"][id]["contorno"]
-        return abs(_formato.area_poligono([tuple(p) for p in contorno]))
+        """Área neta en planta de la losa (siempre positiva): la de su contorno menos
+        la parte que cae dentro de los huecos de su piso (#148)."""
+        from .reparto import area_en_huecos
+
+        losa = self._ctx.ids["losas"][id]
+        bruta = abs(_formato.area_poligono([tuple(p) for p in losa["contorno"]]))
+        return bruta - area_en_huecos(self, losa)
 
     def cargas_losa(self, id: int) -> dict[str, float]:
         """Cargas de superficie de la losa en kN/m² (``peso_propio``, ``permanente`` y
@@ -457,6 +471,24 @@ class ModeloFisico:
             },
         )
 
+    def agregar_hueco(
+        self,
+        piso: int,
+        contorno: Iterable[Punto],
+        *,
+        nombre: str | None = None,
+    ) -> int:
+        """Hueco en las losas del ``piso`` (#148): escalera, ascensor, ducto o rampa.
+        ``contorno`` es un polígono simple en planta (sin repetir el primer punto).
+        Donde hay un hueco no hay losa: el reparto de cargas le descuenta a cada losa
+        que toca el área, el peso propio y las cargas de superficie de esa parte, y
+        *Losas automáticas* no crea losas en los paños que tapa. Los huecos de un
+        mismo piso no se tocan ni se superponen."""
+        return self._agregar(
+            "huecos",
+            {"nombre": nombre, "piso": piso, "contorno": [_punto(p) for p in contorno]},
+        )
+
     def agregar_muro(
         self,
         p1: Punto,
@@ -523,7 +555,7 @@ class ModeloFisico:
 
     def mover(self, elementos, dx: float, dy: float) -> int:
         """Traslada en planta los ``elementos`` (pares ``(lista, id)`` de columnas,
-        vigas, losas, muros y ejes) en ``(dx, dy)`` (Idea 5, M4). Todo o nada; devuelve
+        vigas, losas, muros, ejes y huecos) en ``(dx, dy)`` (Idea 5, M4). Todo o nada; devuelve
         cuántos movió."""
         por_lista = self._agrupar_elementos(elementos)
         d = (float(dx), float(dy))
@@ -572,10 +604,10 @@ class ModeloFisico:
 
     def quitar_varios(self, elementos) -> int:
         """Quita los ``elementos`` (pares ``(lista, id)``) de columnas, vigas, losas,
-        muros y ejes en un paso: todos o ninguno. Devuelve cuántos quitó."""
+        muros, ejes y huecos en un paso: todos o ninguno. Devuelve cuántos quitó."""
         por_lista: dict[str, set[int]] = {}
         for lista, id in elementos:
-            if lista not in ("columnas", "vigas", "losas", "muros", "ejes"):
+            if lista not in _MOVIBLES:
                 raise ValueError(f"no se quitan varios de {lista!r} a la vez")
             if id not in self._ctx.ids.get(lista, {}):
                 raise KeyError(f"no existe {id} en {lista}")
@@ -630,8 +662,8 @@ class ModeloFisico:
         self._probar(datos)
 
     def elementos_en_piso(self, piso: int) -> int:
-        """Cantidad de elementos que se dibujan en la planta del piso: vigas y losas del
-        piso, y columnas y muros que llegan a él desde abajo."""
+        """Cantidad de elementos que se dibujan en la planta del piso: vigas, losas y
+        huecos del piso, y columnas y muros que llegan a él desde abajo."""
         return sum(len(v) for v in self.en_piso(piso).values())
 
     def _usan_piso(self, piso: int) -> list[tuple[str, dict]]:
@@ -642,19 +674,20 @@ class ModeloFisico:
                 ("vigas", ("piso",)),
                 ("losas", ("piso",)),
                 ("muros", ("desde", "hasta")),
+                ("huecos", ("piso",)),
             )
             for el in self._datos[lista]
             if any(el[c] == piso for c in claves)
         ]
 
     def quitar_piso(self, piso: int) -> int:
-        """Quita un piso y todo lo que lo usa (vigas y losas del piso, columnas y muros
-        que nacen o terminan en él). Devuelve cuántos elementos se quitaron."""
+        """Quita un piso y todo lo que lo usa (vigas, losas y huecos del piso, columnas
+        y muros que nacen o terminan en él). Devuelve cuántos elementos se quitaron."""
         if piso not in self._ctx.ids["pisos"]:
             raise KeyError(f"no existe el piso {piso}")
         usan = {(lista, el["id"]) for lista, el in self._usan_piso(piso)}
         datos = copy.deepcopy(self._datos)
-        for lista in ("columnas", "vigas", "losas", "muros"):
+        for lista in ("columnas", "vigas", "losas", "muros", "huecos"):
             datos[lista] = [e for e in datos[lista] if (lista, e["id"]) not in usan]
         # Una columna que pasa por el piso pierde el cambio de sección de ese piso: el
         # tramo de abajo sigue hasta el cambio siguiente.
@@ -688,16 +721,17 @@ class ModeloFisico:
         self,
         origen: int,
         destinos: Iterable[int],
-        listas: Iterable[str] = ("columnas", "vigas", "losas", "muros"),
+        listas: Iterable[str] = ("columnas", "vigas", "losas", "muros", "huecos"),
     ) -> int:
         """Copia los elementos de la planta ``origen`` a cada piso de ``destinos``.
 
-        Vigas y losas van al piso de destino; columnas y muros que llegan al origen
+        Vigas, losas y huecos van al piso de destino; columnas y muros que llegan al origen
         desde abajo van del piso de abajo del destino al destino. Lo que ya había en
-        el destino se conserva. Devuelve cuántos elementos se agregaron."""
+        el destino se conserva; un hueco que toca uno que el destino ya tiene no se
+        copia. Devuelve cuántos elementos se agregaron."""
         listas = tuple(listas)
         for lista in listas:
-            if lista not in ("columnas", "vigas", "losas", "muros"):
+            if lista not in ("columnas", "vigas", "losas", "muros", "huecos"):
                 raise ValueError(f"no se copia la lista {lista!r}")
         en_origen = self.en_piso(origen)
         datos = copy.deepcopy(self._datos)
@@ -708,8 +742,16 @@ class ModeloFisico:
             abajo = self.piso_de_abajo(destino)
             for lista in listas:
                 for el in en_origen[lista]:
+                    if lista == "huecos" and any(
+                        h["piso"] == destino
+                        and _formato.se_tocan_poligonos(
+                            [tuple(q) for q in el["contorno"]], [tuple(q) for q in h["contorno"]]
+                        )
+                        for h in datos["huecos"]
+                    ):
+                        continue  # el destino ya tiene un hueco ahí
                     nuevo = copy.deepcopy(el)
-                    if lista in ("vigas", "losas"):
+                    if lista in ("vigas", "losas", "huecos"):
                         nuevo["piso"] = destino
                     elif abajo is None:
                         continue  # el piso más bajo no tiene de dónde nacer

@@ -70,6 +70,7 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | elegir por filtro (`filtrar`) | select by filter | selecionar por filtro | выбор по фильтру |
 | mover, copiar, punto base (`mover`, `copiar`) | move, copy, base point | mover, copiar, ponto base | переместить, копировать, базовая точка |
 | losa (`losas`, `maciza`) | slab (solid) | laje (maciça) | плита (сплошная) |
+| hueco (`huecos`, `agregar_hueco`) | slab opening | abertura (furo) na laje | проём в плите |
 | muro (`muros`) | wall | parede, pilar-parede | стена |
 | contorno (`contorno`) | outline, boundary | contorno | контур |
 | espesor (`espesor`) | thickness | espessura | толщина |

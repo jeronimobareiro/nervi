@@ -7,7 +7,8 @@
 //! - [`partir`]: dónde cortar un segmento en los puntos que caen sobre él (una viga
 //!   dibujada de punta a punta se parte en cada columna).
 //! - [`panos`] y [`panos_libres`]: todos los paños de la planta, o los que todavía no
-//!   tienen losa (*Losas automáticas*, M16 de la Idea 5).
+//!   tienen losa (*Losas automáticas*, M16 de la Idea 5); con
+//!   [`panos_libres_con_huecos`], salteando los que tapa un hueco (#148).
 //! - [`vigas_entre_columnas`]: las vigas sobre los ejes entre columnas consecutivas
 //!   (*Vigas automáticas*, M15 de la Idea 5).
 //!
@@ -19,6 +20,7 @@
 //! y Overmars, *Computational Geometry*, 3.ª ed., §2.2). Si la cara es la exterior
 //! (área con signo negativa) no hay paño. Las islas dentro del paño no cuentan.
 
+use crate::huecos::{area_con_signo, area_quitada, HuecoTriangulado};
 use crate::numeros::piso_i64;
 use std::collections::HashMap;
 
@@ -422,11 +424,34 @@ pub fn panos_libres(
     ocupados: &[Vec<[f64; 2]>],
     tol: f64,
 ) -> Vec<Vec<[f64; 2]>> {
+    panos_libres_con_huecos(segmentos, ocupados, &[], tol)
+}
+
+/// Como [`panos_libres`], salteando además los paños que tapan los `huecos` del
+/// piso (issue #148): los que tienen dentro de los huecos toda su área salvo, a lo
+/// sumo, una franja de ancho `tol` a lo largo del contorno. Un hueco más chico que el
+/// paño no lo saltea: la losa se crea y el hueco le descuenta su parte.
+pub fn panos_libres_con_huecos(
+    segmentos: &[[[f64; 2]; 2]],
+    ocupados: &[Vec<[f64; 2]>],
+    huecos: &[Vec<[f64; 2]>],
+    tol: f64,
+) -> Vec<Vec<[f64; 2]>> {
+    let huecos: Vec<HuecoTriangulado> = huecos.iter().map(|h| HuecoTriangulado::new(h)).collect();
     panos(segmentos, tol)
         .into_iter()
         .filter(|p| match punto_interior(p) {
             Some(q) => !ocupados.iter().any(|o| dentro(q, o)),
             None => false,
+        })
+        .filter(|p| {
+            if huecos.is_empty() {
+                return true;
+            }
+            let n = p.len();
+            let perimetro: f64 = (0..n).map(|k| largo(sub(p[(k + 1) % n], p[k]))).sum();
+            let area = area_con_signo(p).abs();
+            area - area_quitada(p, &huecos) > tol * perimetro
         })
         .collect()
 }

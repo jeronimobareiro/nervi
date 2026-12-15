@@ -176,7 +176,7 @@ def test_cargas_se_guardan_en_el_nrv(tmp_path):
     ruta = tmp_path / "cargas.nrv"
     formato.guardar(doc, ruta)
     abierto = formato.abrir(ruta)
-    assert abierto.manifiesto["modulos"]["fisico"]["version"] == 5
+    assert abierto.manifiesto["modulos"]["fisico"]["version"] == formato.MODULOS["fisico"].version
     otra = ModeloFisico.desde_json(abierto.fisico)
     assert otra.a_json() == mf.a_json()
     assert otra.cargas_losa(1)["sobrecarga"] == 3.0

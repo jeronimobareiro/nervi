@@ -31,18 +31,39 @@
 //! Lo que todavía no se reparte (y queda en [`Reparto::avisos`]): losas no
 //! convexas (se dividen en losas convexas), losas sin bordes apoyados y zonas que
 //! se proyectan fuera de su borde (losas con voladizos o bordes libres oblicuos).
+//!
+//! **Huecos** (issue #148, [`repartir_con_huecos`]): un hueco del piso no tiene losa,
+//! así que no carga a nadie. Las zonas `R_e` se arman como si la losa fuera llena
+//! (cada punto que sí tiene losa sigue yendo a su borde apoyado más cercano) y a
+//! cada una se le resta lo que cae dentro de los huecos: el ancho tributario queda
+//! `w(s) = w_R(s) − Σ_T w_{R∩T}(s)`, con `T` los triángulos de los huecos
+//! ([`crate::huecos::triangular`]). Cada `R ∩ T` es convexo, así que su ancho
+//! también es lineal entre las abscisas de sus vértices: cortando los tramos en
+//! esas abscisas, cada pieza sigue siendo una carga trapezoidal exacta, y la suma
+//! de las áreas de las piezas es el área neta de la losa (la del contorno menos la
+//! de los huecos). Los bordes de un hueco no son apoyos: una viga en el borde de un
+//! hueco que está dentro de una losa no recibe carga de esa losa.
 
 use std::collections::HashMap;
 
 use rayon::prelude::*;
 
 use crate::error::ErrorNervi;
+use crate::huecos::{self, HuecoTriangulado};
 
 /// Losa a repartir: contorno en planta (polígono simple, sin repetir el primer
 /// punto) y el grupo (piso) al que pertenece. Solo la apoyan los apoyos del mismo
 /// grupo.
 #[derive(Clone, Debug)]
 pub struct LosaReparto {
+    pub grupo: usize,
+    pub contorno: Vec<[f64; 2]>,
+}
+
+/// Hueco de un grupo (piso): polígono simple en planta, sin repetir el primer
+/// punto. Los huecos de un mismo grupo no se superponen.
+#[derive(Clone, Debug)]
+pub struct HuecoReparto {
     pub grupo: usize,
     pub contorno: Vec<[f64; 2]>,
 }
@@ -117,6 +138,9 @@ pub struct Reparto {
     pub avisos: Vec<Aviso>,
     /// `repartida[k]`: si la losa `k` se repartió entera.
     pub repartida: Vec<bool>,
+    /// `area_huecos[k]`: área del contorno de la losa `k` que cae dentro de los
+    /// huecos de su piso (0 sin huecos). El área neta es la del contorno menos esta.
+    pub area_huecos: Vec<f64>,
 }
 
 type P2 = [f64; 2];
@@ -306,20 +330,53 @@ struct Salida {
     regiones: Vec<Region>,
     avisos: Vec<Aviso>,
     repartida: bool,
+    area_huecos: f64,
+}
+
+/// Ancho, medido en perpendicular al borde, del polígono convexo `st` (en
+/// coordenadas `(s, t)` del borde) en las abscisas `sa` y `sb`, tomado de los dos
+/// lados que cruza la perpendicular por el medio del intervalo (valores laterales
+/// exactos). Fuera del polígono el ancho es 0.
+fn anchos(st: &[P2], sa: f64, sb: f64) -> (f64, f64) {
+    let medio = 0.5 * (sa + sb);
+    let m = st.len();
+    let mut ta = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut tb = (f64::INFINITY, f64::NEG_INFINITY);
+    for k in 0..m {
+        let (p, q) = (st[k], st[(k + 1) % m]);
+        if p[0].min(q[0]) < medio && medio < p[0].max(q[0]) {
+            let en = |s: f64| p[1] + (q[1] - p[1]) * (s - p[0]) / (q[0] - p[0]);
+            let (va, vb) = (en(sa), en(sb));
+            ta = (ta.0.min(va), ta.1.max(va));
+            tb = (tb.0.min(vb), tb.1.max(vb));
+        }
+    }
+    ((ta.1 - ta.0).max(0.0), (tb.1 - tb.0).max(0.0))
 }
 
 fn repartir_losa(
     indice: usize,
     losa: &LosaReparto,
     apoyos: &[(usize, &ApoyoReparto)],
+    huecos: &[HuecoTriangulado],
     tol: f64,
 ) -> Salida {
+    // Solo los huecos cuya caja toca la de la losa.
+    let caja_losa = huecos::caja(&losa.contorno);
+    let huecos: Vec<&HuecoTriangulado> = huecos
+        .iter()
+        .filter(|h| huecos::cajas_se_tocan(&caja_losa, &h.caja))
+        .collect();
     let mut salida = Salida {
         piezas: Vec::new(),
         regiones: Vec::new(),
         avisos: Vec::new(),
         repartida: false,
+        area_huecos: 0.0,
     };
+    if !huecos.is_empty() {
+        salida.area_huecos = huecos::area_quitada(&losa.contorno, huecos.iter().copied());
+    }
     let aviso = |lado, motivo| Aviso {
         losa: indice,
         lado,
@@ -380,29 +437,48 @@ fn repartir_losa(
                 }
             }
         }
+        // Partes de la zona dentro de los huecos, en coordenadas del borde. Solo las
+        // que tienen área: sin huecos que la toquen, la zona se reparte igual que si
+        // el piso no tuviera huecos.
+        let caja_zona = huecos::caja(&zona);
+        let mut en_huecos: Vec<Vec<P2>> = Vec::new();
+        for h in huecos
+            .iter()
+            .filter(|h| huecos::cajas_se_tocan(&caja_zona, &h.caja))
+        {
+            for t in &h.triangulos {
+                let r = huecos::dentro_de_triangulo(&zona, t);
+                if r.len() >= 3 && area_con_signo(&r).abs() > tol * tol {
+                    let rst: Vec<P2> = r.iter().map(|&p| [le.s(p), le.t(p)]).collect();
+                    for q in &rst {
+                        if q[0] > smin && q[0] < smax {
+                            cortes.push(q[0]);
+                        }
+                    }
+                    en_huecos.push(rst);
+                }
+            }
+        }
         cortes.sort_by(f64::total_cmp);
         cortes.dedup();
-        let m = st.len();
         for par in cortes.windows(2) {
             let (sa, sb) = (par[0], par[1]);
             if sb <= sa {
                 continue;
             }
             let medio = 0.5 * (sa + sb);
-            // Los dos lados de la zona que cruza la perpendicular por `medio`; el
-            // ancho en cada extremo sale de sus rectas (valores laterales exactos).
-            let mut ta = (f64::INFINITY, f64::NEG_INFINITY);
-            let mut tb = (f64::INFINITY, f64::NEG_INFINITY);
-            for k in 0..m {
-                let (p, q) = (st[k], st[(k + 1) % m]);
-                if p[0].min(q[0]) < medio && medio < p[0].max(q[0]) {
-                    let en = |s: f64| p[1] + (q[1] - p[1]) * (s - p[0]) / (q[0] - p[0]);
-                    let (va, vb) = (en(sa), en(sb));
-                    ta = (ta.0.min(va), ta.1.max(va));
-                    tb = (tb.0.min(vb), tb.1.max(vb));
+            let (mut ancho_a, mut ancho_b) = anchos(&st, sa, sb);
+            if !en_huecos.is_empty() {
+                for r in &en_huecos {
+                    let (ha, hb) = anchos(r, sa, sb);
+                    ancho_a -= ha;
+                    ancho_b -= hb;
+                }
+                (ancho_a, ancho_b) = (ancho_a.max(0.0), ancho_b.max(0.0));
+                if ancho_a <= tol && ancho_b <= tol {
+                    continue; // el tramo cae entero dentro de un hueco
                 }
             }
-            let (ancho_a, ancho_b) = ((ta.1 - ta.0).max(0.0), (tb.1 - tb.0).max(0.0));
             let en_lado = medio.clamp(0.0, le.largo);
             let &(_, _, k) = tramos
                 .iter()
@@ -456,6 +532,16 @@ pub fn repartir(
     apoyos: &[ApoyoReparto],
     tol: f64,
 ) -> Result<Reparto, ErrorNervi> {
+    repartir_con_huecos(losas, apoyos, &[], tol)
+}
+
+/// Como [`repartir`], descontando los `huecos` de cada piso de las losas que tocan.
+pub fn repartir_con_huecos(
+    losas: &[LosaReparto],
+    apoyos: &[ApoyoReparto],
+    huecos: &[HuecoReparto],
+    tol: f64,
+) -> Result<Reparto, ErrorNervi> {
     if !(tol.is_finite() && tol > 0.0) {
         return Err(ErrorNervi::ModeloInvalido(
             "la tolerancia del reparto tiene que ser positiva".into(),
@@ -485,15 +571,41 @@ pub fn repartir(
             )));
         }
     }
+    for (k, h) in huecos.iter().enumerate() {
+        if h.contorno.len() < 3
+            || h.contorno.iter().flatten().any(|c| !c.is_finite())
+            || area_con_signo(&h.contorno) == 0.0
+        {
+            return Err(ErrorNervi::ModeloInvalido(format!(
+                "el hueco {k} no es un polígono con área"
+            )));
+        }
+    }
     let mut por_grupo: HashMap<usize, Vec<(usize, &ApoyoReparto)>> = HashMap::new();
     for (k, a) in apoyos.iter().enumerate() {
         por_grupo.entry(a.grupo).or_default().push((k, a));
     }
+    let mut huecos_grupo: HashMap<usize, Vec<HuecoTriangulado>> = HashMap::new();
+    for h in huecos {
+        huecos_grupo
+            .entry(h.grupo)
+            .or_default()
+            .push(HuecoTriangulado::new(&h.contorno));
+    }
     let vacio = Vec::new();
+    let sin_huecos = Vec::new();
     let salidas: Vec<Salida> = losas
         .par_iter()
         .enumerate()
-        .map(|(k, l)| repartir_losa(k, l, por_grupo.get(&l.grupo).unwrap_or(&vacio), tol))
+        .map(|(k, l)| {
+            repartir_losa(
+                k,
+                l,
+                por_grupo.get(&l.grupo).unwrap_or(&vacio),
+                huecos_grupo.get(&l.grupo).unwrap_or(&sin_huecos),
+                tol,
+            )
+        })
         .collect();
     let mut r = Reparto::default();
     for s in salidas {
@@ -501,6 +613,7 @@ pub fn repartir(
         r.regiones.extend(s.regiones);
         r.avisos.extend(s.avisos);
         r.repartida.push(s.repartida);
+        r.area_huecos.push(s.area_huecos);
     }
     Ok(r)
 }

@@ -6,7 +6,7 @@ operaciones, cada una ``{"operacion": "agregar_columna", ...argumentos}``. Cada
 operación es una función de Python que Nervi ya usa en la interfaz:
 
 * en un **edificio**, los métodos de :class:`nervi.fisico.ModeloFisico` (pisos,
-  ejes, materiales, secciones, columnas, vigas, losas, muros, grilla, vigas y
+  ejes, materiales, secciones, columnas, vigas, losas, muros, huecos, grilla, vigas y
   losas automáticas, mover, copiar, quitar…);
 * en una **estructura de barras**, las de :mod:`nervi.edicion` (nudos, barras,
   apoyos, cargas) más casos y combinaciones.
@@ -66,7 +66,7 @@ def _pares(elementos: Sequence[Sequence[Any]]) -> list[tuple[str, int]]:
 
 
 def _mover(mf: ModeloFisico, elementos: list[list[Any]], dx: float, dy: float) -> int:
-    """Traslada en planta columnas, vigas, losas, muros y ejes (pares [lista, id])."""
+    """Traslada en planta columnas, vigas, losas, muros, ejes y huecos (pares [lista, id])."""
     return mf.mover(_pares(elementos), dx, dy)
 
 
@@ -93,6 +93,7 @@ OPERACIONES_EDIFICIO: dict[str, Callable[..., Any]] = {
     "agregar_viga": ModeloFisico.agregar_viga,
     "agregar_losa": ModeloFisico.agregar_losa,
     "agregar_muro": ModeloFisico.agregar_muro,
+    "agregar_hueco": ModeloFisico.agregar_hueco,
     "vigas_automaticas": ModeloFisico.vigas_automaticas,
     "losas_automaticas": ModeloFisico.losas_automaticas,
     "copiar_piso": ModeloFisico.copiar_piso,
@@ -133,6 +134,7 @@ _REFERENCIAS_EDIFICIO: dict[str, dict[str, str]] = {
     "agregar_viga": {k: _ARGUMENTOS_REF[k] for k in ("piso", "seccion", "material")},
     "agregar_losa": {k: _ARGUMENTOS_REF[k] for k in ("piso", "material")},
     "agregar_muro": {k: _ARGUMENTOS_REF[k] for k in ("desde", "hasta", "material")},
+    "agregar_hueco": {"piso": "pisos"},
     "vigas_automaticas": {k: _ARGUMENTOS_REF[k] for k in ("piso", "seccion", "material")},
     "losas_automaticas": {k: _ARGUMENTOS_REF[k] for k in ("piso", "material")},
     "copiar_piso": {"origen": "pisos", "destinos": "[pisos]"},

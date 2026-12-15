@@ -35,7 +35,16 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+    QRegion,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -101,7 +110,7 @@ def casos_con_carga(reparto: RepartoCargas) -> tuple[str, ...]:
 
 
 #: Listas que se dibujan en la planta de un piso.
-ELEMENTOS = ("columnas", "vigas", "losas", "muros")
+ELEMENTOS = ("columnas", "vigas", "losas", "muros", "huecos")
 #: Nombre singular de cada lista, para títulos y mensajes.
 SINGULAR = {
     "pisos": "Piso",
@@ -112,6 +121,7 @@ SINGULAR = {
     "vigas": "Viga",
     "losas": "Losa",
     "muros": "Muro",
+    "huecos": "Hueco",
 }
 TITULOS = {
     "pisos": "Pisos",
@@ -120,6 +130,7 @@ TITULOS = {
     "vigas": "Vigas",
     "losas": "Losas",
     "muros": "Muros",
+    "huecos": "Huecos",
     "materiales": "Materiales",
     "secciones": "Secciones",
 }
@@ -186,6 +197,11 @@ def abrir_columna(estado, id: int, parent=None) -> bool:
     from .columna import abrir
 
     return abrir(estado, id, parent)
+
+
+def area_hueco(hueco: dict) -> float:
+    """Área en planta del contorno de un hueco (#148)."""
+    return abs(formato_fisico.area_poligono([tuple(q) for q in hueco["contorno"]]))
 
 
 def nombre_elemento(lista: str, el: dict) -> str:
@@ -405,10 +421,14 @@ def filas_arbol(mf: ModeloFisico, piso: int | None) -> list[arbol.Fila]:
             elif lista == "vigas":
                 s = secciones[el["seccion"]]
                 detalle = s["nombre"]
+            elif lista == "huecos":
+                detalle = "Abertura"
             else:
                 detalle = f"{'Maciza ' if lista == 'losas' else ''}{_medida(el['espesor'])} cm"
             if lista == "losas":
                 dato = f"{mf.area_losa(el['id']):.1f} {mf.longitud}²"
+            elif lista == "huecos":
+                dato = f"{area_hueco(el):.1f} {mf.longitud}²"
             elif lista == "vigas":
                 dato = f"{mf.largo_viga(el['id']):.2f} {mf.longitud}"
             else:
@@ -525,8 +545,9 @@ class PlantaEdificio(Navegable, QWidget):
         for lista in ("vigas", "muros"):
             for el in mf.lista(lista):
                 pts += [tuple(el["p1"]), tuple(el["p2"])]
-        for losa in mf.lista("losas"):
-            pts += [tuple(p) for p in losa["contorno"]]
+        for lista in ("losas", "huecos"):
+            for el in mf.lista(lista):
+                pts += [tuple(p) for p in el["contorno"]]
         return pts
 
     def centro_lienzo(self) -> QPointF:
@@ -586,7 +607,8 @@ class PlantaEdificio(Navegable, QWidget):
         reparto = self.estado.reparto() if self.estado.cargas_visibles else None
         if reparto is not None:
             self._zonas(p, t, en["losas"], elegido, reparto)
-        self._losas(p, t, mf, en["losas"], elegido, reparto)
+        self._losas(p, t, mf, en["losas"], elegido, reparto, en["huecos"])
+        self._huecos(p, t, mf, en["huecos"], elegido)
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
@@ -655,7 +677,18 @@ class PlantaEdificio(Navegable, QWidget):
     def _color(self, lista: str, el: dict, elegido) -> QColor:
         return QColor(estilo.ACENTO if (lista, el["id"]) in elegido else estilo.ESTRUCTURA)
 
-    def _losas(self, p, t, mf, losas, elegido, reparto=None) -> None:
+    def _losas(self, p, t, mf, losas, elegido, reparto=None, huecos=()) -> None:
+        if huecos:
+            # Donde hay un hueco no hay losa: el relleno no entra en el hueco (#148).
+            region = QRegion(self.rect())
+            for h in huecos:
+                poli = QPolygonF([t.a_pantalla(*q) for q in h["contorno"]])
+                region = region.subtracted(QRegion(poli.toPolygon()))
+            p.save()
+            p.setClipRegion(region)
+            self._losas(p, t, mf, losas, elegido, reparto)
+            p.restore()
+            return
         for losa in losas:
             poli = QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]])
             sel = ("losas", losa["id"]) in elegido
@@ -714,6 +747,39 @@ class PlantaEdificio(Navegable, QWidget):
                 p.drawRoundedRect(caja, 3, 3)
                 p.restore()
             p.drawText(QRectF(centro.x() - 130, centro.y(), 260, 16), Qt.AlignCenter, texto)
+
+    def _huecos(self, p, t, mf, huecos, elegido) -> None:
+        """Huecos del piso (#148) con la convención de los planos de estructura: contorno
+        continuo y cruz en diagonal, sin relleno, con su nombre y su área (P10)."""
+        for h in huecos:
+            poli = QPolygonF([t.a_pantalla(*q) for q in h["contorno"]])
+            sel = ("huecos", h["id"]) in elegido
+            color = QColor(estilo.ACENTO if sel else estilo.ESTRUCTURA)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(color, 2.0 if sel else 1.4))
+            p.drawPolygon(poli)
+            caja = poli.boundingRect()
+            camino = QPainterPath()
+            camino.addPolygon(poli)
+            camino.closeSubpath()
+            p.save()
+            p.setClipPath(camino, Qt.IntersectClip)
+            p.setPen(QPen(color, 1.0))
+            p.drawLine(caja.topLeft(), caja.bottomRight())
+            p.drawLine(caja.topRight(), caja.bottomLeft())
+            p.restore()
+            f = QFont(self.font().family(), 8)
+            f.setWeight(QFont.DemiBold)
+            p.setFont(f)
+            texto = f"{nombre_elemento('huecos', h)} · {area_hueco(h):.1f} {mf.longitud}²"
+            r = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 10, 16)
+            r.moveCenter(caja.center())
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(estilo.PANEL))
+            p.drawRoundedRect(r, 3, 3)
+            p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
+            p.drawText(r, Qt.AlignCenter, texto)
+            p.setFont(QFont(self.font().family(), 8))
 
     def _zonas(self, p, t, losas, elegido, reparto: RepartoCargas) -> None:
         """Zonas tributarias de las losas del piso: líneas de quiebre a trazos y, si hay
@@ -843,9 +909,11 @@ class PlantaEdificio(Navegable, QWidget):
                 mm = el[ancho] if ancho else secciones[el["seccion"]].get("b", 200.0)
                 if _dist_segmento(q, el["p1"], el["p2"]) <= _metros(mm, mf.longitud) / 2 + tol:
                     return (lista, el["id"])
-        for losa in en["losas"]:
-            if _dentro(q, losa["contorno"]):
-                return ("losas", losa["id"])
+        # Un hueco va antes que la losa que lo rodea: adentro del hueco no hay losa.
+        for lista in ("huecos", "losas"):
+            for el in en[lista]:
+                if _dentro(q, el["contorno"]):
+                    return (lista, el["id"])
         return None
 
     def mousePressEvent(self, evento) -> None:
@@ -1049,6 +1117,11 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Hasta", "hasta", "piso"),
         Col("Espesor [mm]", "espesor"),
         Col("Material", "material", "material"),
+    ),
+    "huecos": (
+        Col("Id", "id", "id"),
+        Col("Nombre", "nombre", "texto", opcional=True),
+        Col("Contorno (x, y; …)", "contorno", "contorno"),
     ),
 }
 
@@ -1410,13 +1483,25 @@ def nuevo_elemento(mf: ModeloFisico, lista: str, piso: int | None) -> int:
         return mf.agregar_viga(piso, (0.0, 0.0), (5.0, 0.0), _seccion(mf, 200.0, 400.0), h25)
     if lista == "losas":
         return mf.agregar_losa(piso, [(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)], 120.0, h25)
+    if lista == "huecos":
+        return mf.agregar_hueco(piso, [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)])
     return mf.agregar_muro((0.0, 0.0), (5.0, 0.0), abajo, piso, 200.0, h25)
 
 
 class TablasEdificio(QTabWidget):
     """Una pestaña por lista del modelo físico."""
 
-    ORDEN = ("pisos", "ejes", "columnas", "vigas", "losas", "muros", "materiales", "secciones")
+    ORDEN = (
+        "pisos",
+        "ejes",
+        "columnas",
+        "vigas",
+        "losas",
+        "huecos",
+        "muros",
+        "materiales",
+        "secciones",
+    )
 
     def __init__(self, estado: EstadoEdificio) -> None:
         from .revision import PanelRevision, titulo
@@ -1565,6 +1650,8 @@ class PropiedadesEdificio(QWidget):
             self.form.addRow("Área", QLabel(f"{mf.area_losa(id):.2f} {mf.longitud}²"))
             if etapa == "cargas":
                 self._cargas_losa(mf, datos)
+        elif lista == "huecos":
+            self.form.addRow("Área", QLabel(f"{area_hueco(datos):.2f} {mf.longitud}²"))
         elif lista == "columnas":
             self.form.addRow("Altura", QLabel(f"{mf.altura_columna(id):.3f} {mf.longitud}"))
             if "pandeo" in datos:
@@ -2045,7 +2132,7 @@ class GestorPlantas(QDialog):
             b.setChecked(lista != "muros")
             b.toggled.connect(self._boton_copiar)
             self.c_que[lista] = b
-            g.addWidget(b, 1 + k // 2, 1 + k % 2)
+            g.addWidget(b, 1 + k // 3, 1 + k % 3)
         g.addWidget(QLabel("A las plantas"), 3, 0)
         self.caja_destinos = QGridLayout()
         self.caja_destinos.setHorizontalSpacing(14)

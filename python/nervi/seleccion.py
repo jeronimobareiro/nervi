@@ -15,7 +15,7 @@ from . import _core
 
 Elemento = tuple[str, int]
 #: Orden de las listas en la elección (el de la planta: columnas arriba).
-LISTAS = ("columnas", "vigas", "muros", "losas")
+LISTAS = ("columnas", "vigas", "muros", "losas", "huecos")
 _MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 
 
@@ -43,10 +43,11 @@ def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
             elementos.append((lista, e["id"]))
             formas.append([tuple(e["p1"]), tuple(e["p2"])])
             cerradas.append(False)
-    for losa in en["losas"]:
-        elementos.append(("losas", losa["id"]))
-        formas.append([tuple(q) for q in losa["contorno"]])
-        cerradas.append(True)
+    for lista in ("losas", "huecos"):
+        for el in en[lista]:
+            elementos.append((lista, el["id"]))
+            formas.append([tuple(q) for q in el["contorno"]])
+            cerradas.append(True)
     return elementos, formas, cerradas
 
 

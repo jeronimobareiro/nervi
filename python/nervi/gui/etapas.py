@@ -53,6 +53,7 @@ TABLAS_EDIFICIO = {
         "columnas",
         "vigas",
         "losas",
+        "huecos",
         "muros",
         "materiales",
         "secciones",

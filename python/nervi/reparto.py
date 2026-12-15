@@ -23,6 +23,12 @@ Cargas de cada losa, en kN/m² (``docs/formato-nrv.md`` §4f):
 Las cargas lineales salen en kN/m y las abscisas en la unidad de longitud del modelo
 físico, medidas desde ``p1`` de la viga o del muro.
 
+**Huecos** (#148): donde el piso tiene un hueco no hay losa, así que esa parte no
+carga a nadie. A cada zona tributaria se le resta lo que cae dentro de los huecos
+(``nervi_core::losas``, método en su documentación): bajan juntos el área, el peso
+propio, la permanente y la sobrecarga, y el equilibrio sigue siendo exacto con el
+área neta de la losa (:attr:`RepartoCargas.areas`).
+
 >>> from nervi.fisico import ModeloFisico
 >>> mf = ModeloFisico()
 >>> p0 = mf.agregar_piso("PB", 0.0)
@@ -49,6 +55,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import _core
+from .formato import fisico as _formato
 
 #: Casos de carga del reparto, en este orden.
 CASOS = ("peso_propio", "permanente", "sobrecarga", "techo", "nieve")
@@ -132,7 +139,8 @@ class RepartoCargas:
         self.longitud: str = longitud
         #: Losa -> caso -> carga de superficie (kN/m²).
         self.cargas_losa: dict[int, dict[str, float]] = cargas_losa
-        #: Losa -> área en planta (en la unidad de longitud al cuadrado).
+        #: Losa -> área neta en planta, descontados los huecos (en la unidad de
+        #: longitud al cuadrado).
         self.areas: dict[int, float] = areas
         self._ids_losas = ids_losas
         self._apoyos = apoyos
@@ -248,6 +256,25 @@ def cargas_losa(mf, losa: dict) -> dict[str, float]:
     }
 
 
+def _huecos_por_piso(mf) -> dict[int, list[list[list[float]]]]:
+    """Contornos de los huecos de cada piso."""
+    salida: dict[int, list[list[list[float]]]] = {}
+    for h in mf._datos.get("huecos", ()):  # solo lectura: sin copiar
+        salida.setdefault(h["piso"], []).append(h["contorno"])
+    return salida
+
+
+def area_en_huecos(mf, losa: dict) -> float:
+    """Área del contorno de ``losa`` que cae dentro de los huecos de su piso (0 si el
+    piso no tiene huecos)."""
+    huecos = _huecos_por_piso(mf).get(losa["piso"])
+    if not huecos:
+        return 0.0
+    return _core.areas_en_huecos(
+        [[tuple(p) for p in losa["contorno"]]], [[tuple(p) for p in h] for h in huecos]
+    )[0]
+
+
 def _tolerancia(mf, vertices: np.ndarray, apoyos: np.ndarray) -> float:
     """``TOL_RELATIVA`` por la mayor coordenada del modelo (al menos 1 m)."""
     uno = 1.0 / A_METROS[mf.longitud]  # 1 m en la unidad del modelo
@@ -297,6 +324,12 @@ def repartir(mf, tol: float | None = None) -> RepartoCargas:
     cargas = np.array(
         [[q[losa["id"]][c] * a_m for c in CASOS] for losa in losas], dtype=float
     ).reshape(len(losas), len(CASOS))
+    huecos = datos.get("huecos", [])
+    v_huecos: list[list[float]] = []
+    inicio_huecos = [0]
+    for h in huecos:
+        v_huecos += h["contorno"]
+        inicio_huecos.append(len(v_huecos))
     salida = _core.repartir_losas(
         _core.VERSION_CONTRATO_LOSAS,
         vertices,
@@ -305,12 +338,20 @@ def repartir(mf, tol: float | None = None) -> RepartoCargas:
         filas_apoyos,
         np.array(grupos_apoyos, dtype=np.int64),
         cargas,
+        np.array(v_huecos, dtype=float).reshape(-1, 2),
+        np.array(inicio_huecos, dtype=np.int64),
+        np.array([pisos[h["piso"]] for h in huecos], dtype=np.int64),
         float(tol),
     )
+    en_huecos = salida["area_huecos"].tolist()
     return RepartoCargas(
         mf.longitud,
         q,
-        {losa["id"]: mf.area_losa(losa["id"]) for losa in losas},
+        {
+            losa["id"]: abs(_formato.area_poligono([tuple(p) for p in losa["contorno"]]))
+            - en_huecos[k]
+            for k, losa in enumerate(losas)
+        },
         [losa["id"] for losa in losas],
         apoyos,
         piso_apoyo,

@@ -178,21 +178,95 @@ pub fn panos(
     Ok(p.into_iter().map(a_tuplas).collect())
 }
 
-/// Los paños de los `segmentos` (M×4) que no caen dentro de los polígonos `ocupados`.
+fn poligonos(v: Vec<Vec<(f64, f64)>>) -> Vec<Vec<[f64; 2]>> {
+    v.into_iter()
+        .map(|p| p.into_iter().map(|(x, y)| [x, y]).collect())
+        .collect()
+}
+
+/// Los paños de los `segmentos` (M×4) que no caen dentro de los polígonos `ocupados`
+/// ni quedan tapados por los `huecos` del piso.
 #[pyfunction]
+#[pyo3(signature = (segmentos_, ocupados, tol, huecos=Vec::new()))]
 pub fn panos_libres(
     py: Python<'_>,
     segmentos_: PyReadonlyArray2<'_, f64>,
     ocupados: Vec<Vec<(f64, f64)>>,
     tol: f64,
+    huecos: Vec<Vec<(f64, f64)>>,
 ) -> PyResult<Vec<Poligono>> {
     let s = segmentos(&segmentos_)?;
-    let o: Vec<Vec<[f64; 2]>> = ocupados
-        .into_iter()
-        .map(|p| p.into_iter().map(|(x, y)| [x, y]).collect())
-        .collect();
-    let p = py.detach(|| nervi_core::planta::panos_libres(&s, &o, tol));
+    let o = poligonos(ocupados);
+    let h = poligonos(huecos);
+    if h.iter().flatten().flatten().any(|c| !c.is_finite()) {
+        return Err(PyValueError::new_err(
+            "hay huecos con coordenadas no finitas",
+        ));
+    }
+    let p = py.detach(|| nervi_core::planta::panos_libres_con_huecos(&s, &o, &h, tol));
     Ok(p.into_iter().map(a_tuplas).collect())
+}
+
+/// La parte de cada polígono de `poligonos_` (losas) que queda fuera de los
+/// `huecos`, como lista de polígonos convexos por losa (para dibujarla; #148).
+#[pyfunction]
+pub fn restar_huecos(
+    py: Python<'_>,
+    poligonos_: Vec<Vec<(f64, f64)>>,
+    huecos: Vec<Vec<(f64, f64)>>,
+    tol: f64,
+) -> PyResult<Vec<Vec<Poligono>>> {
+    let p = poligonos(poligonos_);
+    let h = poligonos(huecos);
+    if p.iter()
+        .chain(&h)
+        .flatten()
+        .flatten()
+        .any(|c| !c.is_finite())
+    {
+        return Err(PyValueError::new_err("hay coordenadas que no son finitas"));
+    }
+    let r = py.detach(|| {
+        let t: Vec<nervi_core::huecos::HuecoTriangulado> = h
+            .iter()
+            .map(|x| nervi_core::huecos::HuecoTriangulado::new(x))
+            .collect();
+        p.iter()
+            .map(|x| nervi_core::huecos::restar(x, &t, tol))
+            .collect::<Vec<_>>()
+    });
+    Ok(r.into_iter()
+        .map(|piezas| piezas.into_iter().map(a_tuplas).collect())
+        .collect())
+}
+
+/// Área (positiva) de cada polígono de `poligonos_` que cae dentro de los `huecos`
+/// (polígonos simples que no se superponen entre sí; issue #148).
+#[pyfunction]
+pub fn areas_en_huecos(
+    py: Python<'_>,
+    poligonos_: Vec<Vec<(f64, f64)>>,
+    huecos: Vec<Vec<(f64, f64)>>,
+) -> PyResult<Vec<f64>> {
+    let p = poligonos(poligonos_);
+    let h = poligonos(huecos);
+    if p.iter()
+        .chain(&h)
+        .flatten()
+        .flatten()
+        .any(|c| !c.is_finite())
+    {
+        return Err(PyValueError::new_err("hay coordenadas que no son finitas"));
+    }
+    Ok(py.detach(|| {
+        let t: Vec<nervi_core::huecos::HuecoTriangulado> = h
+            .iter()
+            .map(|x| nervi_core::huecos::HuecoTriangulado::new(x))
+            .collect();
+        p.iter()
+            .map(|x| nervi_core::huecos::area_quitada(x, &t))
+            .collect()
+    }))
 }
 
 /// Vigas sobre los `ejes` (M×4) entre `columnas` (N×2) consecutivas, salvo donde ya

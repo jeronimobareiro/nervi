@@ -59,6 +59,8 @@ HERRAMIENTAS = {
     "columnas": ("columnas", "Columna"),
     "vigas": ("vigas", "Viga"),
     "losas": ("losas", "Losa"),
+    # Hueco en las losas del piso (#148): se dibuja como una losa.
+    "huecos": ("abertura", "Hueco"),
     "muros": ("muros", "Muro"),
     # Generación automática (Idea 5, Modelo esencial): no se dibujan con el mouse.
     "grilla_ejes": ("grilla_ejes", "Grilla de ejes"),
@@ -68,13 +70,16 @@ HERRAMIENTAS = {
     "mover": ("mover", "Mover"),
     "copiar": ("copiar", "Copiar"),
 }
+#: Herramientas que dibujan un contorno cerrado: con un clic dentro de un paño o
+#: vértice por vértice.
+CERRADAS = ("losas", "huecos")
 #: Herramientas de generación automática: muestran lo que agregarían y lo agregan
 #: con un botón (o Enter), sin enganche ni clics en la planta.
 AUTOMATICAS = ("grilla_ejes", "vigas_auto", "losas_auto")
 #: Herramientas que actúan sobre lo elegido con un punto base y un destino.
 TRANSFORMAR = ("mover", "copiar")
 #: Listas que se mueven y se copian.
-MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes")
+MOVIBLES = ("columnas", "vigas", "losas", "muros", "ejes", "huecos")
 #: Lista del modelo cuyas opciones (sección, espesor) usa cada herramienta.
 LISTA_DE = {"vigas_auto": "vigas", "losas_auto": "losas"}
 #: Enganches que se prenden y apagan desde la barra, con su nombre. Todos menos Orto
@@ -236,7 +241,7 @@ class Dibujo(QObject):
     HERRAMIENTAS: dict[str, tuple[str, str]] = HERRAMIENTAS
     #: Herramientas que encadenan puntos (dibujan un trazo con cota).
     #: Herramienta cuyo trazo se cierra (se dibuja la línea al primer punto).
-    CERRADO: str | None = None
+    CERRADO: str | tuple[str, ...] | None = None
 
     def __init__(self, lienzo, opciones: OpcionesDibujo) -> None:
         super().__init__(lienzo)
@@ -461,7 +466,8 @@ class Dibujo(QObject):
             if e is not None:
                 fin = t.a_pantalla(*e.punto)
                 p.drawLine(pts[-1], fin)
-                if self.herramienta == self.CERRADO and len(pts) >= 2:
+                cerrado = self.CERRADO if isinstance(self.CERRADO, tuple) else (self.CERRADO,)
+                if self.herramienta in cerrado and len(pts) >= 2:
                     p.setPen(QPen(acento, 1, Qt.DotLine))
                     p.drawLine(fin, pts[0])
                 self._cota(p, pts[-1], fin)
@@ -525,7 +531,7 @@ class DibujoEdificio(Dibujo):
     el teclado y el pintor; esta clase decide qué crear."""
 
     HERRAMIENTAS = HERRAMIENTAS
-    CERRADO = "losas"
+    CERRADO = CERRADAS
 
     def __init__(self, planta, estado) -> None:
         super().__init__(planta, OpcionesDibujo.leer())
@@ -653,7 +659,7 @@ class DibujoEdificio(Dibujo):
 
     def _al_mover(self) -> None:
         self._pano = None
-        if self.herramienta == "losas" and not self.puntos and self.enganche is not None:
+        if self.herramienta in CERRADAS and not self.puntos and self.enganche is not None:
             self._pano = self._pano_en(self.enganche.punto)
 
     def salir(self) -> None:
@@ -684,8 +690,8 @@ class DibujoEdificio(Dibujo):
             self.fijar(e.punto)
 
     def _enter(self) -> None:
-        if self.herramienta == "losas" and len(self.puntos) >= 3:
-            self._crear_losa(list(self.puntos))
+        if self.herramienta in CERRADAS and len(self.puntos) >= 3:
+            self._crear_cerrado(list(self.puntos))
         self.cancelar()
 
     def _pintar_debajo(self, p: QPainter, t) -> None:
@@ -731,8 +737,15 @@ class DibujoEdificio(Dibujo):
         return [(tuple(e["p1"]), tuple(e["p2"])) for lista in ("vigas", "muros") for e in en[lista]]
 
     def _pano_en(self, p: Punto) -> list[Punto] | None:
+        """El paño cerrado bajo ``p`` que la herramienta llenaría con un clic. Con
+        *Hueco*, solo si ``p`` no cae en una losa: dentro de una losa el hueco se
+        dibuja vértice por vértice (#148)."""
         mf = self.estado.modelo()
         if self.estado.piso is None:
+            return None
+        if self.herramienta == "huecos" and any(
+            _dentro(p, losa["contorno"]) for losa in mf.en_piso(self.estado.piso)["losas"]
+        ):
             return None
         return pano_en(self._apoyos(mf), p, self._tol(mf))
 
@@ -754,14 +767,14 @@ class DibujoEdificio(Dibujo):
                 self._transformar(p[0] - self.puntos[0][0], p[1] - self.puntos[0][1])
         elif h == "columnas":
             self._crear_columnas([p])
-        elif h == "losas":
+        elif h in CERRADAS:
             if not self.puntos:
                 pano = self._pano_en(p)
                 if pano is not None:
-                    self._crear_losa(pano)
+                    self._crear_cerrado(pano)
                     return
             elif len(self.puntos) >= 3 and self._cerca_en_pantalla(p, self.puntos[0]):
-                self._crear_losa(list(self.puntos))
+                self._crear_cerrado(list(self.puntos))
                 self.cancelar()
                 return
             self.puntos.append(p)
@@ -817,7 +830,7 @@ class DibujoEdificio(Dibujo):
                 formas.append(
                     ([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m)], True)
                 )
-            elif lista == "losas":
+            elif lista in ("losas", "huecos"):
                 formas.append(([tuple(q) for q in el["contorno"]], True))
             else:
                 formas.append(([tuple(el["p1"]), tuple(el["p2"])], False))
@@ -952,6 +965,16 @@ class DibujoEdificio(Dibujo):
             return False
         return self._crear_columnas(sorted(dentro, key=lambda p: (p[1], p[0])))
 
+    def _crear_cerrado(self, contorno: list[Punto]) -> bool:
+        """Losa o hueco (según la herramienta) con ``contorno``."""
+        if self.herramienta == "huecos":
+            return self._crear_hueco(contorno)
+        return self._crear_losa(contorno)
+
+    def _crear_hueco(self, contorno: list[Punto]) -> bool:
+        piso = self.estado.piso
+        return self.estado.aplicar(lambda mf: mf.agregar_hueco(piso, contorno), "Dibujar hueco")
+
     def _crear_losa(self, contorno: list[Punto]) -> bool:
         piso = self.estado.piso
 
@@ -1000,6 +1023,17 @@ def _en(a: Punto, b: Punto, t: float) -> Punto:
     return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
 
 
+def _dentro(p: Punto, poligono) -> bool:
+    """¿Está ``p`` dentro del polígono? (regla par-impar)."""
+    adentro = False
+    n = len(poligono)
+    for k in range(n):
+        (xa, ya), (xb, yb) = poligono[k], poligono[(k + 1) % n]
+        if (ya > p[1]) != (yb > p[1]) and p[0] < xa + (p[1] - ya) / (yb - ya) * (xb - xa):
+            adentro = not adentro
+    return adentro
+
+
 def _cerca(a: Punto, b: Punto, tol: float = 1e-9) -> bool:
     return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
 
@@ -1009,6 +1043,7 @@ TITULOS_NUEVO = {
     "columnas": "NUEVA COLUMNA",
     "vigas": "NUEVA VIGA",
     "losas": "NUEVA LOSA",
+    "huecos": "NUEVO HUECO",
     "muros": "NUEVO MURO",
     "grilla_ejes": "GRILLA DE EJES",
     "vigas_auto": "VIGAS AUTOMÁTICAS",
@@ -1026,6 +1061,9 @@ AYUDAS = {
     "losas": "Clic dentro de un paño cerrado por vigas y muros. Fuera de un paño, "
     "clic en cada vértice y en el primero (o Enter) para cerrar.",
     "muros": "Clic en cada punto; van del piso de abajo a este. Esc o clic derecho terminan.",
+    "huecos": "Clic dentro de un paño sin losa cerrado por vigas y muros para que todo "
+    "el paño sea hueco. Dentro de una losa, clic en cada vértice y en el primero (o "
+    "Enter) para cerrar. El hueco descuenta área, peso y cargas de las losas que toca.",
     "grilla_ejes": "Cantidad, separaciones y nombres de los ejes en la ventana emergente; "
     "la planta muestra los ejes nuevos. Aceptar los agrega con un solo Ctrl+Z.",
     "vigas_auto": "Una viga sobre cada eje entre columnas seguidas del piso, donde falta. "
@@ -1121,7 +1159,9 @@ class PanelHerramienta(QWidget):
         self.espesor.setValue(o.espesor_losa if lista == "losas" else o.espesor_muro)
         self.espesor.blockSignals(False)
         self.form.setRowVisible(self.seccion, lista in ("vigas", "columnas"))
-        self.form.setRowVisible(self.material, h not in ("ejes", "grilla_ejes", *TRANSFORMAR))
+        self.form.setRowVisible(
+            self.material, h not in ("ejes", "grilla_ejes", "huecos", *TRANSFORMAR)
+        )
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
         n_origen = len(self.dibujo.origen)
         self.lbl_cuenta.setVisible(h in TRANSFORMAR)
