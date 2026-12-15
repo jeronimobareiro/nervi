@@ -26,7 +26,7 @@ Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `
 
 1. **Hormigón:** un tipo nuevo en `norma.rs` que implemente `NormaHormigon`, con cada artículo citado en un comentario y su prueba de valores de referencia; su `ID` en `NORMAS_HORMIGON` de `nervi-py` y el argumento `norma` en las funciones de `nervi-py/src/diseno.rs` que lo necesiten (sube `VERSION_CONTRATO_DISENO`). Si el método es muy distinto (por ejemplo el diagrama parábola-rectángulo), los núcleos numéricos se reutilizan y lo distinto va en el trait o en un módulo propio.
 2. Su paquete de Python (como `nervi.design.aci318`) y sus diseñadores en `DISENADORES_POR_NORMA`.
-3. **Cargas:** un módulo en `nervi/design/normas/` con `combinaciones(grupos, opciones)`.
+3. **Cargas:** un módulo en `nervi/design/normas/` con `combinaciones(grupos, opciones)`. Como se carga por nombre (`importlib`), los instaladores lo incluyen porque la receta de PyInstaller (`packaging/pyinstaller/nervi.spec`) suma entero ese paquete (`PAQUETES_POR_NOMBRE`). Una norma cuyo módulo quede en otro paquete que nadie importe con `import` va en esa lista; `tests/test_empaquetado.py` lo controla.
 4. `registrar(Norma(...))` en `nervi/normas.py` con su cita completa.
 5. Ejemplos resueltos publicados reproducidos con < 0,5 % y revisión de un ingeniero estructural antes de quitarle el aviso de experimental (`AGENTS.md` §4).
 

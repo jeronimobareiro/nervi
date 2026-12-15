@@ -1,4 +1,4 @@
-# 2026-12-15-01 · Plantillas de issues y regla para lo que detecta una IA
+# 2026-12-15-02 · Plantillas de issues y regla para lo que detecta una IA
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro (15/12/2026)
