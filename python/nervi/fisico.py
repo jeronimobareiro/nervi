@@ -142,8 +142,9 @@ class ModeloFisico:
         return self._ctx.ids["pisos"][piso]["nivel"]
 
     def en_piso(self, piso: int) -> dict[str, list[dict]]:
-        """Vigas y losas de un piso, y columnas y muros que llegan a él desde abajo o lo
-        atraviesan (los de varios tramos se ven en la planta de cada piso que cruzan)."""
+        """Vigas, losas y huecos de un piso, y columnas y muros que llegan a él desde
+        abajo o lo atraviesan (los de varios tramos se ven en la planta de cada piso que
+        cruzan)."""
         if piso not in self._ctx.ids["pisos"]:
             raise KeyError(f"no existe el piso {piso}")
         nivel = {p["id"]: p["nivel"] for p in self._datos["pisos"]}
@@ -158,6 +159,7 @@ class ModeloFisico:
             "vigas": [e for e in self.lista("vigas") if e["piso"] == piso],
             "losas": [e for e in self.lista("losas") if e["piso"] == piso],
             "muros": [e for e in self.lista("muros") if llega(e)],
+            "huecos": [e for e in self.lista("huecos") if e["piso"] == piso],
         }
 
     def huecos_en_piso(self, piso: int) -> list[dict]:
@@ -638,8 +640,8 @@ class ModeloFisico:
         self._probar(datos)
 
     def elementos_en_piso(self, piso: int) -> int:
-        """Cantidad de elementos que se dibujan en la planta del piso: vigas y losas del
-        piso, y columnas y muros que llegan a él desde abajo."""
+        """Cantidad de elementos que se dibujan en la planta del piso: vigas, losas y
+        huecos del piso, y columnas y muros que llegan a él desde abajo."""
         return sum(len(v) for v in self.en_piso(piso).values())
 
     def _usan_piso(self, piso: int) -> list[tuple[str, dict]]:
@@ -709,7 +711,7 @@ class ModeloFisico:
         for lista in listas:
             if lista not in ("columnas", "vigas", "losas", "muros", "huecos"):
                 raise ValueError(f"no se copia la lista {lista!r}")
-        en_origen = {**self.en_piso(origen), "huecos": self.huecos_en_piso(origen)}
+        en_origen = self.en_piso(origen)
         datos = copy.deepcopy(self._datos)
         agregados = 0
         for destino in destinos:

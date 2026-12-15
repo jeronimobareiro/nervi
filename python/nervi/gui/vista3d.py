@@ -578,6 +578,9 @@ def dibujar(
         )
     if escena.losas:
         plotter.add_mesh(_poligonos(escena.losas), color=estilo.TEXTO_3, opacity=0.08, **lineal)
+    if escena.huecos:
+        # Borde de los huecos de las losas (#148), fino como las aristas de las piezas.
+        plotter.add_mesh(_lineas(escena.huecos), color=estilo.TEXTO_3, line_width=1, **lineal)
     if escena.brazos:
         plotter.add_mesh(_lineas(escena.brazos), color=estilo.ACENTO, line_width=4, **lineal)
     if escena.diafragmas:

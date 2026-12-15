@@ -193,6 +193,44 @@ pub fn area_quitada<'a>(
     total
 }
 
+/// La parte de `poligono` (simple, convexo o no) que queda fuera de los `huecos`,
+/// como polígonos convexos antihorarios que no se superponen. Sirve para dibujar
+/// una losa con sus huecos recortados. Se triangula el polígono y a cada pieza se le
+/// resta cada triángulo de los huecos: `C \ T` (con `C` y `T` convexos) son las
+/// piezas convexas `C ∩ {g_k > 0} ∩ {g_j ≤ 0, j < k}`, con `g_k ≤ 0` el semiplano
+/// interior del lado `k` de `T`. Las piezas sin área (menos de `tol²`) se descartan.
+pub fn restar(poligono: &[P2], huecos: &[HuecoTriangulado], tol: f64) -> Vec<Vec<P2>> {
+    let mut piezas: Vec<Vec<P2>> = triangular(poligono).iter().map(|t| t.to_vec()).collect();
+    let c = caja(poligono);
+    for h in huecos.iter().filter(|h| cajas_se_tocan(&c, &h.caja)) {
+        for t in &h.triangulos {
+            let ct = caja(t);
+            let mut nuevas = Vec::with_capacity(piezas.len());
+            for pieza in piezas {
+                if !cajas_se_tocan(&caja(&pieza), &ct) {
+                    nuevas.push(pieza);
+                    continue;
+                }
+                let mut resto = pieza;
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    // Fuera del lado k: cruz(b − a, p − a) ≤ 0.
+                    let fuera = recortar(&resto, |p| cruz(resta(b, a), resta(p, a)));
+                    if fuera.len() >= 3 && area_con_signo(&fuera).abs() > tol * tol {
+                        nuevas.push(fuera);
+                    }
+                    resto = recortar(&resto, |p| -cruz(resta(b, a), resta(p, a)));
+                    if resto.len() < 3 {
+                        break;
+                    }
+                }
+            }
+            piezas = nuevas;
+        }
+    }
+    piezas
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -212,6 +250,21 @@ mod pruebas {
         let suma: f64 = t.iter().map(|x| area_con_signo(x)).sum();
         assert!((suma - 6.0).abs() < 1e-14);
         assert!(t.iter().all(|x| area_con_signo(x) > 0.0));
+    }
+
+    #[test]
+    fn restar_un_hueco_centrado() {
+        let losa = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+        let h = [HuecoTriangulado::new(&[
+            [1.0, 1.0],
+            [3.0, 1.0],
+            [3.0, 3.0],
+            [1.0, 3.0],
+        ])];
+        let piezas = restar(&losa, &h, 1e-9);
+        let suma: f64 = piezas.iter().map(|p| area_con_signo(p)).sum();
+        assert!((suma - 12.0).abs() < 1e-12);
+        assert!(piezas.iter().all(|p| area_con_signo(p) > 0.0));
     }
 
     #[test]

@@ -194,11 +194,12 @@ def geometria_planta(
             for el in en[lista]:
                 segmentos.append((tuple(el["p1"]), tuple(el["p2"])))
                 o_s.append((lista, el["id"]))
-        for losa in en["losas"]:
-            c = [tuple(q) for q in losa["contorno"]]
-            for k in range(len(c)):
-                segmentos.append((c[k], c[(k + 1) % len(c)]))
-                o_s.append(("losas", losa["id"]))
+        for lista in ("losas", "huecos"):
+            for el in en[lista]:
+                c = [tuple(q) for q in el["contorno"]]
+                for k in range(len(c)):
+                    segmentos.append((c[k], c[(k + 1) % len(c)]))
+                    o_s.append((lista, el["id"]))
     if not calco:
         return GeometriaPlanta(IndiceEnganche(puntos, segmentos), o_p, o_s)
     propios = np.asarray([(a[0], a[1], b[0], b[1]) for a, b in segmentos], dtype=float)

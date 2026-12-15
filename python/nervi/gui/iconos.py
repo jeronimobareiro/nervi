@@ -746,7 +746,8 @@ _LISTA = (
         "Modelo físico",
         '<rect x="3" y="4.5" width="18" height="15" rx="1"/>'
         '<path d="M9 9h6v6H9z" stroke-dasharray="2.2 1.6"/>',
-        "Huecos de losas y muros (#73, #86)",
+        "Herramienta Hueco y sección Huecos del árbol (#148); huecos de muros (#86)",
+        en_uso=True,
     ),
     _I(
         "escalera",

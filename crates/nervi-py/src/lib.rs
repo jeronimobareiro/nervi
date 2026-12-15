@@ -1139,6 +1139,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enganche::panos, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::panos_libres, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::areas_en_huecos, m)?)?;
+    m.add_function(wrap_pyfunction!(enganche::restar_huecos, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::vigas_entre_columnas, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::nudos_cercanos, m)?)?;
     m.add_function(wrap_pyfunction!(enganche::agrupar, m)?)?;

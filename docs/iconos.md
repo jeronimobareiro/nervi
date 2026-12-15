@@ -169,7 +169,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `losas` | Losas | en uso | Árbol del modelo físico |
 | `muros` | Muros | en uso | Árbol del modelo físico |
 | `cota_nivel` | Nivel | reservado | Cotas de piso en alzado (#73) |
-| `abertura` | Abertura en losa | reservado | Huecos de losas y muros (#73, #86) |
+| `abertura` | Abertura en losa | en uso | Herramienta *Hueco* de la etapa Modelo, sección *Huecos* del árbol (#148); huecos de muros (#86) reservado |
 | `escalera` | Escalera | reservado | Escaleras (#89) |
 | `fundacion` | Fundación | reservado | Fundaciones (#88) |
 | `pilote` | Pilotes | reservado | Fundaciones profundas (#88) |

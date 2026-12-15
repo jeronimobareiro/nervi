@@ -1,4 +1,4 @@
-# 2026-12-15-03 · Huecos en las losas: motor, formato y API
+# 2026-12-15-03 · Huecos en las losas: motor, formato, API e interfaz
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro (15/12/2026)
@@ -15,6 +15,7 @@ Suspender el issue #152 (elementos sin peso) porque lo que el caso necesitaba er
 - **Puente (PyO3).** `crates/nervi-py/src/losas.rs`: contrato `VERSION_CONTRATO_LOSAS = 2` con `huecos`, `inicio_huecos`, `grupos_huecos` y la salida `area_huecos`. `crates/nervi-py/src/enganche.rs`: `panos_libres` acepta `huecos` y `areas_en_huecos` (nueva).
 - **Formato.** `python/nervi/formato/fisico.py`: módulo `fisico` 5 con la lista `huecos` (`id`, `piso`, `contorno`, `nombre` opcional); los huecos de un mismo piso no se tocan ni se superponen. `migraciones.fisico_4_a_5` sin cambios. Archivo de referencia `tests/datos/nrv/fisico-v5.nrv` con su `.esperado.json`.
 - **API.** `python/nervi/fisico.py`: `agregar_hueco`, `huecos_en_piso`, `area_losa` neta; `mover`, `copiar`, `quitar_varios`, `quitar_piso` y `copiar_piso` llevan los huecos (copiar un piso no repite un hueco que el destino ya tiene ahí). `python/nervi/reparto.py`: pasa los huecos al motor y las áreas de `RepartoCargas` son netas. `python/nervi/generacion.py`: *Losas automáticas* respeta los huecos. `python/nervi/ia/operaciones.py` y `herramientas.py`: operación `agregar_hueco` para agentes.
+- **Interfaz** (maqueta aprobada el 15/12/2026, `gui/huecos/` en los archivos del proyecto). `python/nervi/gui/dibujo.py`: herramienta **Hueco** (`huecos`, ícono `abertura`) al lado de Losa; clic dentro de un paño sin losa cerrado por vigas y muros (el paño entero es hueco) o, dentro de una losa, vértice por vértice; un Ctrl+Z por hueco; mover y copiar llevan los huecos. `python/nervi/gui/edificio.py`: en la planta el hueco va con contorno continuo y cruz en diagonal, sin el relleno de la losa, con su nombre y área (convención de los planos de estructura, P10); se elige antes que la losa que lo rodea; sección *Huecos* del árbol, pestaña *Huecos* de las tablas (Modelo), Propiedades con nombre, contorno y área, y *Copiar de* del gestor de plantas. `seleccion.py` y `enganche.py`: los huecos entran en la elección con ventana y en el enganche. `escena3d.py` y `vista3d.py`: la losa se dibuja sin el hueco, en piezas convexas que calcula `nervi_core::huecos::restar` (puente `restar_huecos`), con el borde del hueco. `ModeloFisico.en_piso` devuelve también los huecos del piso.
 - **Banco de tiempos.** `scripts/medir_reparto.py --huecos` pone un hueco en L en cada losa.
 - Fuera del repositorio: el issue #152 se cerró como «no planificado» con la explicación de la persona y un enlace a #148.
 
@@ -22,10 +23,11 @@ Suspender el issue #152 (elementos sin peso) porque lo que el caso necesitaba er
 
 - `crates/nervi-core/tests/huecos_losas.rs` (nuevo): hueco centrado en una losa cuadrada (cada viga recibe su triángulo menos 1 m², contado a mano, y el ancho en cada abscisa), hueco en L no convexo en una esquina (las vigas lejanas no cambian; las cercanas pierden 1,5 m² cada una), hueco sobre la viga entre dos losas y hueco de otro piso que no toca, hueco que tapa la losa entera, triangulación de una U y área dentro de un hueco, y *Losas automáticas* con huecos. Un hueco lejos de la losa deja las piezas iguales bit a bit.
 - `tests/test_huecos.py` (nuevo): descuento de área, peso propio, permanente y sobrecarga con equilibrio exacto; la reacción vertical del modelo de cálculo baja lo que pesaba la parte del hueco; huecos que se tocan, se cortan a sí mismos o están en un piso que no existe no entran; mover, copiar, copiar piso, quitar y quitar piso; *Losas automáticas*; operación del agente.
+- `tests/test_gui_huecos.py` (nuevo): herramienta Hueco en un paño sin losa y dentro de una losa, Ctrl+Z, elección, árbol, tablas, borrar y la losa con hueco en 3D (área de las piezas). `huecos::restar` con su prueba en Rust.
 - `tests/test_formato_compatibilidad.py`: `fisico-v5.nrv` se abre y da las mismas áreas netas, totales, resultantes, reacciones y desplazamientos; `fisico-v4.nrv` se migra a 5 sin cambios (la prueba de `fisico-v4.nrv` ahora espera esa migración). `tests/test_fisico.py`, `tests/test_reparto.py` y `tests/test_edificio_calculo.py` esperaban la versión 4 del módulo al guardar: ahora la 5.
 - **Exactitud.** Comparación cruzada contra `main`: el reparto del edificio de 10 x 10 vanos y 20 pisos (20 000 tramos), el de `examples/edificio_fisico.py` y los arreglos completos de sus modelos de cálculo dan **los mismos números bit a bit** sin huecos.
 - **Tiempos** (`scripts/medir_reparto.py`, 2000 losas y 4400 vigas, mejor de 15): antes 0,015 a 0,017 s, después 0,015 a 0,018 s sin huecos (lo mismo, dentro del ruido) y 0,022 s con 2000 huecos en L. `scripts/medir_modelo_calculo.py`: generar el modelo, 0,123 s antes y 0,125 s después.
-- `cargo fmt`, `cargo clippy -D warnings`, `cargo test -p nervi-core`, `pytest` (888 pruebas), `ruff`, `mypy` y `verificar_bitacora.py`.
+- `cargo fmt`, `cargo clippy -D warnings`, `cargo test -p nervi-core`, `pytest` (891 pruebas), `ruff`, `mypy` y `verificar_bitacora.py`.
 
 ## Decisiones tomadas
 
@@ -34,7 +36,7 @@ Suspender el issue #152 (elementos sin peso) porque lo que el caso necesitaba er
 - **Reparto con la losa llena menos el hueco.** Las zonas tributarias se arman como si la losa fuera llena y se les resta la parte del hueco: cada punto que tiene losa sigue yendo a su borde apoyado más cercano, que es el método de las áreas tributarias que ya usa Nervi. Los bordes del hueco no se toman como apoyos (quedaría una losa no convexa, que el reparto todavía no hace).
 - **Los huecos de un piso no se tocan.** Así las áreas que quitan se suman sin contar dos veces; dos huecos pegados se declaran como uno solo. Lo controla el formato, en Python, con las pruebas de segmentos que ya usaba el contorno de las losas.
 - **Sin elementos sin peso.** Se mantiene que todo material tiene peso específico mayor que cero; el #152 se cerró.
-- **La herramienta de dibujo va aparte.** La interfaz (herramienta *Hueco* en la etapa Modelo con el ícono `abertura`, el hueco en la planta y en la vista 3D) espera la muestra visual y el visto bueno de la persona, según las reglas de diseño.
+- **Interfaz según la muestra aprobada.** Con *Hueco*, el clic dentro de un paño lo llena solo si ahí no hay losa (la caja de una escalera cerrada por vigas); dentro de una losa, el primer clic empieza el contorno, porque si no, no habría forma de dibujar un hueco dentro de un paño con losa.
 
 ## Documentación actualizada
 
@@ -44,15 +46,16 @@ Suspender el issue #152 (elementos sin peso) porque lo que el caso necesitaba er
 - `docs/glosario.md`: «hueco».
 - `docs/agentes-ia.md`: operación `agregar_hueco`.
 - `tests/datos/nrv/README.md`: `fisico-v5.nrv` y su `.esperado.json`.
-- README, CONTRIBUTING, AGENTS y el sitio no cambian: todavía no hay nada nuevo en la interfaz que un usuario pueda usar. La hoja de ruta no se toca sin el visto bueno de la persona.
+- `docs/interfaz.md`: barra de dibujo y registro de la herramienta *Hueco*. `docs/iconos.md`: `abertura` en uso.
+- `README.md` y sus traducciones, `sitio/index.md` y sus traducciones: huecos en las losas.
+- CONTRIBUTING y AGENTS no cambian (no hay reglas nuevas). La hoja de ruta no se toca sin el visto bueno de la persona.
 
 ## Pendiente y problemas conocidos
 
-- Herramienta *Hueco* en la interfaz (etapa Modelo), dibujo del hueco en la planta (con la cruz de las aberturas) y en la vista 3D: espera la muestra visual.
 - Losas no convexas alrededor de un hueco con vigas de borde: el reparto todavía no las reparte (sigue en #148). Con los huecos, se puede dejar la losa entera entre las vigas del paño y declarar el hueco adentro.
 - Vigas en el borde de un hueco dentro de una losa: no reciben carga de esa losa (los bordes del hueco no son apoyos).
 - El diafragma rígido del piso no tiene en cuenta los huecos.
 
 ## Para quien siga
 
-- Leé la documentación de `nervi_core::losas` (§Huecos) y `nervi_core::huecos`. La interfaz empieza por la muestra visual de la herramienta *Hueco* (docs/interfaz.md §5 *Dónde va algo nuevo*).
+- Leé la documentación de `nervi_core::losas` (§Huecos) y `nervi_core::huecos`. Lo que sigue en #148 es repartir losas no convexas y tomar como apoyo las vigas en el borde de un hueco.
