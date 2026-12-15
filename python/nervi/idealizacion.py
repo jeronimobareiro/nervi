@@ -10,8 +10,11 @@ están en Rust (``nervi_core::idealizacion``); este módulo arma los datos, pone
 secciones y los materiales y guarda de qué elemento físico sale cada barra, para
 devolverle los resultados.
 
-Casos de carga: ``D`` (peso propio de losas y barras más la permanente de las losas)
-y ``L`` (sobrecarga).
+Casos de carga (:data:`CASOS`): ``D`` (peso propio de losas y barras más la
+permanente de las losas) y ``L`` (sobrecarga) siempre; y, si el edificio los tiene
+(issue #150), ``Lr`` (sobrecarga de cubierta de las losas), ``S`` (nieve de las
+losas), ``H`` (empuje de suelo sobre los muros) y ``Wx`` y ``Wy`` (fuerzas de viento
+de cada piso en su diafragma). :func:`casos_de` dice cuáles tiene un edificio.
 
 Provisorio hasta las láminas (Fase 6): un muro es una columna ancha equivalente
 sobre su centro, y una viga apoyada en todo su largo sobre un muro no es una barra:
@@ -37,8 +40,21 @@ from .modelo3d import Modelo3D, ResultadoCaso3D, Resultados3D
 from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA
 from .secciones import circular, rectangular
 
-#: Casos del modelo generado y de qué casos del reparto de las losas salen.
-CASOS = {"D": ("peso_propio", "permanente"), "L": ("sobrecarga",)}
+#: Casos que puede tener el modelo generado y de qué casos del reparto de las losas
+#: salen (``H``, ``Wx`` y ``Wy`` no vienen de las losas: ver :func:`generar`).
+CASOS: dict[str, tuple[str, ...]] = {
+    "D": ("peso_propio", "permanente"),
+    "L": ("sobrecarga",),
+    "Lr": ("techo",),
+    "S": ("nieve",),
+    "H": (),
+    "Wx": (),
+    "Wy": (),
+}
+#: Tipo de carga de cada caso (:data:`nervi.design.combinaciones.TIPOS_CARGA`).
+TIPOS_CASO = {"D": "D", "L": "L", "Lr": "Lr", "S": "S", "H": "H", "Wx": "W", "Wy": "W"}
+#: Casos que el modelo generado tiene siempre, aunque no tengan cargas.
+CASOS_BASE = ("D", "L")
 #: Peso específico del acero estructural, kN/m³ (EN 1991-1-1, Anexo A, Tabla A.4).
 PESO_ACERO = 78.5
 #: Coeficientes de Poisson ``nu`` para ``G = E / (2 (1 + nu))``: hormigón 0.2 (ACI
@@ -47,22 +63,65 @@ POISSON = {"hormigon": 0.2, "acero": 0.3}
 TIPOS = ("columnas", "muros", "vigas")
 
 
-def combinaciones(norma: str = "ASCE 7-16") -> dict[str, dict[str, float]]:
+def casos_de(mf) -> list[str]:
+    """Casos del modelo generado desde ``mf`` (:class:`nervi.fisico.ModeloFisico` o
+    el diccionario de ``fisico.json``), en
+    el orden de :data:`CASOS`: ``D`` y ``L`` siempre y los demás solo si alguna carga
+    del edificio los usa (``techo`` o ``nieve`` de pisos o losas distintos de cero,
+    ``viento`` de un piso o ``empuje`` de un muro). Así un edificio sin esas cargas
+    tiene los mismos casos y combinaciones que antes del issue #150.
+
+    >>> from nervi.fisico import ModeloFisico
+    >>> mf = ModeloFisico()
+    >>> _ = mf.agregar_piso("Techo", 3.0, techo=0.96, viento=(12.0, 0.0))
+    >>> casos_de(mf)
+    ['D', 'L', 'Lr', 'Wx']
+    """
+    datos = mf if isinstance(mf, dict) else mf._datos  # solo lectura
+    hay = set(CASOS_BASE)
+    for lista in ("pisos", "losas"):
+        for el in datos.get(lista, ()):
+            if el.get("techo"):
+                hay.add("Lr")
+            if el.get("nieve"):
+                hay.add("S")
+    for p in datos.get("pisos", ()):
+        fx, fy = p.get("viento") or (0.0, 0.0)
+        if fx:
+            hay.add("Wx")
+        if fy:
+            hay.add("Wy")
+    if any(any(m.get("empuje") or ()) for m in datos.get("muros", ())):
+        hay.add("H")
+    return [c for c in CASOS if c in hay]
+
+
+def combinaciones(
+    norma: str = "ASCE 7-16", casos: list[str] | tuple[str, ...] = CASOS_BASE
+) -> dict[str, dict[str, float]]:
     """Combinaciones de resistencia con que se calcula el edificio, generadas con la
-    norma de cargas ``norma`` (:mod:`nervi.normas`) para sus casos ``D`` y ``L``
-    (sin cargas de techo, viento ni sismo). Con ASCE 7-16: §2.3.1 (1) ``1.4D`` y
-    (2) ``1.2D + 1.6L``.
+    norma de cargas ``norma`` (:mod:`nervi.normas`) para sus ``casos`` (por omisión
+    ``D`` y ``L``; los de un edificio los da :func:`casos_de`). Con ASCE 7-16 y solo ``D``
+    y ``L``: §2.3.1 (1) ``1.4D`` y (2) ``1.2D + 1.6L``. ``Lr`` y ``S`` son cargas de
+    cubierta, ``Wx`` y ``Wy`` viento (cada uno en los dos sentidos) y ``H`` empuje de
+    suelo, con su factor cuando suma y cuando se opone
+    (:func:`nervi.design.combinaciones.generar`).
 
     >>> combinaciones()
     {'2.3.1(1): 1.4·D': {'D': 1.4}, '2.3.1(2): 1.2·D + 1.6·L': {'D': 1.2, 'L': 1.6}}
+    >>> list(combinaciones(casos=["D", "L", "H"]))[:2]
+    ['2.3.1(1): 1.4·D + 1.6·H', '2.3.1(1): 1.4·D + 0.9·H']
     """
     import warnings
 
     from .design import combinaciones as _comb
 
+    for c in casos:
+        if c not in CASOS:
+            raise ValueError(f"caso {c!r} desconocido; válidos {tuple(CASOS)}")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", _comb.ModuloExperimentalWarning)
-        combs = _comb.generar({c: c for c in CASOS}, norma=norma)
+        combs = _comb.generar({c: TIPOS_CASO[c] for c in casos}, norma=norma)
     return _comb.como_diccionario(combs)
 
 
@@ -151,9 +210,13 @@ class AvisoModelo:
 class ModeloCalculo:
     """Modelo de cálculo generado: el :class:`Modelo3D` y de dónde sale cada barra."""
 
-    def __init__(self, modelo, origenes, nudos, apoyos, maestros, niveles, avisos, longitud):
+    def __init__(
+        self, modelo, origenes, nudos, apoyos, maestros, niveles, avisos, longitud, casos=CASOS_BASE
+    ):
         #: El pórtico espacial, listo para :meth:`Modelo3D.resolver` o ``modal``.
         self.modelo: Modelo3D = modelo
+        #: Casos de carga del modelo, en el orden de :data:`CASOS` (:func:`casos_de`).
+        self.casos: list[str] = list(casos)
         #: ``origenes[barra]``: el elemento físico y el tramo de su eje.
         self.origenes: list[OrigenBarra] = origenes
         #: Coordenadas de los nudos (sin los maestros de los diafragmas).
@@ -178,15 +241,15 @@ class ModeloCalculo:
         n_estaciones: int = 11,
         envolvente: bool = False,
     ):
-        """Resuelve los casos ``D`` y ``L`` y las ``combinaciones`` (``{nombre:
-        {caso: factor}}``; por omisión las de :func:`combinaciones`) en Rust, en una
-        sola llamada. Los resultados de una combinación se piden con
+        """Resuelve los casos (:attr:`casos`) y las ``combinaciones`` (``{nombre:
+        {caso: factor}}``; por omisión las de :func:`combinaciones` con los casos del
+        modelo) en Rust, en una sola llamada. Los resultados de una combinación se piden con
         ``res[nombre]`` como los de un caso y sus diagramas son exactos
         (:meth:`nervi.Modelo3D.resolver`). Con ``envolvente=True`` calcula además
         la envolvente de las combinaciones en la misma llamada, para
         :meth:`envolvente`."""
         if combinaciones is None:
-            combinaciones = globals()["combinaciones"]()
+            combinaciones = globals()["combinaciones"](casos=self.casos)
         return self.modelo.resolver(
             n_estaciones, combinaciones=combinaciones, envolvente=envolvente
         )
@@ -360,7 +423,9 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
 
     # Cargas lineales (kN/m del reparto -> kN por unidad de longitud del modelo).
     reparto = mf.repartir_cargas()
-    casos = list(CASOS)
+    casos = casos_de(mf)
+    # Casos que vienen del reparto de las losas (los demás no tienen cargas de losa).
+    de_losas = [c for c in casos if CASOS[c]]
     piezas, lineales = reparto._piezas, reparto._lineales
     fila_viga = {v["id"]: k for k, v in enumerate(vigas)}
     fila_muro = {m["id"]: k for k, m in enumerate(muros)}
@@ -381,12 +446,15 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
     orden_casos = list(reparto.casos)
     f_cargas = (
         np.stack(
-            [lineales[:, [orden_casos.index(x) for x in CASOS[c]], :].sum(axis=1) for c in casos],
+            [
+                lineales[:, [orden_casos.index(x) for x in CASOS[c]], :].sum(axis=1)
+                for c in de_losas
+            ],
             axis=1,
         )
         * a_m
         if len(piezas)
-        else np.zeros((0, len(casos), 2))
+        else np.zeros((0, len(de_losas), 2))
     )
     props: dict[int, dict] = {}
     areas: dict[tuple[str, int], float] = {}
@@ -413,8 +481,8 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         largos = np.hypot(f_viga[:, 2] - f_viga[:, 0], f_viga[:, 3] - f_viga[:, 1])
         n = len(vigas)
         pp = np.column_stack([np.zeros(n), np.arange(n), np.zeros(n), np.zeros(n), largos])
-        q = np.zeros((n, len(casos), 2))
-        q[:, casos.index("D"), :] = w[:, None]
+        q = np.zeros((n, len(de_losas), 2))
+        q[:, de_losas.index("D"), :] = w[:, None]
         f_tramos = np.vstack([f_tramos, pp])
         f_cargas = np.concatenate([f_cargas, q])
     if tol is None:
@@ -525,7 +593,7 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
     cb = s["cargas_barra"]
     if len(cb):
         filas = np.zeros((len(cb), 12))
-        indices = np.array([m._indice_caso(c) for c in casos], dtype=float)
+        indices = np.array([m._indice_caso(c) for c in de_losas], dtype=float)
         filas[:, 0] = indices[cb[:, 1].astype(np.int64)]
         filas[:, 1] = cb[:, 0]
         filas[:, 2] = 2  # trapezoidal
@@ -543,7 +611,9 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         suma = np.zeros((len(unicas), 3))
         np.add.at(suma, inv, cn[:, 2:5])
         for k, (fz, mx, my) in zip(unicas.tolist(), suma.tolist(), strict=True):
-            m.carga_nodal(casos[k // n_nudos], k % n_nudos, fz=fz, mx=mx, my=my)
+            m.carga_nodal(de_losas[k // n_nudos], k % n_nudos, fz=fz, mx=mx, my=my)
+    _viento(m, datos["pisos"], maestros)
+    _empuje(m, muros, origenes, nudos, nivel, a_m)
     avisos = [
         AvisoModelo(vigas[v]["id"], None if o is None else muros[o]["id"], mot)
         for v, o, mot in s["avisos"]
@@ -557,4 +627,62 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         {p: nivel[p] for p in pisos},
         avisos,
         mf.longitud,
+        casos,
     )
+
+
+def _viento(m: Modelo3D, pisos: list[dict], maestros: dict[int, int]) -> None:
+    """Casos ``Wx`` y ``Wy``: la fuerza de viento de cada piso, ``[Fx, Fy]`` en kN, en
+    el nudo maestro de su diafragma (el centroide de los nudos del piso). El viento
+    llega al edificio por las losas, que lo reparten entre los elementos del piso
+    según su rigidez; sin losa no hay diafragma y la fuerza no tiene dónde aplicarse."""
+    for p in pisos:
+        fx, fy = p.get("viento") or (0.0, 0.0)
+        if not (fx or fy):
+            continue
+        if p["id"] not in maestros:
+            raise ValueError(
+                f"el piso {p['nombre']!r} tiene viento pero no tiene losas: sin diafragma "
+                "no hay dónde aplicar la fuerza del piso"
+            )
+        if fx:
+            m.carga_nodal("Wx", maestros[p["id"]], fx=fx)
+        if fy:
+            m.carga_nodal("Wy", maestros[p["id"]], fy=fy)
+
+
+def _empuje(
+    m: Modelo3D,
+    muros: list[dict],
+    origenes: list[OrigenBarra],
+    nudos: np.ndarray,
+    nivel: dict[int, float],
+    a_m: float,
+) -> None:
+    """Caso ``H``: el empuje del suelo sobre cada muro con ``empuje = [p_cabeza,
+    p_base]`` (kN/m²), lineal con la altura. Sobre la columna ancha equivalente es una
+    carga horizontal trapezoidal ``q(z) = p(z) · largo`` (kN/m, estática exacta),
+    perpendicular al muro y hacia la izquierda de ``p1`` → ``p2`` si es positiva."""
+    por_id = {mu["id"]: mu for mu in muros}
+    for k, o in enumerate(origenes):
+        if o.lista != "muros":
+            continue
+        mu = por_id[o.id]
+        empuje = mu.get("empuje")
+        if not empuje or not any(empuje):
+            continue
+        p_cabeza, p_base = empuje
+        z_base, z_cabeza = nivel[mu["desde"]], nivel[mu["hasta"]]
+        dx, dy = mu["p2"][0] - mu["p1"][0], mu["p2"][1] - mu["p1"][1]
+        largo = math.hypot(dx, dy)
+        nx, ny = -dy / largo, dx / largo  # normal a la izquierda del eje
+
+        # kN/m² · largo (m) = kN/m; · a_m: kN por unidad de longitud del modelo.
+        escala = largo * a_m * a_m
+        i, j = m._barras[k]["nudos"]
+        qi, qj = (
+            (p_base + (p_cabeza - p_base) * (float(nudos[n][2]) - z_base) / (z_cabeza - z_base))
+            * escala
+            for n in (i, j)
+        )
+        m.carga_trapezoidal("H", k, (qi * nx, qi * ny, 0.0), (qj * nx, qj * ny, 0.0), ejes="global")

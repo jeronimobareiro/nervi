@@ -29,6 +29,7 @@ TIPOS_CARGA: dict[str, str] = {
     "R": "lluvia",
     "W": "viento",
     "E": "sismo",
+    "H": "empuje de suelo",
 }
 
 
@@ -86,6 +87,7 @@ def generar(
     alternar_sobrecarga: bool = False,
     invertir_laterales: bool = True,
     reducir_sobrecarga: bool = False,
+    empuje_permanente: bool = True,
 ) -> list[Combinacion]:
     """Genera las combinaciones de una norma.
 
@@ -101,6 +103,11 @@ def generar(
       con los dos signos (viento y sismo en ambos sentidos).
     - ``reducir_sobrecarga`` aplica la reducción del factor de ``L`` que la norma
       permite en algunos destinos; quien la activa es responsable de que aplique.
+    - Los de tipo ``H`` (empuje de suelo) van juntos y entran en cada combinación
+      con el factor que da la norma cuando su efecto suma (1.6 en ASCE 7-16 §2.3.1 y
+      ACI 318-19 §5.3.8) y con el que da cuando se opone: 0.9 si es permanente
+      (``empuje_permanente=True``, lo habitual en un muro de sótano) o 0 si no lo es.
+      La envolvente elige la que manda en cada esfuerzo.
     - ``estados`` elige ``"resistencia"``, ``"servicio"`` o ambos.
 
     Se omiten combinaciones repetidas.
@@ -127,6 +134,7 @@ def generar(
         "alternar_sobrecarga": alternar_sobrecarga,
         "invertir_laterales": invertir_laterales,
         "reducir_sobrecarga": reducir_sobrecarga,
+        "empuje_permanente": empuje_permanente,
     }
     salida: list[Combinacion] = []
     vistos: set[tuple] = set()

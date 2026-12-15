@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``edificio`` del formato ``.nrv`` (``edificio.json``, versión 1).
+"""Módulo ``edificio`` del formato ``.nrv`` (``edificio.json``, versión 2).
 
 Guarda cómo se calcula el modelo generado desde el edificio (tarea C4, #74 y #21
 en 3D): las **combinaciones** propias del edificio y los datos del **análisis
 modal**. Va aparte de ``fisico.json`` (lo que es el edificio) y de
 ``modelo.json`` (el pórtico plano). Todo es opcional: sin ``combinaciones`` se
 usan las de la norma de cargas del proyecto y sin ``modal``, la masa que indica
-esa norma y 12 modos (``docs/formato-nrv.md`` §4g).
+esa norma y 12 modos (``docs/formato-nrv.md`` §4g). La versión 2 admite en las
+combinaciones y en la masa los casos ``Lr``, ``S``, ``H``, ``Wx`` y ``Wy`` (#150).
 
 >>> validar({"combinaciones": [{"nombre": "1.2D+1.6L", "factores": {"D": 1.2, "L": 1.6}}]})
 >>> validar({"modal": {"masa": {"D": 1.0, "L": 0.25}, "n_modos": 6}})
@@ -21,7 +22,7 @@ from .errores import FormatoError
 
 MIEMBRO = "edificio.json"
 #: Casos de carga del modelo generado desde el edificio (``nervi.idealizacion.CASOS``).
-CASOS = ("D", "L")
+CASOS = ("D", "L", "Lr", "S", "H", "Wx", "Wy")
 ESTADOS = ("resistencia", "servicio")
 MAX_NOMBRE = 100
 MAX_MODOS = 1000

@@ -71,10 +71,12 @@ MODULOS: dict[str, Modulo] = {
     # muros. Solo si el proyecto lo tiene; no cambia el modelo analítico.
     # Versión 3: vínculo con la fundación de columnas y muros y articulaciones en los
     # extremos de vigas y columnas (C4). Migración en migraciones.py.
-    "fisico": Modulo("fisico", 4, (_fisico.MIEMBRO,), requerido=False),
+    # Versión 5: casos Lr, S, W y H (techo, nieve, viento por piso y empuje en muros, #150).
+    "fisico": Modulo("fisico", 5, (_fisico.MIEMBRO,), requerido=False),
     # Cálculo del edificio (C4): combinaciones propias y datos del análisis modal del
     # modelo generado. Solo si el proyecto los tiene.
-    "edificio": Modulo("edificio", 1, (_edificio.MIEMBRO,), requerido=False),
+    # Versión 2: las combinaciones y la masa admiten los casos Lr, S, H, Wx y Wy (#150).
+    "edificio": Modulo("edificio", 2, (_edificio.MIEMBRO,), requerido=False),
     # Calcos del edificio (Idea 5, M30): capas de un DXF que se ven detrás de una planta
     # para dibujar encima. Solo si el proyecto tiene alguno.
     "calco": Modulo("calco", 1, (_calco.MIEMBRO,), requerido=False),

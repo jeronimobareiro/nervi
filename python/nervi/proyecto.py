@@ -502,9 +502,7 @@ class Proyecto:
         """Casos y combinaciones disponibles para mostrar (en un edificio, los del
         modelo de cálculo generado)."""
         if self.es_edificio:
-            from .idealizacion import CASOS
-
-            return [*self.combinaciones_edificio(), *CASOS]
+            return [*self.combinaciones_edificio(), *self.casos_edificio()]
         m = self.modelo
         nombres = [c["nombre"] for c in m.get("combinaciones", [])]
         nombres += [c["nombre"] for c in m["casos"]]
@@ -748,9 +746,9 @@ class Proyecto:
         return avisos
 
     def calcular_edificio(self) -> None:
-        """Genera el modelo de cálculo del edificio y lo resuelve con sus casos ``D`` y
-        ``L`` y las combinaciones de :meth:`combinaciones_edificio`, todo en Rust y en
-        una sola llamada. Lanza ``ValueError``, ``MecanismoError`` o
+        """Genera el modelo de cálculo del edificio y lo resuelve con sus casos
+        (:meth:`casos_edificio`) y las combinaciones de :meth:`combinaciones_edificio`,
+        todo en Rust y en una sola llamada. Lanza ``ValueError``, ``MecanismoError`` o
         ``CondicionamientoError``."""
         mc = self.modelo_calculo()
         self.resultados_edificio = mc.resolver(self.combinaciones_edificio())
@@ -821,10 +819,19 @@ class Proyecto:
         self._avisar("archivo")
         self._avisar("resultados")
 
+    def casos_edificio(self) -> list[str]:
+        """Casos de carga del modelo generado desde el edificio: ``D`` y ``L`` y los de
+        cubierta, nieve, empuje y viento que el edificio tenga
+        (:func:`nervi.idealizacion.casos_de`)."""
+        from .idealizacion import casos_de
+
+        return casos_de(self.doc.fisico or {})
+
     def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
         """Combinaciones del edificio: las propias de ``edificio.json`` si las tiene
         (las de resistencia y de servicio, en su orden) o, si no, las generadas con la
-        norma de cargas del proyecto (``diseno.json`` → ``normas.cargas``; ver
+        norma de cargas del proyecto (``diseno.json`` → ``normas.cargas``) para los
+        casos que tiene el edificio (:meth:`casos_edificio`; ver
         :func:`nervi.idealizacion.combinaciones`)."""
         propias = self.edificio.get("combinaciones")
         if propias is not None:
@@ -832,7 +839,7 @@ class Proyecto:
         from . import normas
         from .idealizacion import combinaciones
 
-        return combinaciones(normas.activas(self.diseno)["cargas"].id)
+        return combinaciones(normas.activas(self.diseno)["cargas"].id, self.casos_edificio())
 
     def masa_edificio(self) -> dict[str, float]:
         """Factores de los casos que dan la masa del análisis modal del edificio: los
