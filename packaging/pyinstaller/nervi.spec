@@ -20,11 +20,18 @@ ICONO = os.path.abspath(os.environ["NERVI_ICONO"]) if os.environ.get("NERVI_ICON
 datos = collect_data_files("nervi")
 if importlib.util.find_spec("pyvista") is not None:
     datos += collect_data_files("pyvista")
-ocultos = ["nervi.memoria.pdf"]
+# Paquetes de Nervi que se importan por nombre (importlib) y que PyInstaller no ve
+# al seguir los import: las normas del registro de nervi/normas.py. Se incluyen
+# enteros, así una norma nueva entra sola. tests/test_empaquetado.py lo controla.
+PAQUETES_POR_NOMBRE = ["nervi.design.normas"]
+ocultos_nervi = [m for p in PAQUETES_POR_NOMBRE for m in collect_submodules(p)]
+ocultos = ["nervi.memoria.pdf", *ocultos_nervi]
 # El SDK de MCP carga partes de sí mismo por nombre; se incluye entero salvo su
 # línea de comandos (necesita typer, que no se usa).
-ocultos_mcp = collect_submodules("mcp", filter=lambda n: not n.startswith("mcp.cli")) + [
-    "nervi.ia.servidor"
+ocultos_mcp = [
+    *collect_submodules("mcp", filter=lambda n: not n.startswith("mcp.cli")),
+    "nervi.ia.servidor",
+    *ocultos_nervi,
 ]
 
 ventana = Analysis(  # noqa: F821
