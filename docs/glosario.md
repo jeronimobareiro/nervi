@@ -273,6 +273,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | barra lateral de menús (`riel`) | side menu bar (icon rail) | barra lateral de menus | боковая панель меню |
 | proyectos recientes (`recientes`) | recent projects | projetos recentes | недавние проекты |
 | diámetros permitidos para columnas (`diametros_columna`) | allowed column bar sizes | bitolas permitidas para pilares | допустимые диаметры для колонн |
+| caso de modelado, brecha, sonda (`docs/casos/`, `brechas.json`, `scripts/informe_brechas.py`): requisito de un proyecto que Nervi no permite cargar, y la prueba chica que dice si ya lo permite | modeling case, gap, probe | caso de modelagem, lacuna, sonda | модельный пример, пробел, проверка (зонд) |
+| recurso provisorio: elemento o dato inventado para cargar algo que falta (por ejemplo una banda sin peso) | workaround | recurso provisório | обходное решение |
 | datos del proyecto, carátula (`proyecto.json`, `para_caratula`) | project data, cover page | dados do projeto, capa | данные проекта, титульный лист |
 | banco de tiempos (`scripts/medir_diseno.py`), pórtico de referencia | benchmark, reference frame | benchmark, pórtico de referência | замер времени, эталонная рама |
 | comparación cruzada (`test_columna_rust.py`) | cross-check test | comparação cruzada | перекрёстная проверка |
