@@ -1,4 +1,4 @@
-# 2026-12-15-03 · Casos Lr, S, H y W del edificio y sus combinaciones
+# 2026-12-15-04 · Casos Lr, S, H y W del edificio y sus combinaciones
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro (15/12/2026)
