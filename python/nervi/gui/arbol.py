@@ -68,6 +68,8 @@ NOMBRES_CASO = {
     "L": "Sobrecarga",
     "LR": "Sobrecarga de techo",
     "W": "Viento",
+    "WX": "Viento en X",
+    "WY": "Viento en Y",
     "E": "Sismo",
     "S": "Nieve",
     "R": "Lluvia",

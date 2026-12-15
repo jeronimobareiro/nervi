@@ -42,6 +42,9 @@ def test_losa_rectangular_contra_calculo_a_mano():
         "peso_propio": pytest.approx(0.15 * PESO_HORMIGON),
         "permanente": 1.0,
         "sobrecarga": 2.0,
+        # Sin techo ni nieve en el piso ni en la losa (issue #150): cero.
+        "techo": 0.0,
+        "nieve": 0.0,
     }
     # Vigas largas: trapecio de 8 m²; cortas: triángulo de 4 m².
     for viga, area in ((1, 8.0), (2, 4.0), (3, 8.0), (4, 4.0)):

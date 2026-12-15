@@ -111,6 +111,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | peso propio (`peso_propio`) | self-weight | peso próprio | собственный вес |
 | carga permanente (`permanente`) | superimposed dead load | carga permanente | постоянная нагрузка |
 | sobrecarga de uso (`sobrecarga`) | live load | sobrecarga de utilização | полезная (временная) нагрузка |
+| sobrecarga de techo o de cubierta (`techo`, caso `Lr`) | roof live load | sobrecarga de cobertura | временная нагрузка на покрытие |
+| nieve (`nieve`, caso `S`) | snow load | neve | снеговая нагрузка |
+| viento (`viento`, casos `Wx` y `Wy`) | wind load | vento | ветровая нагрузка |
+| empuje de suelo (`empuje`, caso `H`) | lateral earth pressure | empuxo de terra | боковое давление грунта |
 | peso específico (`peso`) | unit weight | peso específico | удельный вес |
 | cargas por planta | floor loads | cargas por pavimento | нагрузки на этаж |
 | área tributaria, zona tributaria (`area_tributaria`, `ZonaTributaria`) | tributary area | área de influência | грузовая площадь |

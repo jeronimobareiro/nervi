@@ -297,13 +297,26 @@ class ModeloFisico:
         *,
         permanente: float | None = None,
         sobrecarga: float | None = None,
+        techo: float | None = None,
+        nieve: float | None = None,
+        viento: Sequence[float] | None = None,
     ) -> int:
-        """Piso con su ``nivel`` (cota de la cara superior de la losa). ``permanente``
-        y ``sobrecarga`` (kN/m²) son las cargas de superficie de sus losas, salvo las
-        que den las suyas (:mod:`nervi.reparto`)."""
+        """Piso con su ``nivel`` (cota de la cara superior de la losa). ``permanente``,
+        ``sobrecarga``, ``techo`` (sobrecarga de cubierta, caso ``Lr``) y ``nieve``
+        (caso ``S``), en kN/m², son las cargas de superficie de sus losas, salvo las que
+        den las suyas (:mod:`nervi.reparto`). ``viento`` es ``(Fx, Fy)``: las fuerzas
+        horizontales del viento en ese nivel, en kN (casos ``Wx`` y ``Wy``)."""
         return self._agregar(
             "pisos",
-            {"nombre": nombre, "nivel": nivel, "permanente": permanente, "sobrecarga": sobrecarga},
+            {
+                "nombre": nombre,
+                "nivel": nivel,
+                "permanente": permanente,
+                "sobrecarga": sobrecarga,
+                "techo": techo,
+                "nieve": nieve,
+                "viento": None if viento is None else [float(f) for f in viento],
+            },
         )
 
     def agregar_eje(self, nombre: str, p1: Punto, p2: Punto) -> int:
@@ -435,10 +448,13 @@ class ModeloFisico:
         tipo: str | None = None,
         permanente: float | None = None,
         sobrecarga: float | None = None,
+        techo: float | None = None,
+        nieve: float | None = None,
     ) -> int:
         """Losa del ``piso`` con su ``contorno`` en planta (polígono simple, sin repetir
         el primer punto) y ``espesor`` en mm. ``tipo`` por omisión ``"maciza"``.
-        ``permanente`` y ``sobrecarga`` (kN/m²) reemplazan a las del piso."""
+        ``permanente``, ``sobrecarga``, ``techo`` y ``nieve`` (kN/m²) reemplazan a las
+        del piso."""
         return self._agregar(
             "losas",
             {
@@ -450,6 +466,8 @@ class ModeloFisico:
                 "tipo": tipo,
                 "permanente": permanente,
                 "sobrecarga": sobrecarga,
+                "techo": techo,
+                "nieve": nieve,
             },
         )
 
@@ -483,10 +501,13 @@ class ModeloFisico:
         nombre: str | None = None,
         apoyo: str | None = None,
         resortes: Sequence[float] | None = None,
+        empuje: Sequence[float] | None = None,
     ) -> int:
         """Muro sobre el eje ``p1``-``p2`` (planta) entre los pisos ``desde`` y
         ``hasta``, de ``espesor`` en mm. ``apoyo`` y ``resortes``: el vínculo con la
-        fundación, como en :meth:`agregar_columna`."""
+        fundación, como en :meth:`agregar_columna`. ``empuje`` es ``(p_cabeza,
+        p_base)``: la presión del suelo en kN/m² arriba y abajo del muro (caso ``H``),
+        positiva hacia la izquierda del eje ``p1`` → ``p2``."""
         return self._agregar(
             "muros",
             {
@@ -499,6 +520,7 @@ class ModeloFisico:
                 "material": material,
                 "apoyo": apoyo,
                 "resortes": None if resortes is None else [float(k) for k in resortes],
+                "empuje": None if empuje is None else [float(p) for p in empuje],
             },
         )
 

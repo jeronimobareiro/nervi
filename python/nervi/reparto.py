@@ -16,6 +16,9 @@ Cargas de cada losa, en kN/m² (``docs/formato-nrv.md`` §4f):
 - ``permanente``: la que se suma al peso propio (pisos, contrapiso, cielorraso,
   tabiques repartidos). La de la losa, si la tiene, si no la de su piso.
 - ``sobrecarga``: la de uso, con la misma regla.
+- ``techo``: la sobrecarga de cubierta (caso ``Lr`` del modelo generado), con la
+  misma regla.
+- ``nieve``: la carga de nieve sobre la cubierta (caso ``S``), con la misma regla.
 
 Las cargas lineales salen en kN/m y las abscisas en la unidad de longitud del modelo
 físico, medidas desde ``p1`` de la viga o del muro.
@@ -55,7 +58,7 @@ from . import _core
 from .formato import fisico as _formato
 
 #: Casos de carga del reparto, en este orden.
-CASOS = ("peso_propio", "permanente", "sobrecarga")
+CASOS = ("peso_propio", "permanente", "sobrecarga", "techo", "nieve")
 #: Peso específico del hormigón armado cuando el material no da el suyo (kN/m³).
 #: Valor usual de los reglamentos (por ejemplo CIRSOC 101-2005, tabla 1; ASCE 7-22,
 #: tabla C3.1-2 da 23,6 para el hormigón simple sin armadura).
@@ -248,6 +251,8 @@ def cargas_losa(mf, losa: dict) -> dict[str, float]:
         "peso_propio": losa["espesor"] * 1e-3 * peso,
         "permanente": losa.get("permanente", piso.get("permanente", 0.0)),
         "sobrecarga": losa.get("sobrecarga", piso.get("sobrecarga", 0.0)),
+        "techo": losa.get("techo", piso.get("techo", 0.0)),
+        "nieve": losa.get("nieve", piso.get("nieve", 0.0)),
     }
 
 

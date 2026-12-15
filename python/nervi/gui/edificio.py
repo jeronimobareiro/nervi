@@ -91,9 +91,23 @@ CASOS_VISTA = {
     "peso_propio": "Peso propio",
     "permanente": "Permanente",
     "sobrecarga": "Sobrecarga",
+    "techo": "Techo (Lr)",
+    "nieve": "Nieve (S)",
 }
 #: Abreviatura de cada caso en los rótulos de la planta.
-ABREV = {"peso_propio": "PP", "permanente": "D", "sobrecarga": "L"}
+ABREV = {"peso_propio": "PP", "permanente": "D", "sobrecarga": "L", "techo": "Lr", "nieve": "S"}
+#: Casos del reparto que se muestran siempre; los demás (cubierta y nieve, #150) solo
+#: si alguna losa los tiene.
+CASOS_SIEMPRE = ("peso_propio", "permanente", "sobrecarga")
+
+
+def casos_con_carga(reparto: RepartoCargas) -> tuple[str, ...]:
+    """Casos del reparto que se muestran: los de :data:`CASOS_SIEMPRE` y los demás si
+    alguna losa repartida los tiene."""
+    return tuple(
+        c for c in CASOS if c in CASOS_SIEMPRE or any(q[c] for q in reparto.cargas_losa.values())
+    )
+
 
 #: Listas que se dibujan en la planta de un piso.
 ELEMENTOS = ("columnas", "vigas", "losas", "muros", "huecos")
@@ -706,7 +720,12 @@ class PlantaEdificio(Navegable, QWidget):
             texto = f"Maciza · e = {_medida(losa['espesor'])} cm · {area:.1f} {mf.longitud}²"
             if reparto is not None:
                 q = reparto.cargas_losa[losa["id"]]
-                texto = " · ".join(f"{ABREV[c]} {_kn(q[c], 2)}" for c in CASOS) + " kN/m²"
+                texto = (
+                    " · ".join(
+                        f"{ABREV[c]} {_kn(q[c], 2)}" for c in CASOS if c in CASOS_SIEMPRE or q[c]
+                    )
+                    + " kN/m²"
+                )
                 if losa["id"] not in reparto.repartidas:
                     poli_borde = QPen(QColor(estilo.NEGATIVO), 1.5, Qt.DashLine)
                     p.setPen(poli_borde)
@@ -1855,7 +1874,7 @@ class PropiedadesEdificio(QWidget):
         g.setVerticalSpacing(3)
         for k, titulo in enumerate(("", "kN", "máx kN/m")):
             g.addWidget(QLabel(titulo, objectName="tenue"), 0, k, Qt.AlignRight)
-        for fila, c in enumerate((*CASOS, "total"), start=1):
+        for fila, c in enumerate((*casos_con_carga(r), "total"), start=1):
             qmax = max(q for _, q in diagrama(r, apoyo, c))
             celdas = (
                 CASOS_VISTA[c] if c != "total" else "Total",

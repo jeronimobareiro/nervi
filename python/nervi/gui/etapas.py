@@ -92,16 +92,25 @@ def filas_cargas(mf, piso: int | None, combinaciones=None, norma: str = "") -> l
     """Panel *Cargas* de un edificio: casos, cargas por piso, losas del piso que se ve,
     combinaciones (las de la norma de cargas ``norma``) y variables del proyecto."""
     from .. import normas
-    from ..idealizacion import CASOS
+    from ..idealizacion import casos_de
     from ..idealizacion import combinaciones as generar
 
+    casos = casos_de(mf)
     norma = norma or normas.POR_DEFECTO["cargas"]
-    combinaciones = combinaciones if combinaciones is not None else generar(norma)
+    combinaciones = combinaciones if combinaciones is not None else generar(norma, casos)
 
     F = arbol.Fila
-    detalle = {"D": ("Permanente", "con el peso propio"), "L": ("Sobrecarga", "")}
-    s = [F("cargas", "Casos de carga", grupo=True, cantidad=len(CASOS))]
-    s += [F("cargas", c, *detalle.get(c, ("", ""))) for c in CASOS]
+    detalle = {
+        "D": ("Permanente", "con el peso propio"),
+        "L": ("Sobrecarga", ""),
+        "Lr": ("Sobrecarga de techo", ""),
+        "S": ("Nieve", ""),
+        "H": ("Empuje de suelo", "sobre los muros"),
+        "Wx": ("Viento en X", ""),
+        "Wy": ("Viento en Y", ""),
+    }
+    s = [F("cargas", "Casos de carga", grupo=True, cantidad=len(casos))]
+    s += [F("cargas", c, *detalle.get(c, ("", ""))) for c in casos]
     pisos = list(reversed(mf.pisos_ordenados()))
     s.append(F("pisos", "Cargas por piso", grupo=True, cantidad=len(pisos)))
     for p in pisos:
@@ -110,6 +119,14 @@ def filas_cargas(mf, piso: int | None, combinaciones=None, norma: str = "") -> l
             dato = "sin cargas"
         else:
             dato = f"D {_n(d)} · L {_n(l_)} kN/m²"
+        extra = [f"{k} {_n(p[c])} kN/m²" for k, c in (("Lr", "techo"), ("S", "nieve")) if p.get(c)]
+        if any(p.get("viento") or ()):
+            fx, fy = p["viento"]
+            extra.append(f"W {_n(fx)} · {_n(fy)} kN")
+        if extra:
+            dato = (
+                " · ".join([dato, *extra]) if d is not None or l_ is not None else " · ".join(extra)
+            )
         s.append(F("pisos", p["nombre"], dato=dato, ref=p["id"]))
     losas = mf.en_piso(piso)["losas"] if piso is not None else []
     s.append(F("losas", "Losas del piso", grupo=True, cantidad=len(losas)))
@@ -138,9 +155,7 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
     else:
         estado = ("Sin calcular", "calculá con F5")
     s = [F("ok", "Estado", grupo=True), F("ok", *estado)]
-    from ..idealizacion import CASOS
-
-    casos, combinaciones = list(CASOS), list(sesion.combinaciones_edificio())
+    casos, combinaciones = sesion.casos_edificio(), list(sesion.combinaciones_edificio())
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
     s += [F("combinaciones", n) for n in combinaciones]
     s.append(F("cargas", "Casos", grupo=True, cantidad=len(casos)))
