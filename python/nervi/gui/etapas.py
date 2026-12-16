@@ -59,16 +59,18 @@ TABLAS_EDIFICIO = {
         "secciones",
         "revision",  # Revisión de geometría (M32, M33)
     ),
-    CARGAS: ("pisos", "losas"),
+    CARGAS: ("pisos", "losas", "muros"),  # muros: empuje de suelo H (#150)
 }
 #: Ventanas emergentes de cada etapa que se abren desde un elemento (zona 10 de
 #: ``docs/interfaz.md``). ``"columna"``: la ventana *Columna* de la Idea 6, con doble
 #: clic sobre una columna de la planta o *Columna completa…* de Propiedades.
 EMERGENTES = {MODELO: ("columna",)}
-#: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas.
-COLUMNAS_CARGA = ("permanente", "sobrecarga")
+#: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas. Las de
+#: superficie de pisos y losas (D, L, Lr, S), el viento de cada piso (Wx, Wy) y el
+#: empuje de suelo de los muros (H y el lado del suelo), issue #150.
+COLUMNAS_CARGA = ("permanente", "sobrecarga", "techo", "nieve", "viento", "empuje")
 #: Columnas que se ven en Cargas además de las cargas (para reconocer la fila).
-COLUMNAS_EN_CARGAS = ("id", "nombre", "nivel", "espesor", *COLUMNAS_CARGA)
+COLUMNAS_EN_CARGAS = ("id", "nombre", "nivel", "espesor", "desde", "hasta", *COLUMNAS_CARGA)
 
 
 def editable(etapa: int) -> bool:

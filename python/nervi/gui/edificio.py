@@ -68,12 +68,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import normas
 from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..reparto import CASOS, RepartoCargas
 from . import arbol, avisos, estilo, iconos
 from .dibujo import DibujoEdificio
+from .etapas import COLUMNAS_CARGA
 from .navegacion import (
     METROS,
     MINIMO_VISTA,
@@ -93,12 +95,27 @@ CASOS_VISTA = {
     "sobrecarga": "Sobrecarga",
     "techo": "Techo (Lr)",
     "nieve": "Nieve (S)",
+    "Wx": "Viento en X (Wx)",
+    "Wy": "Viento en Y (Wy)",
+    "H": "Empuje de suelo (H)",
 }
+#: Casos laterales del edificio (#150): no salen del reparto de las losas. El viento se
+#: dibuja en el centro del diafragma de cada piso y el empuje sobre cada muro.
+LATERALES = ("Wx", "Wy", "H")
 #: Abreviatura de cada caso en los rótulos de la planta.
 ABREV = {"peso_propio": "PP", "permanente": "D", "sobrecarga": "L", "techo": "Lr", "nieve": "S"}
 #: Casos del reparto que se muestran siempre; los demás (cubierta y nieve, #150) solo
 #: si alguna losa los tiene.
 CASOS_SIEMPRE = ("peso_propio", "permanente", "sobrecarga")
+
+
+def casos_vista(mf: ModeloFisico) -> dict[str, str]:
+    """Casos del selector de la planta: los del reparto y, si el edificio los usa, el
+    viento y el empuje (:func:`nervi.idealizacion.casos_de`)."""
+    from ..idealizacion import casos_de
+
+    usados = set(casos_de(mf))
+    return {c: n for c, n in CASOS_VISTA.items() if c not in LATERALES or c in usados}
 
 
 def casos_con_carga(reparto: RepartoCargas) -> tuple[str, ...]:
@@ -267,6 +284,18 @@ class EstadoEdificio(QObject):
         if self._reparto is None:
             self._reparto = self.modelo().repartir_cargas()
         return self._reparto
+
+    def norma_cargas(self) -> str:
+        """La norma de cargas activa del proyecto (:func:`nervi.normas.activas`)."""
+        return normas.activas(self.sesion.diseno)["cargas"].id
+
+    def centro_diafragma(self, piso: int) -> tuple[float, float] | None:
+        """Donde se aplica el viento del piso: el nudo maestro de su diafragma en el
+        modelo de cálculo generado; ``None`` si no tiene o el modelo no se genera."""
+        try:
+            return self.sesion.modelo_calculo().centro_diafragma(piso)
+        except (ValueError, KeyError):
+            return None
 
     def mostrar_cargas(self, visibles: bool, caso: str | None = None) -> None:
         if caso is not None and caso not in CASOS_VISTA:
@@ -604,7 +633,9 @@ class PlantaEdificio(Navegable, QWidget):
         self._ejes(p, t, mf)
         en = mf.en_piso(piso)
         elegido = set(self.estado.elegidos)
-        reparto = self.estado.reparto() if self.estado.cargas_visibles else None
+        lateral = self.estado.cargas_visibles and self.estado.caso in LATERALES
+        con_reparto = self.estado.cargas_visibles and not lateral
+        reparto = self.estado.reparto() if con_reparto else None
         if reparto is not None:
             self._zonas(p, t, en["losas"], elegido, reparto)
         self._losas(p, t, mf, en["losas"], elegido, reparto, en["huecos"])
@@ -612,6 +643,8 @@ class PlantaEdificio(Navegable, QWidget):
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
+        if lateral:
+            self._laterales(p, t, mf, piso, en)
         self._marca(p, t, piso)
         self._pintar_rectangulo(p)
         self._leyenda(p, mf, piso, en)
@@ -852,6 +885,87 @@ class PlantaEdificio(Navegable, QWidget):
             p.setBrush(relleno)
             p.drawPolygon(self._franja(t, m, m["espesor"], mf.longitud))
 
+    def _laterales(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+        """Casos laterales (#150), con la convención de los planos de cargas: el viento
+        del piso como una flecha al centro del diafragma (símbolo de centro de masa) y
+        flechas cortas en la fachada que lo recibe; el empuje, con el terreno rayado del
+        lado del suelo y flechas hacia el muro."""
+        caso = self.estado.caso
+        f = QFont(self.font().family(), 8)
+        f.setWeight(QFont.DemiBold)
+        if caso in ("Wx", "Wy"):
+            k = 0 if caso == "Wx" else 1
+            fuerza = (mf.elemento("pisos", piso).get("viento") or [0.0, 0.0])[k]
+            centro = self.estado.centro_diafragma(piso)
+            if not fuerza or centro is None:
+                return
+            pts = [q for losa in en["losas"] for q in losa["contorno"]]
+            signo = 1.0 if fuerza > 0 else -1.0
+            # Fachada que recibe el viento: el borde del piso del lado de donde viene.
+            # Dirección de la fuerza en pantalla (la y de la planta crece hacia arriba).
+            d = QPointF(signo, 0.0) if k == 0 else QPointF(0.0, -signo)
+            if pts:
+                bajo = [min(q[j] for q in pts) for j in (0, 1)]
+                alto = [max(q[j] for q in pts) for j in (0, 1)]
+                tenue = QColor(estilo.TEXTO_3)
+                for fraccion in (0.125, 0.375, 0.625, 0.875):
+                    borde = [0.0, 0.0]
+                    borde[k] = bajo[k] if signo > 0 else alto[k]
+                    borde[1 - k] = bajo[1 - k] + fraccion * (alto[1 - k] - bajo[1 - k])
+                    b = t.a_pantalla(*borde)
+                    _flecha(p, b - d * 44, b - d * 14, tenue, 1.1, 6)
+            c = t.a_pantalla(*centro)
+            r = 7.0
+            _flecha(p, c - d * (r + 110), c - d * (r + 2), QColor(estilo.TEXTO), 2.0, 11)
+            _centro_de_masa(p, c, r)
+            lado = QPointF(0.0, -16.0) if k == 0 else QPointF(42.0, 0.0)
+            _rotulo(p, c - d * (r + 60) + lado, f"{caso} = {_kn(fuerza, 1)} kN", f)
+            return
+        for m in en["muros"]:
+            if m.get("empuje") and any(m["empuje"]):
+                self._empuje_muro(p, t, mf, m, f)
+
+    def _empuje_muro(self, p: QPainter, t, mf: ModeloFisico, m: dict, f: QFont) -> None:
+        """Terreno rayado del lado del suelo y flechas del empuje hacia el muro."""
+        empuje = m["empuje"]
+        (x1, y1), (x2, y2) = m["p1"], m["p2"]
+        largo = math.hypot(x2 - x1, y2 - y1)
+        if largo == 0:
+            return
+        ux, uy = (x2 - x1) / largo, (y2 - y1) / largo
+        # Positivo empuja a la izquierda de p1 -> p2: el suelo está a la derecha.
+        signo = 1.0 if sum(empuje) >= 0 else -1.0
+        sx, sy = signo * uy, -signo * ux  # hacia el suelo, en la planta
+        mitad = _metros(m["espesor"], mf.longitud) / 2
+        px = 1.0 / t.escala  # un píxel en unidades del modelo
+
+        def punto(a: float, d: float) -> QPointF:
+            """A la fracción ``a`` del muro y ``d`` px hacia el suelo desde su cara."""
+            return t.a_pantalla(
+                x1 + a * (x2 - x1) + sx * (mitad + d * px),
+                y1 + a * (y2 - y1) + sy * (mitad + d * px),
+            )
+
+        banda = QPolygonF([punto(0, 4), punto(1, 4), punto(1, 26), punto(0, 26)])
+        camino = QPainterPath()
+        camino.addPolygon(banda)
+        camino.closeSubpath()
+        p.save()
+        p.setClipPath(camino)
+        p.setPen(QPen(QColor(estilo.TEXTO_3), 0.9))
+        caja = camino.boundingRect()
+        paso = 7.0
+        for i in range(int((caja.width() + caja.height()) / paso) + 2):
+            o = QPointF(caja.left() + i * paso - caja.height(), caja.bottom())
+            p.drawLine(o, o + QPointF(caja.height() + 1, -caja.height() - 1))
+        p.restore()
+        p.setPen(QPen(QColor(estilo.TEXTO_3), 1.0))
+        p.drawLine(punto(0, 26), punto(1, 26))
+        for i in range(1, 6):
+            _flecha(p, punto(i / 6, 48), punto(i / 6, 1), QColor(estilo.TEXTO), 1.3, 7)
+        cabeza, base = (abs(x) for x in empuje)
+        _rotulo(p, punto(0.5, 66), f"H {_kn(cabeza, 1)} → {_kn(base, 1)} kN/m²", f)
+
     def _columnas(self, p, t, mf, columnas, elegido, piso) -> None:
         secciones = {s["id"]: s for s in mf.lista("secciones")}
         for c in columnas:
@@ -1047,8 +1161,13 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto"),
         Col("Nivel", "nivel"),
-        Col("Permanente [kN/m²]", "permanente", opcional=True),
-        Col("Sobrecarga [kN/m²]", "sobrecarga", opcional=True),
+        # Cargas (etapa Cargas): el símbolo de cada caso en la norma de cargas.
+        Col("D [kN/m²]", "permanente", opcional=True),
+        Col("L [kN/m²]", "sobrecarga", opcional=True),
+        Col("Lr [kN/m²]", "techo", opcional=True),
+        Col("S [kN/m²]", "nieve", opcional=True),
+        Col("Wx [kN]", "viento", "par", 0, opcional=True),
+        Col("Wy [kN]", "viento", "par", 1, opcional=True),
     ),
     "ejes": (
         Col("Id", "id", "id"),
@@ -1103,8 +1222,10 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Contorno (x, y; …)", "contorno", "contorno"),
         Col("Espesor [mm]", "espesor"),
         Col("Material", "material", "material"),
-        Col("Permanente [kN/m²]", "permanente", opcional=True),
-        Col("Sobrecarga [kN/m²]", "sobrecarga", opcional=True),
+        Col("D [kN/m²]", "permanente", opcional=True),
+        Col("L [kN/m²]", "sobrecarga", opcional=True),
+        Col("Lr [kN/m²]", "techo", opcional=True),
+        Col("S [kN/m²]", "nieve", opcional=True),
     ),
     "muros": (
         Col("Id", "id", "id"),
@@ -1117,6 +1238,10 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Hasta", "hasta", "piso"),
         Col("Espesor [mm]", "espesor"),
         Col("Material", "material", "material"),
+        # Empuje de suelo H (etapa Cargas): presión sin signo y el lado del suelo.
+        Col("H cabeza [kN/m²]", "empuje", "empuje", 0, opcional=True),
+        Col("H base [kN/m²]", "empuje", "empuje", 1, opcional=True),
+        Col("Lado del suelo", "empuje", "lado", opcional=True),
     ),
     "huecos": (
         Col("Id", "id", "id"),
@@ -1128,7 +1253,9 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
 #: Lo que se muestra cuando los elementos elegidos tienen distintos valores (M3).
 VARIOS = "(varios)"
 #: Tipos de columna que no se editan juntos: son de cada elemento (su lugar y su id).
-COMPARTIDAS_NO = ("id", "x", "y", "contorno")
+#: Tipos de columna que son números: van alineados a la derecha.
+TIPOS_NUMERO = ("num", "x", "y", "par", "empuje")
+COMPARTIDAS_NO = ("id", "x", "y", "contorno", "par", "empuje", "lado")
 
 OPCIONES = {"tipo": formato_fisico.TIPOS_MATERIAL, "forma": formato_fisico.FORMAS_SECCION}
 _REF = {"piso": "pisos", "seccion": "secciones", "material": "materiales"}
@@ -1136,6 +1263,74 @@ _REF = {"piso": "pisos", "seccion": "secciones", "material": "materiales"}
 
 def _numero(texto) -> float:
     return float(str(texto).strip().replace(",", ".").replace("−", "-").replace("±", ""))
+
+
+#: Campos de carga de la etapa Cargas (#150): ``(símbolo, nombre, tipo de carga de la
+#: norma, unidad)`` por clave, o por ``(clave, índice)`` en los pares.
+CAMPOS_CARGA: dict[str | tuple[str, int], tuple[str, str, str, str]] = {
+    "permanente": ("D", "Permanente", "D", "kN/m²"),
+    "sobrecarga": ("L", "Sobrecarga", "L", "kN/m²"),
+    "techo": ("Lr", "Techo", "Lr", "kN/m²"),
+    "nieve": ("S", "Nieve", "S", "kN/m²"),
+    ("viento", 0): ("Wx", "Fuerza en X", "W", "kN"),
+    ("viento", 1): ("Wy", "Fuerza en Y", "W", "kN"),
+    ("empuje", 0): ("H", "En la cabeza", "H", "kN/m²"),
+    ("empuje", 1): ("H", "En la base", "H", "kN/m²"),
+}
+#: Nombre largo de cada tipo de carga, para la ayuda emergente.
+NOMBRE_TIPO = {
+    "D": "Carga permanente",
+    "L": "Sobrecarga de uso",
+    "Lr": "Sobrecarga de techo",
+    "S": "Nieve",
+    "W": "Viento",
+    "H": "Empuje de suelo",
+}
+
+
+def campo_carga(col: Col) -> tuple[str, str, str, str]:
+    """Símbolo, nombre, tipo de carga y unidad de una columna de carga."""
+    if col.tipo in ("par", "empuje"):
+        return CAMPOS_CARGA[(col.clave, col.indice)]
+    return CAMPOS_CARGA[col.clave]
+
+
+#: Lado del suelo de un muro con empuje, mirando de ``p1`` a ``p2``. Con ``empuje``
+#: positivo la presión empuja hacia la izquierda: el suelo está a la derecha
+#: (:data:`nervi.formato.fisico.N_EMPUJE`).
+LADOS_SUELO = ("Derecha", "Izquierda")
+#: Empuje con una presión de cada signo: no tiene un solo lado.
+LADO_MIXTO = "Mixto"
+
+
+def lado_suelo(empuje: list[float]) -> str:
+    """Lado del suelo según el signo del empuje ``[p_cabeza, p_base]``."""
+    if any(p > 0 for p in empuje) and any(p < 0 for p in empuje):
+        return LADO_MIXTO
+    return LADOS_SUELO[0] if sum(empuje) >= 0 else LADOS_SUELO[1]
+
+
+def empuje_con_presion(empuje: list[float] | None, indice: int, presion: float | None):
+    """``empuje`` con la presión ``indice`` (0 cabeza, 1 base) cambiada a ``presion``
+    (sin signo; ``None`` es cero), del lado del suelo que ya tenía (o a la derecha si
+    no tenía). ``None`` si queda sin empuje."""
+    if presion is not None and presion < 0:
+        raise ValueError("Empuje: escribí la presión sin signo; el lado se elige en Lado del suelo")
+    actual = list(empuje) if empuje else [0.0, 0.0]
+    propio = actual[indice]
+    signo = -1.0 if (propio < 0 or (propio == 0 and sum(actual) < 0)) else 1.0
+    actual[indice] = signo * (presion or 0.0)
+    return actual if any(actual) else None
+
+
+def empuje_del_lado(empuje: list[float] | None, lado: str) -> list[float]:
+    """``empuje`` con el suelo del ``lado`` dado (:data:`LADOS_SUELO`)."""
+    if lado not in LADOS_SUELO:
+        raise ValueError(f"Lado del suelo: {lado!r}; válidos {LADOS_SUELO}")
+    if not empuje or not any(empuje):
+        raise ValueError("Lado del suelo: escribí primero la presión del empuje")
+    signo = 1.0 if lado == LADOS_SUELO[0] else -1.0
+    return [signo * abs(p) for p in empuje]
 
 
 def texto_contorno(contorno: list) -> str:
@@ -1198,6 +1393,8 @@ class TablaFisico(QAbstractTableModel):
     def opciones(self, col: Col) -> list[str]:
         if col.tipo == "opcion":
             return list(OPCIONES[col.clave])
+        if col.tipo == "lado":
+            return list(LADOS_SUELO)
         if col.tipo in _REF:
             return [e["nombre"] for e in self._mf.lista(_REF[col.tipo])]
         return []
@@ -1208,6 +1405,14 @@ class TablaFisico(QAbstractTableModel):
         v = el[col.clave]
         if col.tipo in ("x", "y"):
             return f"{v[col.indice]:g}"
+        if col.tipo == "par":
+            return f"{v[col.indice]:g}" if any(v) else ""
+        if col.tipo == "empuje":
+            # Sin signo: el lado va en su columna; si es mixto, con su signo.
+            mixto = lado_suelo(v) == LADO_MIXTO
+            return f"{v[col.indice] if mixto else abs(v[col.indice]):g}" if any(v) else ""
+        if col.tipo == "lado":
+            return lado_suelo(v) if any(v) else ""
         if col.tipo in _REF:
             return next((e["nombre"] for e in self._mf.lista(_REF[col.tipo]) if e["id"] == v), "")
         if col.tipo == "contorno":
@@ -1222,7 +1427,7 @@ class TablaFisico(QAbstractTableModel):
         el, col = self._filas[indice.row()], self.columnas[indice.column()]
         if rol == Qt.EditRole or (rol == Qt.DisplayRole and self._heredada(el, col) is None):
             return self._texto(el, col)
-        if rol == Qt.TextAlignmentRole and col.tipo in ("num", "x", "y", "id"):
+        if rol == Qt.TextAlignmentRole and col.tipo in (*TIPOS_NUMERO, "id"):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.ForegroundRole and col.tipo == "id":
             return QColor(estilo.TEXTO_3)
@@ -1238,7 +1443,7 @@ class TablaFisico(QAbstractTableModel):
 
     def _heredada(self, el: dict, col: Col) -> float | None:
         """En las losas sin carga propia, la carga del piso que toman (para mostrarla)."""
-        if self.lista != "losas" or col.clave not in ("permanente", "sobrecarga"):
+        if self.lista != "losas" or col.clave not in formato_fisico.CARGAS_SUPERFICIE:
             return None
         if col.clave in el:
             return None
@@ -1254,6 +1459,16 @@ class TablaFisico(QAbstractTableModel):
     def valor(self, col: Col, el: dict, texto):
         """Convierte lo escrito en el valor de ``fisico.json`` (``None`` = quitar)."""
         texto = str(texto if texto is not None else "").strip()
+        if col.tipo == "par":
+            # Viento [Fx, Fy]: vaciar una es cero; sin ninguna, el piso no tiene viento.
+            par = list(el.get(col.clave) or [0.0, 0.0])
+            par[col.indice] = _numero(texto) if texto else 0.0
+            return par if any(par) else None
+        if col.tipo == "empuje":
+            presion = _numero(texto) if texto else None
+            return empuje_con_presion(el.get(col.clave), col.indice, presion)
+        if col.tipo == "lado":
+            return empuje_del_lado(el.get(col.clave), texto)
         if not texto:
             if col.opcional:
                 return None
@@ -1529,7 +1744,7 @@ class TablasEdificio(QTabWidget):
     def poner_etapa(self, cargas: bool) -> None:
         """Modelo (``cargas`` falso): todas las tablas, sin las columnas de cargas.
         Cargas: solo Pisos y Losas, con sus cargas y lo justo para reconocer la fila."""
-        from .etapas import CARGAS, COLUMNAS_CARGA, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
+        from .etapas import CARGAS, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
 
         visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
         self.setTabVisible(self.indexOf(self.revision), "revision" in visibles)
@@ -1627,11 +1842,19 @@ class PropiedadesEdificio(QWidget):
         self.lbl_tipo.setText(SINGULAR[lista].upper())
         self.lbl_nombre.setText(nombre_elemento(lista, datos))
         etapa = self.etapa
+        self._campos_carga: dict[str, QLineEdit] = {}
+        if etapa == "cargas" and lista == "losas":
+            self._titulo_seccion(f"Cargas de la losa · {self.estado.norma_cargas()}")
         for col in COLUMNAS[lista]:
             if col.tipo == "id":
                 continue
-            carga = col.clave in ("permanente", "sobrecarga")
+            carga = col.clave in COLUMNAS_CARGA
             if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
+                continue
+            if etapa == "cargas":
+                # El empuje del muro va en su propio bloque, con su diagrama.
+                if lista != "muros":
+                    self._fila_carga(mf, lista, datos, col)
                 continue
             if lista == "columnas" and col.clave == "seccion" and datos.get("tramos"):
                 # Varios tramos (Idea 6): la sección se cambia en la ventana Columna.
@@ -1669,6 +1892,8 @@ class PropiedadesEdificio(QWidget):
                 )
                 boton.clicked.connect(lambda _=False, i=id: abrir_columna(self.estado, i, self))
                 self.form.addRow(boton)
+        if etapa == "cargas" and lista == "muros":
+            self._empuje(mf, datos)
         if etapa == "cargas" and lista in ("vigas", "muros"):
             self._cargas_apoyo(mf, (lista, id))
         if etapa == "lectura":
@@ -1717,7 +1942,7 @@ class PropiedadesEdificio(QWidget):
         for col in COLUMNAS[lista]:
             if col.tipo in COMPARTIDAS_NO or col.clave == "nombre":
                 continue
-            carga = col.clave in ("permanente", "sobrecarga")
+            carga = col.clave in COLUMNAS_CARGA
             if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
                 continue
             if etapa == "lectura":
@@ -1762,7 +1987,7 @@ class PropiedadesEdificio(QWidget):
         if comun is None:
             campo.setPlaceholderText(VARIOS)
         campo.setProperty("clave", col.clave)
-        if col.tipo in ("num", "x", "y"):
+        if col.tipo in TIPOS_NUMERO:
             campo.setAlignment(Qt.AlignRight)
 
         def terminado() -> None:
@@ -1841,12 +2066,9 @@ class PropiedadesEdificio(QWidget):
         """Peso propio que resulta y, en los campos vacíos, las cargas que toma del piso."""
         q = mf.cargas_losa(losa["id"])
         piso = mf.elemento("pisos", losa["piso"])
-        for k in range(self.form.rowCount()):
-            campo = self.form.itemAt(k, QFormLayout.FieldRole)
-            w = campo.widget() if campo is not None else None
-            clave = w.property("clave") if w is not None else None
-            if isinstance(w, QLineEdit) and clave in ("permanente", "sobrecarga"):
-                w.setPlaceholderText(f"del piso: {_kn(piso.get(clave, 0.0), 2)}")
+        for clave, campo in self._campos_carga.items():
+            campo.setPlaceholderText(f"piso: {_kn(piso.get(clave, 0.0), 2)}")
+        self._nota("Vacía, toma la carga del piso. Además del peso propio.")
         self.form.addRow("Peso propio", QLabel(f"{_kn(q['peso_propio'], 2)} kN/m²"))
         r = self.estado.reparto()
         if losa["id"] not in r.repartidas:
@@ -1865,7 +2087,7 @@ class PropiedadesEdificio(QWidget):
             return
         el = mf.elemento(*apoyo)
         largo = math.dist(el["p1"], el["p2"])
-        caso = self.estado.caso
+        caso = self.estado.caso if self.estado.caso not in LATERALES else "total"
         self.form.addRow(DiagramaCarga(diagrama(r, apoyo, caso), largo, mf.longitud))
         tabla = QWidget()
         g = QGridLayout(tabla)
@@ -1915,16 +2137,93 @@ class PropiedadesEdificio(QWidget):
                 else "Hacé clic en un elemento de la planta para ver y cambiar sus datos."
             )
             return
-        self._titulo_seccion("Cargas de las losas")
+        norma = self.estado.norma_cargas()
+        self._campos_carga = {}
+        self._titulo_seccion(f"Cargas de las losas · {norma}")
         for col in COLUMNAS["pisos"]:
-            if col.clave in ("permanente", "sobrecarga"):
-                campo = self._control(mf, "pisos", p, col)
-                campo.setPlaceholderText("0,00")
-                self.form.addRow(col.titulo.replace(" [kN/m²]", ""), campo)
-        nota = QLabel("En kN/m², además del peso propio de cada losa.", objectName="tenue")
+            if col.clave in formato_fisico.CARGAS_SUPERFICIE:
+                self._fila_carga(mf, "pisos", p, col)
+        self._nota("Además del peso propio. Una losa puede tener las suyas.")
+        self._titulo_seccion(f"Viento · {norma} {normas.cita_caso(norma, 'W')}".strip())
+        for col in COLUMNAS["pisos"]:
+            if col.clave == "viento":
+                self._fila_carga(mf, "pisos", p, col)
+        self._nota(
+            "Fuerza del piso en el centro de su diafragma; se combina en los dos sentidos. "
+            "Las presiones de la norma y la torsión accidental llegan más adelante (#80)."
+        )
+        from ..idealizacion import casos_de
+        from ..idealizacion import combinaciones as generar
+
+        casos = casos_de(mf)
+        cita = normas.cita_caso(norma, "combinaciones")
+        self._titulo_seccion("Combinaciones")
+        self._nota(
+            f"{len(generar(norma, casos))} de resistencia con {', '.join(casos)} ({norma} {cita})."
+        )
+        self.lbl_nota.setText("Hacé clic en una losa, una viga o un muro para ver sus cargas.")
+
+    def _nota(self, texto: str) -> None:
+        nota = QLabel(texto, objectName="tenue")
         nota.setWordWrap(True)
         self.form.addRow(nota)
-        self.lbl_nota.setText("Hacé clic en una losa, una viga o un muro para ver sus cargas.")
+
+    def _fila_carga(self, mf: ModeloFisico, lista: str, datos: dict, col: Col) -> QLineEdit:
+        """Una fila de carga de la etapa Cargas: símbolo y nombre del caso, campo, unidad
+        y el artículo de la norma de cargas que lo define (#150)."""
+        simbolo, nombre, tipo, unidad = campo_carga(col)
+        norma = self.estado.norma_cargas()
+        cita = normas.cita_caso(norma, tipo)
+        ayuda = f"{NOMBRE_TIPO[tipo]} ({simbolo}) · {norma} {cita}".strip()
+        caja = QWidget()
+        h = QHBoxLayout(caja)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        campo = self._control(mf, lista, datos, col)
+        if not isinstance(campo, QLineEdit):
+            raise TypeError(f"la carga {col.clave!r} se edita con un campo de texto")
+        campo.setPlaceholderText("0")
+        campo.setFixedWidth(56)
+        campo.setAccessibleName(f"{nombre} ({simbolo})")
+        h.addWidget(campo)
+        medida = QLabel(unidad, objectName="tenue")
+        medida.setContentsMargins(3, 0, 0, 0)
+        h.addWidget(medida)
+        h.addStretch()
+        if cita and tipo not in ("W", "H"):  # el viento y el empuje la llevan en su título
+            articulo = QLabel(cita, objectName="tenue")
+            articulo.setStyleSheet("font-size: 8pt;")
+            h.addWidget(articulo)
+        caja.setToolTip(ayuda)
+        etiqueta = QLabel(f"<b>{simbolo}</b>&nbsp;&nbsp;{nombre}")
+        etiqueta.setToolTip(ayuda)
+        self.form.addRow(etiqueta, caja)
+        self._campos_carga[col.clave] = campo
+        return campo
+
+    def _empuje(self, mf: ModeloFisico, muro: dict) -> None:
+        """Empuje de suelo del muro (caso ``H``): presión en la cabeza y en la base, lado
+        del suelo y su diagrama en corte."""
+        norma = self.estado.norma_cargas()
+        self._titulo_seccion(f"Empuje de suelo (H) · {norma} {normas.cita_caso(norma, 'H')}")
+        for col in COLUMNAS["muros"]:
+            if col.tipo == "empuje":
+                self._fila_carga(mf, "muros", muro, col)
+        lado = next(c for c in COLUMNAS["muros"] if c.tipo == "lado")
+        combo = self._control(mf, "muros", muro, lado)
+        combo.setToolTip("Lado del suelo, mirando el muro de su punto 1 a su punto 2")
+        combo.setEnabled(bool(muro.get("empuje")))
+        self.form.addRow(lado.titulo, combo)
+        empuje = muro.get("empuje")
+        if empuje and any(empuje):
+            self.form.addRow(
+                DiagramaEmpuje(empuje, mf.nivel(muro["hasta"]), mf.nivel(muro["desde"]))
+            )
+        cita = normas.cita_caso(norma, "combinaciones")
+        self._nota(
+            "Presión lineal entre la cabeza y la base. Se combina con 1,6 H cuando suma y "
+            f"con 0,9 H cuando se opone ({norma} {cita})."
+        )
 
     def _control(self, mf: ModeloFisico, lista: str, datos: dict, col: Col) -> QWidget:
         modelo = _TablaSuelta(self.estado, lista, mf)
@@ -1951,10 +2250,92 @@ class PropiedadesEdificio(QWidget):
             return combo
         campo = QLineEdit(texto)
         campo.setProperty("clave", col.clave)
-        if col.tipo in ("num", "x", "y"):
+        if col.tipo in TIPOS_NUMERO:
             campo.setAlignment(Qt.AlignRight)
         campo.editingFinished.connect(lambda: aplicar(campo.text()))
         return campo
+
+
+def _flecha(p: QPainter, a: QPointF, b: QPointF, color: QColor, ancho: float, punta: float) -> None:
+    """Flecha de ``a`` a ``b`` con la punta llena en ``b``."""
+    p.setPen(QPen(color, ancho))
+    p.drawLine(a, b)
+    largo = math.hypot(b.x() - a.x(), b.y() - a.y())
+    if largo == 0:
+        return
+    ux, uy = (b.x() - a.x()) / largo, (b.y() - a.y()) / largo
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    base = QPointF(b.x() - punta * ux, b.y() - punta * uy)
+    lado = QPointF(0.4 * punta * uy, -0.4 * punta * ux)
+    p.drawPolygon(QPolygonF([b, base + lado, base - lado]))
+
+
+def _centro_de_masa(p: QPainter, c: QPointF, r: float) -> None:
+    """Símbolo de centro de masa: círculo con dos cuartos llenos."""
+    caja = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+    p.setPen(QPen(QColor(estilo.TEXTO), 1.2))
+    p.setBrush(QColor(estilo.PANEL))
+    p.drawEllipse(caja)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(estilo.TEXTO))
+    p.drawPie(caja, 0, 90 * 16)
+    p.drawPie(caja, 180 * 16, 90 * 16)
+
+
+def _rotulo(p: QPainter, centro: QPointF, texto: str, fuente: QFont) -> None:
+    p.setFont(fuente)
+    r = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 10, 17)
+    r.moveCenter(centro)
+    p.setPen(QPen(QColor(estilo.BORDE), 1))
+    p.setBrush(QColor(estilo.PANEL))
+    p.drawRoundedRect(r, 3, 3)
+    p.setPen(QColor(estilo.TEXTO))
+    p.drawText(r, Qt.AlignCenter, texto)
+
+
+class DiagramaEmpuje(QWidget):
+    """Empuje de suelo en el alto del muro, en corte: el suelo a la izquierda, la
+    presión trapecial de la cabeza a la base y flechas hacia el muro."""
+
+    def __init__(self, empuje: list[float], z_cabeza: float, z_base: float) -> None:
+        super().__init__()
+        self.cabeza, self.base = (abs(x) for x in empuje)
+        self.z_cabeza, self.z_base = z_cabeza, z_base
+        self.setMinimumHeight(170)
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        texto = QColor(estilo.TEXTO)
+        w, h = self.width(), self.height()
+        x0, y0, y1 = w * 0.62, 14.0, h - 26.0
+        p.setPen(QPen(QColor(estilo.ESTRUCTURA), 1.2))
+        p.setBrush(QColor(estilo.BORDE))
+        p.drawRect(QRectF(x0, y0, 10, y1 - y0))
+        p.setFont(QFont(self.font().family(), 8))
+        escala = (w * 0.42) / max(self.cabeza, self.base)
+        a = QPointF(x0 - escala * self.cabeza, y0)
+        b = QPointF(x0 - escala * self.base, y1)
+        relleno = QColor(texto)
+        relleno.setAlphaF(0.08)
+        p.setPen(QPen(texto, 1.1))
+        p.setBrush(relleno)
+        p.drawPolygon(QPolygonF([QPointF(x0, y0), a, b, QPointF(x0, y1)]))
+        for k in range(7):
+            s_ = k / 6
+            y = y0 + s_ * (y1 - y0)
+            xa = x0 - escala * (self.cabeza + s_ * (self.base - self.cabeza))
+            if x0 - xa >= 8:
+                _flecha(p, QPointF(xa, y), QPointF(x0 - 1, y), texto, 1.1, 6)
+        p.setPen(QColor(estilo.TEXTO_2))
+        cabeza = _kn(self.cabeza, 1)
+        ancho = p.fontMetrics().horizontalAdvance(cabeza)
+        p.drawText(QPointF(min(a.x(), x0) - ancho - 4, y0 + 4), cabeza)
+        p.drawText(QPointF(b.x() - 4, y1 + 14), f"{_kn(self.base, 1)} kN/m²")
+        p.drawText(QPointF(x0 + 16, y0 + 10), _nivel(self.z_cabeza))
+        p.drawText(QPointF(x0 + 16, y1), _nivel(self.z_base))
+        p.end()
 
 
 class DiagramaCarga(QWidget):
