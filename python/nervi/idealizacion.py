@@ -406,7 +406,7 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                     *dims(secciones[sid])[:2],
                     math.radians(c.get("angulo") or 0.0),
                     dims(secciones[sid])[2],
-                    *_fisico_fmt.FIJOS[c.get("fijo", "centro")],
+                    *_fisico_fmt.excentricidad_columna(c, sid, secciones, mm),
                 ]
             )
     f_col = np.array(filas_col, dtype=float).reshape(-1, 10)

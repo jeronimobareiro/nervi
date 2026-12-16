@@ -76,6 +76,7 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "pandeo",
             "recubrimiento",
             "fijo",
+            "alinear",
         ),
     ),
     "vigas": (
@@ -119,8 +120,10 @@ N_PANDEO = 2
 #: y ``"x+y-"`` la esquina ``+x -y``. En una sección circular las caras y las esquinas
 #: son las del cuadrado circunscrito (una esquina deja el círculo tangente a las dos
 #: caras de la esquina). Ausente vale ``"centro"``: ``punto`` es el eje de la columna.
-#: Cada tramo de una columna con ``tramos`` tiene el mismo punto fijo: el eje de cada
-#: tramo queda donde su sección lo pone.
+#: ``alinear`` dice cómo quedan los tramos de una columna con ``tramos``: ``"fijo"``
+#: (por omisión) todos tienen el mismo punto fijo, así que la cara o la esquina sigue
+#: a plomo y el eje de cada tramo queda donde su sección lo pone; ``"eje"`` todos
+#: tienen el eje del tramo de abajo (el punto fijo vale para la sección de la base).
 FIJOS: dict[str, tuple[int, int]] = {
     "centro": (0, 0),
     "x-": (-1, 0),
@@ -132,6 +135,7 @@ FIJOS: dict[str, tuple[int, int]] = {
     "x-y+": (-1, 1),
     "x+y+": (1, 1),
 }
+ALINEAR = ("fijo", "eje")
 # Listas cuyos nombres no se pueden repetir (los usan las demás para referirse a ellos
 # en los planos). Los elementos sí pueden repetir nombre: la columna C1 de cada piso.
 _NOMBRES_UNICOS = ("pisos", "ejes", "materiales", "secciones")
@@ -392,6 +396,8 @@ def _datos_columna(el: dict, ctx: _Contexto, ruta: str) -> None:
     (``fijo``)."""
     if "fijo" in el and el["fijo"] not in FIJOS:
         raise _err(f"tiene que ser uno de {', '.join(FIJOS)}", f"{ruta}.fijo")
+    if "alinear" in el and el["alinear"] not in ALINEAR:
+        raise _err(f"tiene que ser uno de {', '.join(ALINEAR)}", f"{ruta}.alinear")
     if "pandeo" in el:
         k = el["pandeo"]
         if not isinstance(k, list) or len(k) != N_PANDEO:
@@ -453,6 +459,21 @@ def excentricidad(fijo: str, b: float, h: float, angulo: float) -> tuple[float, 
     a = math.radians(angulo)
     c, s = math.cos(a), math.sin(a)
     return (c * lx - s * ly, s * lx + c * ly)
+
+
+def excentricidad_columna(
+    el: dict, seccion: int, secciones: dict[int, dict], mm: float
+) -> tuple[float, float]:
+    """Del punto fijo de la columna ``el`` al eje de su tramo de sección ``seccion``, en
+    la unidad del modelo (``mm`` es un milímetro en esa unidad). Con ``alinear="eje"``
+    vale la de la sección de la base en todos los tramos."""
+    fijo = el.get("fijo", "centro")
+    if fijo == "centro":
+        return (0.0, 0.0)
+    if el.get("alinear", "fijo") == "eje":
+        seccion = el["seccion"]
+    b, h = dimensiones(secciones[seccion])
+    return excentricidad(fijo, b * mm, h * mm, el.get("angulo") or 0.0)
 
 
 def secciones_por_tramo(el: dict, nivel: dict[int, float]) -> list[tuple[float, float, int]]:

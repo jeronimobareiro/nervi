@@ -22,9 +22,10 @@
 //!   vigas, y un brazo rígido horizontal `e` en cada extremo hasta su eje, el
 //!   centro de la sección del tramo (la misma transformación de brazo rígido de
 //!   McGuire, §13.5, con el vector en planta). Cada tramo de sección constante
-//!   tiene su propio `e`, así que la cara o la esquina sigue a plomo y los ejes
-//!   de los tramos quedan unidos por los brazos en el nudo del cambio. Con el
-//!   punto fijo en el centro, `e = 0` y la columna no lleva brazos.
+//!   trae su propio `e` (con los tramos alineados al punto fijo, la cara o la
+//!   esquina sigue a plomo; alineados al eje, todos tienen el `e` del de abajo) y
+//!   los ejes de los tramos quedan unidos por los brazos en el nudo del cambio.
+//!   Con el punto fijo en el centro, `e = 0` y la columna no lleva brazos.
 //! * **Apoyos**: un nudo de apoyo en la base de cada columna y muro que
 //!   arranca del nivel más bajo, con el elemento del que sale (de él se toma
 //!   el vínculo con la fundación: empotrado, articulado o elástico).
@@ -51,13 +52,13 @@ use crate::numeros::piso_i64;
 type P2 = [f64; 2];
 type P3 = [f64; 3];
 
-/// Columna de `z1` a `z2` ubicada por su punto fijo `punto`. Sección rectangular
-/// de ancho `b` sobre la dirección girada `angulo` (radianes, antihorario desde X)
-/// y alto `h` en la perpendicular, o circular de diámetro `b` (`circular`; `h`
-/// es el mismo diámetro). `fijo = [u, v]` (cada uno −1, 0 o 1) dice qué punto de
-/// la sección está en `punto`: `(u·b/2, v·h/2)` desde el centro en los ejes de la
-/// sección (en una circular, del cuadrado circunscrito). `[0, 0]` es el centro:
-/// el eje está en `punto`.
+/// Columna (o tramo de sección constante de una columna) de `z1` a `z2` con sus
+/// nudos en `punto`, el punto fijo. Sección rectangular de ancho `b` sobre la
+/// dirección girada `angulo` (radianes, antihorario desde X) y alto `h` en la
+/// perpendicular, o circular de diámetro `b` (`circular`). `excentricidad` es el
+/// vector en planta de `punto` al eje (el centro de la sección): `[0, 0]` si la
+/// columna va por el centro. Lo calcula quien arma la entrada según el punto fijo
+/// y la sección (issue #144; en Python, `nervi.formato.fisico.excentricidad`).
 #[derive(Clone, Debug)]
 pub struct ColumnaIdeal {
     pub punto: P2,
@@ -67,20 +68,7 @@ pub struct ColumnaIdeal {
     pub h: f64,
     pub angulo: f64,
     pub circular: bool,
-    pub fijo: P2,
-}
-
-impl ColumnaIdeal {
-    /// Vector en planta del punto fijo al centro de la sección (el eje).
-    pub fn excentricidad(&self) -> P2 {
-        let [u, v] = self.fijo;
-        if u == 0.0 && v == 0.0 {
-            return [0.0, 0.0];
-        }
-        let (lx, ly) = (-0.5 * u * self.b, -0.5 * v * self.h);
-        let (s, c) = self.angulo.sin_cos();
-        [c * lx - s * ly, s * lx + c * ly]
-    }
+    pub excentricidad: P2,
 }
 
 /// Muro sobre el eje `p1`-`p2` (planta), de `z1` a `z2`, de `espesor`.
@@ -258,7 +246,7 @@ fn semiancho_columna(c: &ColumnaIdeal, d: P2) -> f64 {
         let e_h = [-s, co];
         0.5 * c.b * punto(d, e_b).abs() + 0.5 * c.h * punto(d, e_h).abs()
     };
-    let e = c.excentricidad();
+    let e = c.excentricidad;
     if e == [0.0, 0.0] {
         return medio;
     }
@@ -353,8 +341,8 @@ fn validar(e: &Entrada) -> Result<(), ErrorNervi> {
         if !(c.b > 0.0 && (c.circular || c.h > 0.0)) {
             return malo(format!("la columna {k} no tiene sección"));
         }
-        if !c.fijo.iter().all(|&x| x == -1.0 || x == 0.0 || x == 1.0) {
-            return malo(format!("el punto fijo de la columna {k} no es −1, 0 o 1"));
+        if !c.excentricidad.iter().all(|x| x.is_finite()) {
+            return malo(format!("la excentricidad de la columna {k} no es finita"));
         }
     }
     for (k, m) in e.muros.iter().enumerate() {
@@ -608,14 +596,7 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
             }
         };
     for (k, c) in e.columnas.iter().enumerate() {
-        verticales(
-            TipoBarra::Columna,
-            k,
-            c.punto,
-            c.z1,
-            c.z2,
-            c.excentricidad(),
-        );
+        verticales(TipoBarra::Columna, k, c.punto, c.z1, c.z2, c.excentricidad);
     }
     for (k, m) in e.muros.iter().enumerate() {
         verticales(TipoBarra::Muro, k, centro_muro(m), m.z1, m.z2, [0.0, 0.0]);

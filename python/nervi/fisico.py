@@ -210,16 +210,9 @@ class ModeloFisico:
 
     def _centro(self, c: dict, seccion: int) -> tuple[float, float]:
         x, y = c["punto"]
-        ex, ey = self._excentricidad(c.get("fijo", "centro"), seccion, c.get("angulo") or 0.0)
-        return (x + ex, y + ey)
-
-    def _excentricidad(self, fijo: str, seccion: int, angulo: float) -> tuple[float, float]:
-        """Del punto fijo al centro, en la unidad del modelo."""
-        if fijo == "centro":
-            return (0.0, 0.0)
-        b, h = _formato.dimensiones(self._ctx.ids["secciones"][seccion])
         mm = 1e-3 / _A_METROS[self.longitud]  # un mm en la unidad del modelo
-        return _formato.excentricidad(fijo, b * mm, h * mm, angulo)
+        ex, ey = _formato.excentricidad_columna(c, seccion, self._ctx.ids["secciones"], mm)
+        return (x + ex, y + ey)
 
     def largo_viga(self, id: int) -> float:
         v = self._ctx.ids["vigas"][id]
@@ -396,6 +389,7 @@ class ModeloFisico:
         pandeo: Sequence[float] | None = None,
         recubrimiento: float | None = None,
         fijo: str | None = None,
+        alinear: str | None = None,
     ) -> int:
         """Columna en ``punto`` (planta) entre los pisos ``desde`` y ``hasta``.
         ``angulo``: giro de la sección en planta, en grados, antihorario desde X.
@@ -406,7 +400,9 @@ class ModeloFisico:
         ejes de la sección. Ese punto se mantiene al cambiar la sección, el ángulo o el
         mismo ``fijo`` (con :meth:`editar`, la columna se acomoda alrededor de
         ``punto``, que es el nudo adonde llegan las vigas); ver
-        :data:`nervi.formato.fisico.FIJOS` y :meth:`centro_columna`.
+        :data:`nervi.formato.fisico.FIJOS` y :meth:`centro_columna`. ``alinear``
+        dice cómo quedan los tramos: ``"fijo"`` (por omisión) con el mismo punto fijo,
+        la cara o la esquina a plomo, o ``"eje"`` con el eje del tramo de abajo.
 
         ``apoyo`` es el vínculo con la fundación si la columna arranca en la base:
         ``"empotrado"`` (por omisión), ``"articulado"`` o ``"elastico"`` con
@@ -437,6 +433,7 @@ class ModeloFisico:
                 "pandeo": None if pandeo is None else [float(k) for k in pandeo],
                 "recubrimiento": None if recubrimiento is None else float(recubrimiento),
                 "fijo": None if fijo in (None, "centro") else fijo,
+                "alinear": None if alinear in (None, "fijo") else alinear,
             },
         )
 

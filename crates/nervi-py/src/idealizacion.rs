@@ -52,8 +52,8 @@ fn motivo(m: MotivoIdeal) -> &'static str {
 
 /// Genera el modelo de cálculo.
 ///
-/// Entradas: `columnas` (C×10: `x y z1 z2 b h angulo circular u v`, con `x y` el
-/// punto fijo y `u v` qué punto de la sección es), `muros` (M×7:
+/// Entradas: `columnas` (C×10: `x y z1 z2 b h angulo circular ex ey`, con `x y` el
+/// punto fijo y `ex ey` el vector de ahí al eje), `muros` (M×7:
 /// `x1 y1 x2 y2 z1 z2 espesor`), `vigas` (V×5: `x1 y1 x2 y2 z`), `niveles` (L),
 /// `base`, `diafragmas` (índices de nivel), `tramos` (T×5: `tipo` 0 viga y 1 muro,
 /// `elemento`, `nivel`, `a`, `b`), `cargas` (T×K×2: carga en `a` y en `b` de cada
@@ -108,7 +108,7 @@ pub fn idealizar_edificio<'py>(
                 h: c[[k, 5]],
                 angulo: c[[k, 6]],
                 circular: c[[k, 7]] != 0.0,
-                fijo: [c[[k, 8]], c[[k, 9]]],
+                excentricidad: [c[[k, 8]], c[[k, 9]]],
             })
             .collect(),
         muros: (0..m.nrows())

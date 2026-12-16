@@ -69,6 +69,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | (varios) (`VARIOS`) | (varies), multiple values | (vários) | (разные) |
 | elegir por filtro (`filtrar`) | select by filter | selecionar por filtro | выбор по фильтру |
 | mover, copiar, punto base (`mover`, `copiar`) | move, copy, base point | mover, copiar, ponto base | переместить, копировать, базовая точка |
+| punto fijo de la columna (`fijo`, `centro_columna`) | column insertion point (center, face, corner) | ponto de inserção do pilar | точка привязки колонны |
+| excentricidad de la columna (`excentricidad`) | column eccentricity (offset from insertion point to axis) | excentricidade do pilar | эксцентриситет колонны |
 | losa (`losas`, `maciza`) | slab (solid) | laje (maciça) | плита (сплошная) |
 | hueco (`huecos`, `agregar_hueco`) | slab opening | abertura (furo) na laje | проём в плите |
 | muro (`muros`) | wall | parede, pilar-parede | стена |

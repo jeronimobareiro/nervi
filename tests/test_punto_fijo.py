@@ -214,3 +214,34 @@ def test_generar_con_todos_los_puntos_fijos():
     r = idealizacion.generar(mf).resolver()["D"]
     peso = 25.0 * 3.0 * 9 * (math.pi * 0.25**2 + 0.4 * 0.3)
     np.testing.assert_allclose(r.reacciones[:, 2].sum(), peso, rtol=1e-12)
+
+
+def test_tramos_alineados_al_eje():
+    """Con ``alinear="eje"`` el tramo de arriba (30x30) queda centrado en el eje del
+    de abajo (40x30 por la cara -x: eje en x = 0.2), en vez de tener la cara a plomo
+    (eje en x = 0.15). El nudo del cambio sigue en el punto fijo."""
+    mf, d = _base()
+    c = mf.agregar_columna(
+        (0.0, 0.0),
+        d["p"][0],
+        d["p"][2],
+        d["c40"],
+        d["h"],
+        fijo="x-",
+        alinear="eje",
+        tramos=[(d["p"][1], d["c30"])],
+    )
+    assert mf.elemento("columnas", c)["alinear"] == "eje"
+    assert mf.centro_columna(c, d["p"][2]) == (0.2, 0.0)
+    mc = mf.modelo_calculo()
+    b0, b1 = (mc.modelo._barras[k] for k, o in enumerate(mc.origenes) if o.lista == "columnas")
+    assert b0["nudos"][1] == b1["nudos"][0]
+    np.testing.assert_allclose(b1["brazos"][0], (0.2, 0.0, 0.0))
+    r = mc.resolver()["D"]
+    peso = 25.0 * 3.0 * (0.4 * 0.3 + 0.3 * 0.3)
+    np.testing.assert_allclose(r.reacciones[:, 2].sum(), peso, rtol=1e-12)
+    # "fijo" es el valor por omisión y no se escribe; otro valor no entra.
+    mf.editar("columnas", c, alinear=None)
+    assert mf.centro_columna(c, d["p"][2]) == (0.15, 0.0)
+    with pytest.raises(FormatoError):
+        mf.editar("columnas", c, alinear="medio")
