@@ -337,6 +337,10 @@ class Proyecto:
         self._combinadas: dict = {}
         #: Edificio (C4): el último análisis modal del modelo de cálculo generado.
         self.modal_edificio = None
+        #: Edificio (U7): el último dimensionamiento de vigas y columnas
+        #: (:class:`nervi.design.edificio.DisenoEdificio`).
+        self.diseno_edificio = None
+        self.diseno_edificio_al_dia = False
         self._deshacer: list[Cambio] = []
         self._rehacer: list[Cambio] = []
         # Última copia guardada de cada parte: si la parte no cambió desde entonces,
@@ -405,6 +409,8 @@ class Proyecto:
         self._calculo_edificio = None
         self._combinadas.clear()
         self.modal_edificio = None
+        self.diseno_edificio = None
+        self.diseno_edificio_al_dia = False
         self._deshacer.clear()
         self._rehacer.clear()
         self._ultimo.clear()
@@ -514,9 +520,10 @@ class Proyecto:
         """Resuelve el modelo. Lanza ``FormatoError``, ``ValueError``, ``MecanismoError`` o
         ``CondicionamientoError``.
         En un edificio resuelve el modelo de cálculo generado desde él
-        (:meth:`calcular_edificio`)."""
+        (:meth:`calcular_edificio`); si ya se dimensionó, con la envolvente de las
+        combinaciones, para que dimensionar de nuevo no tenga que volver a resolver."""
         if self.es_edificio:
-            self.calcular_edificio()
+            self.calcular_edificio(envolvente=self.diseno_edificio is not None)
             return
         try:
             modelo, indices = formato.construir_modelo(self.modelo)
@@ -678,6 +685,7 @@ class Proyecto:
         self._combinadas.clear()
         self.edificio_al_dia = False
         self.modal_edificio = None
+        self.diseno_edificio_al_dia = False
         self.revisar()
         self._avisar("archivo")
         self._avisar("fisico")
@@ -745,13 +753,15 @@ class Proyecto:
         self.avisos = avisos
         return avisos
 
-    def calcular_edificio(self) -> None:
+    def calcular_edificio(self, envolvente: bool = False) -> None:
         """Genera el modelo de cálculo del edificio y lo resuelve con sus casos
         (:meth:`casos_edificio`) y las combinaciones de :meth:`combinaciones_edificio`,
-        todo en Rust y en una sola llamada. Lanza ``ValueError``, ``MecanismoError`` o
-        ``CondicionamientoError``."""
+        todo en Rust y en una sola llamada. Con ``envolvente=True`` calcula además, en
+        la misma llamada, la envolvente de las combinaciones que usa el
+        dimensionamiento (:meth:`disenar_edificio`). Lanza ``ValueError``,
+        ``MecanismoError`` o ``CondicionamientoError``."""
         mc = self.modelo_calculo()
-        self.resultados_edificio = mc.resolver(self.combinaciones_edificio())
+        self.resultados_edificio = mc.resolver(self.combinaciones_edificio(), envolvente=envolvente)
         self._combinadas.clear()
         self.edificio_al_dia = True
         nombres = self.nombres_resultado()
@@ -813,6 +823,7 @@ class Proyecto:
         self.modificado = True
         self._combinadas.clear()
         self.modal_edificio = None
+        self.diseno_edificio_al_dia = False
         nombres = self.nombres_resultado()
         if self.combinacion and self.combinacion not in nombres:
             self.combinacion = nombres[0]
@@ -826,6 +837,45 @@ class Proyecto:
         from .idealizacion import casos_de
 
         return casos_de(self.doc.fisico or {})
+
+    def disenar_edificio(self):
+        """Dimensiona las vigas y las columnas del edificio (U7, experimental) con la
+        norma, el acero y los criterios de :attr:`diseno` y devuelve
+        :class:`nervi.design.edificio.DisenoEdificio`. Calcula si hace falta: si el
+        último cálculo está al día y ya tiene la envolvente de las combinaciones
+        vigentes, la usa sin resolver de nuevo. El diseño queda vencido cuando
+        cambian el edificio, sus combinaciones o los datos de diseño. Lanza
+        ``ValueError`` (proyecto sin edificio o norma sin diseño en Nervi) y lo mismo
+        que :meth:`calcular_edificio`."""
+        from .design import edificio as diseno_edificio
+        from .fisico import ModeloFisico
+
+        if not self.es_edificio:
+            raise ValueError("el proyecto no tiene modelo físico")
+        res = self.resultados_edificio
+        combinaciones = self.combinaciones_edificio()
+        vigente = (
+            self.edificio_al_dia
+            and res is not None
+            and res.tiene_envolvente
+            and list(res.combinaciones) == list(combinaciones)
+            and all(res.factores(n) == f for n, f in combinaciones.items())
+        )
+        if not vigente:
+            self.calcular_edificio(envolvente=True)
+            self._avisar("resultados")
+            res = self.resultados_edificio
+        mf = ModeloFisico.desde_json(self.doc.fisico or {})
+        resultado = diseno_edificio.disenar(self.modelo_calculo(), res, mf, self.diseno)
+        if self.doc.diseno is None:
+            # Desde que se diseña, los datos de diseño son parte del proyecto.
+            self.doc.diseno = self.diseno
+            self.modificado = True
+            self._avisar("archivo")
+        self.diseno_edificio = resultado
+        self.diseno_edificio_al_dia = True
+        self._avisar("diseno")
+        return resultado
 
     def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
         """Combinaciones del edificio: las propias de ``edificio.json`` si las tiene
@@ -900,6 +950,7 @@ class Proyecto:
         self.doc.diseno = nuevo
         self.modificado = True
         self.diseno_al_dia = False
+        self.diseno_edificio_al_dia = False
         self._avisar("archivo")
         self._avisar("diseno")
 

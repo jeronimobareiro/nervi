@@ -662,3 +662,56 @@ def _estado_columna(r: DisenoColumnaFisica) -> None:
         r.estado = "cumple"
     else:
         r.estado = "pendiente"
+
+
+@dataclass
+class DisenoEdificio:
+    """Diseño de todo el edificio (U7): las vigas continuas y las columnas por tramo,
+    en el orden del modelo físico. Los muros todavía no se diseñan."""
+
+    vigas: list[DisenoVigaFisica]
+    columnas: list[DisenoColumnaFisica]
+
+    def elemento(self, lista: str, id: int) -> DisenoVigaFisica | DisenoColumnaFisica | None:
+        """El diseño de la viga o la columna ``id`` (``None`` si no está)."""
+        if lista == "vigas":
+            return next((v for v in self.vigas if v.id == id), None)
+        if lista == "columnas":
+            return next((c for c in self.columnas if c.id == id), None)
+        return None
+
+    def estado(self, lista: str, id: int) -> str:
+        """``"cumple"``, ``"no cumple"`` o ``"pendiente"`` (también los muros y lo que
+        no se diseñó)."""
+        r = self.elemento(lista, id)
+        return "pendiente" if r is None else r.estado
+
+    @property
+    def no_cumplen(self) -> list[tuple[str, int]]:
+        """``(lista, id)`` de las vigas y columnas que no cumplen."""
+        return [("vigas", v.id) for v in self.vigas if v.estado == "no cumple"] + [
+            ("columnas", c.id) for c in self.columnas if c.estado == "no cumple"
+        ]
+
+    @property
+    def pendientes(self) -> list[tuple[str, int]]:
+        """``(lista, id)`` de las vigas y columnas sin diseño (por ejemplo, una viga
+        apoyada en un muro en todo su largo o una columna que no es de hormigón)."""
+        return [("vigas", v.id) for v in self.vigas if v.estado == "pendiente"] + [
+            ("columnas", c.id) for c in self.columnas if c.estado == "pendiente"
+        ]
+
+
+def disenar(
+    mc: ModeloCalculo,
+    resultados: Resultados3D,
+    mf: ModeloFisico,
+    diseno: dict | None = None,
+) -> DisenoEdificio:
+    """Diseña todas las vigas (:func:`disenar_vigas`) y todas las columnas
+    (:func:`disenar_columnas`) del edificio con los mismos datos. ``resultados``
+    viene de ``mc.resolver(combinaciones, envolvente=True)``."""
+    return DisenoEdificio(
+        disenar_vigas(mc, resultados, mf, diseno),
+        disenar_columnas(mc, resultados, mf, diseno),
+    )

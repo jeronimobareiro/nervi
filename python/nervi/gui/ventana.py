@@ -28,6 +28,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QBoxLayout,
     QButtonGroup,
     QComboBox,
@@ -467,7 +468,7 @@ class Ventana(QMainWindow):
         self.a_deshacer = self._accion("Deshacer", self.deshacer, QKeySequence.Undo)
         self.a_rehacer = self._accion("Rehacer", self.rehacer, QKeySequence.Redo)
         self.a_calcular = self._accion("Calcular", self.calcular, "F5")
-        self.a_disenar = self._accion("Diseñar elementos de hormigón armado", self.disenar)
+        self.a_disenar = self._accion("Diseñar elementos de hormigón armado", self.disenar, "F6")
         self.a_dinamica = self._accion("Análisis modal y espectral", self.analizar_dinamica)
         self.a_memoria = self._accion(
             "Exportar memoria de cálculo (PDF)", self.exportar_memoria, "Ctrl+P"
@@ -1041,6 +1042,14 @@ class Ventana(QMainWindow):
         self.combo_norma.setAccessibleName("Norma de hormigón")
         self.combo_norma.activated.connect(self._elegir_norma)
         h.addWidget(self.combo_norma)
+        # Edificio (U7): Dimensionar vigas y columnas, el botón principal de la etapa.
+        self.b_dimensionar = QPushButton(objectName="primario")
+        _solo_icono(self.b_dimensionar, "dimensionar", "Dimensionar vigas y columnas (F6)")
+        self.b_dimensionar.setAccessibleName("Dimensionar vigas y columnas")
+        self.b_dimensionar.setProperty("sobre_primario", True)
+        self.b_dimensionar.setFixedWidth(44)
+        self.b_dimensionar.clicked.connect(self.disenar)
+        h.addWidget(self.b_dimensionar)
         self.ctx_norma.hide()
         return self.ctx_norma
 
@@ -1335,14 +1344,17 @@ class Ventana(QMainWindow):
         self.panel_diseno = PanelDiseno(self.sesion)
         self.panel_diseno.disenado.connect(lambda: self.ir_a_etapa(DIMENSIONAMIENTO))
         tabs.addTab(self.panel_diseno, "Diseño")
-        self.diseno_edificio = QLabel(
-            "El diseño de las vigas y columnas del edificio llega en una próxima versión. "
-            "Mientras tanto, el diseño según ACI 318-19 trabaja sobre los pórticos planos.",
-            objectName="tenue",
-        )
+        self.diseno_edificio = QLabel(objectName="tenue")
         self.diseno_edificio.setWordWrap(True)
         self.diseno_edificio.setAlignment(Qt.AlignCenter)
         tabs.addTab(self.diseno_edificio, "Diseño del edificio")
+        for senal in (
+            self.sesion.diseno_cambiado,
+            self.sesion.fisico_cambiado,
+            self.sesion.resultados_cambiados,
+        ):
+            senal.connect(self._resumen_diseno_edificio)
+        self._resumen_diseno_edificio()
 
         # La consola no es de ninguna etapa: es un panel propio, desde Herramientas.
         self.consola = Consola(self.sesion)
@@ -1729,6 +1741,8 @@ class Ventana(QMainWindow):
         self._actualizar_calco(nombre)
         controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
         self.ctx_norma.setVisible("norma" in controles)
+        # En el pórtico se diseña con el botón del panel Diseño.
+        self.b_dimensionar.setVisible(edificio)
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
         elif edificio:
@@ -2254,9 +2268,59 @@ class Ventana(QMainWindow):
         self.vista.update()
 
     def disenar(self) -> bool:
-        """Va a la etapa Dimensionamiento y diseña todas las barras."""
+        """Va a la etapa Dimensionamiento y diseña todas las barras; en un edificio,
+        dimensiona sus vigas y columnas (:meth:`dimensionar_edificio`)."""
+        if self.sesion.es_edificio:
+            return self.dimensionar_edificio()
         self.ir_a_etapa(DIMENSIONAMIENTO)
         return self.panel_diseno.disenar()
+
+    def _resumen_diseno_edificio(self) -> None:
+        """Estado del dimensionamiento del edificio en el panel de la etapa. La tabla
+        por elemento llega en el paso 3 de U7 (muestra en gui/dimensionamiento-edificio)."""
+        s = self.sesion
+        r = s.diseno_edificio
+        if r is None:
+            texto = "Sin dimensionar. Dimensioná las vigas y columnas con F6."
+        elif not s.diseno_edificio_al_dia:
+            texto = "Dimensionamiento desactualizado: dimensioná de nuevo con F6."
+        else:
+            texto = (
+                f"Dimensionamiento al día: {len(r.vigas)} vigas y {len(r.columnas)} "
+                f"columnas · {len(r.no_cumplen)} no cumplen · {len(r.pendientes)} sin "
+                "diseño. Los muros todavía no se diseñan."
+            )
+        self.diseno_edificio.setText(texto)
+
+    def dimensionar_edificio(self) -> bool:
+        """Dimensiona las vigas y columnas del edificio (U7, F6): calcula si hace falta
+        y pasa a la etapa Dimensionamiento. Un error del cálculo se avisa como el de
+        Calcular; uno del diseño (norma sin diseño en Nervi), con un aviso."""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            r = self.sesion.disenar_edificio()
+        except formato.FormatoError as e:
+            self._error_calculo(f"El modelo tiene un error: {e}")
+            return False
+        except MecanismoError as e:
+            ines = self.sesion.inestabilidad
+            self._error_calculo(ines.texto() if ines else f"La estructura es inestable: {e}")
+            return False
+        except CondicionamientoError as e:
+            self._error_calculo(f"Matriz de rigidez mal condicionada: {e}")
+            return False
+        except ValueError as e:
+            avisos.aviso(self, "No se pudo dimensionar", str(e)[:1].upper() + str(e)[1:] + ".")
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.ir_a_etapa(DIMENSIONAMIENTO)
+        self.statusBar().showMessage(
+            f"Dimensionado: {len(r.vigas)} vigas y {len(r.columnas)} columnas · "
+            f"{len(r.no_cumplen)} no cumplen · {len(r.pendientes)} sin diseño",
+            6000,
+        )
+        return True
 
     # --- Comandos --------------------------------------------------------------------
     def _seguir_si_hay_cambios(self) -> bool:
