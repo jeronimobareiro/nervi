@@ -40,12 +40,15 @@ Dar la opción de ubicar las columnas por las distintas formas posibles (centro,
 
 - `docs/formato-nrv.md` (§4f y tabla de versiones), `docs/contrato-datos.md` (contrato de la idealización v3), `docs/convenciones.md` (ejes y brazos rígidos), `docs/glosario.md`, `docs/agentes-ia.md`, `docs/interfaz.md` (registro de controles y ventana Columna), `docs/iconos.md` y la lámina `docs/img/iconos-*.png`, `tests/datos/nrv/README.md` y `docs/ESTADO.md`. README, sitio y hoja de ruta no cambian: es un detalle de un faltante ya registrado.
 
+## Firma DCO
+
+Jerónimo Bareiro autorizó por escrito en el hilo de este trabajo (16/12/2026, «firmalo por mi») que la IA agregue su `Signed-off-by` a los commits de este PR. Se usó su correo `noreply` de GitHub.
+
 ## Pendiente y problemas conocidos
 
 - Las columnas giradas en *Automático* van por el centro (los ejes extremos se comparan en X e Y de la planta).
 - Arrastrar un tirador no mueve la columna: para eso sigue *Mover*.
 - La tabla de columnas no muestra el punto fijo (está en Propiedades y en la ventana Columna).
-- Firma DCO: la persona tiene que firmar los commits (`git rebase --signoff origin/main`).
 
 ## Para quien siga
 
