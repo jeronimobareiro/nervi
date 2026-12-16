@@ -19,9 +19,13 @@ Trabaja sobre una copia (patrón P3): *Aceptar* aplica todo como un solo Ctrl+Z 
 *Cancelar* no cambia nada. Se abre con doble clic sobre una columna de la planta o
 con *Columna completa…* de Propiedades, solo en la etapa Modelo.
 
-Quedan para después (ver ``docs/ESTADO.md``): anclaje al eje, alinear tramos,
-coeficientes de empotramiento y rigidez axil, desnivel y altura de apoyo, la sección
-libre dibujada y los otros materiales (acero, madera y mixta, tareas U12 y U18).
+En Ubicación, el **punto fijo** (#144): un selector de nueve puntos sobre la sección
+(centro, caras y esquinas) y, con varios tramos, *Alinear tramos* al punto fijo o al
+eje; la mini planta marca el punto fijo.
+
+Quedan para después (ver ``docs/ESTADO.md``): coeficientes de empotramiento y rigidez
+axil, desnivel y altura de apoyo, la sección libre dibujada y los otros materiales
+(acero, madera y mixta, tareas U12 y U18).
 """
 
 from __future__ import annotations
@@ -50,7 +54,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..fisico import ModeloFisico
+from ..formato.fisico import FIJOS
 from . import estilo, iconos
+from .dibujo import NOMBRES_FIJO, marca_fijo
 from .edificio import EstadoEdificio, _caja, _medida, _nivel, _nombre_libre, _seccion
 
 #: Íconos del catálogo que usa la ventana (``docs/iconos.md``).
@@ -194,6 +200,8 @@ class DatosColumna:
                 "resortes",
                 "pandeo",
                 "recubrimiento",
+                "fijo",
+                "alinear",
             )
         }
         cambios["seccion"] = ids[0]
@@ -203,6 +211,60 @@ class DatosColumna:
         if cambios.get("apoyo") == "empotrado":
             cambios["apoyo"] = None  # es lo que vale sin la clave
         mf.editar("columnas", self.id, **cambios)
+
+
+class SelectorFijo(QWidget):
+    """Selector del punto fijo (#144): la sección con nueve puntos (centro, centros de
+    las caras y esquinas); un clic elige uno. El elegido va en el acento."""
+
+    elegido = Signal(str)
+    LADO = 96
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fijo = "centro"
+        self.setFixedSize(self.LADO, self.LADO)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Clic en un punto de la sección: centro, centro de una cara o esquina")
+
+    def poner(self, fijo: str) -> None:
+        self.fijo = fijo
+        self.setAccessibleName(f"Punto fijo: {NOMBRES_FIJO[fijo][1]}")
+        self.update()
+
+    def _puntos(self) -> dict[str, QPointF]:
+        m, s = 18.0, self.LADO - 36.0
+        return {k: QPointF(m + s / 2 * (1 + u), m + s / 2 * (1 - v)) for k, (u, v) in FIJOS.items()}
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        m, s = 18.0, self.LADO - 36.0
+        p.setPen(QPen(QColor(estilo.ESTRUCTURA), 1.6))
+        p.setBrush(QColor(estilo.FONDO))
+        p.drawRect(QRectF(m, m, s, s))
+        for k, q in self._puntos().items():
+            if k == self.fijo:
+                p.setPen(QPen(QColor(estilo.ACENTO), 1.5))
+                p.setBrush(QColor(estilo.ACENTO_SUAVE))
+                p.drawEllipse(q, 8, 8)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(estilo.ACENTO))
+                p.drawEllipse(q, 4, 4)
+            else:
+                p.setPen(QPen(QColor(estilo.TEXTO_3), 1.4))
+                p.setBrush(QColor(estilo.PANEL))
+                p.drawEllipse(q, 4, 4)
+
+    def mousePressEvent(self, evento) -> None:
+        pos = evento.position()
+        k, q = min(
+            self._puntos().items(),
+            key=lambda kq: (kq[1].x() - pos.x()) ** 2 + (kq[1].y() - pos.y()) ** 2,
+        )
+        if (q.x() - pos.x()) ** 2 + (q.y() - pos.y()) ** 2 <= 14**2 and k != self.fijo:
+            self.poner(k)
+            self.elegido.emit(k)
 
 
 class Alzado(QWidget):
@@ -324,17 +386,25 @@ class Alzado(QWidget):
         p.drawLine(QPointF(centro.x(), centro.y() - 32), QPointF(centro.x(), centro.y() + 32))
         f = d.formas[self.elegido] if self.elegido in d.formas else d.formas[d.entrepisos()[-1]]
         escala = 40.0 / max(f["x"], f["y"], 1.0)
+        # El cruce de los ejes es el punto fijo (#144): la sección se corre a su lado.
+        # Con los tramos alineados al eje, se corre como la sección de la base.
+        u, v = FIJOS[d.columna.get("fijo", "centro")]
+        base = d.formas[d.entrepisos()[0]]
+        ref = base if d.columna.get("alinear") == "eje" else f
+        dx, dy = -u * ref["x"] * escala / 2, v * ref["y"] * escala / 2
         p.setPen(QPen(QColor(estilo.ACENTO), 1.6))
         p.setBrush(QColor(estilo.ACENTO_SUAVE))
-        if f["forma"] == "circular":
-            p.drawEllipse(centro, f["x"] * escala / 2, f["x"] * escala / 2)
-            return
         p.save()
         p.translate(centro)
         p.rotate(-angulo)
         bx, hy = f["x"] * escala, f["y"] * escala
-        p.drawRect(QRectF(-bx / 2, -hy / 2, bx, hy))
+        if f["forma"] == "circular":
+            p.drawEllipse(QPointF(dx, dy), bx / 2, bx / 2)
+        else:
+            p.drawRect(QRectF(dx - bx / 2, dy - hy / 2, bx, hy))
         p.restore()
+        if (u, v) != (0, 0):
+            marca_fijo(p, centro, QColor(estilo.ACENTO), 4.0)
 
 
 class DialogoColumna(QDialog):
@@ -418,6 +488,26 @@ class DialogoColumna(QDialog):
         self.angulo = QDoubleSpinBox(decimals=1, minimum=-360.0, maximum=360.0, suffix=" °")
         self.angulo.valueChanged.connect(self._angulo)
         f.addRow("Ángulo", self.angulo)
+        fila = QHBoxLayout()
+        fila.setSpacing(10)
+        self.selector_fijo = SelectorFijo()
+        self.selector_fijo.elegido.connect(self._fijo)
+        self.lbl_fijo = QLabel()
+        self.lbl_fijo.setStyleSheet("font-weight: 600;")
+        fila.addWidget(self.selector_fijo)
+        fila.addWidget(self.lbl_fijo)
+        fila.addStretch()
+        f.addRow("Punto fijo", fila)
+        self.alinear = QComboBox()
+        self.alinear.addItem("Al punto fijo", "fijo")
+        self.alinear.addItem("Al eje", "eje")
+        self.alinear.setToolTip(
+            "Con varios tramos. Al punto fijo: la cara o la esquina fija sigue a plomo. "
+            "Al eje: los tramos de arriba se centran en el eje del de abajo"
+        )
+        self.alinear.currentIndexChanged.connect(self._alinear)
+        f.addRow("Alinear tramos", self.alinear)
+        self._form_ubicacion = f
         capa.addWidget(_caja("Ubicación", f))
 
         f = QVBoxLayout()
@@ -595,6 +685,11 @@ class DialogoColumna(QDialog):
         self.desde.setCurrentIndex(self.desde.findData(c["desde"]))
         self.hasta.setCurrentIndex(self.hasta.findData(c["hasta"]))
         self.angulo.setValue(c.get("angulo") or 0.0)
+        fijo = c.get("fijo", "centro")
+        self.selector_fijo.poner(fijo)
+        self.lbl_fijo.setText(NOMBRES_FIJO[fijo][1])
+        self.alinear.setCurrentIndex(self.alinear.findData(c.get("alinear", "fijo")))
+        self._form_ubicacion.setRowVisible(self.alinear, len(self.datos.entrepisos()) > 1)
         apoyo = c.get("apoyo", "empotrado")
         self.vinculos[apoyo].setChecked(True)
         for s, k in zip(self.resortes, c.get("resortes") or [0.0] * 6, strict=True):
@@ -686,6 +781,25 @@ class DialogoColumna(QDialog):
             else:
                 self.datos.columna.pop("angulo", None)
             self.alzado.update()
+
+    def _fijo(self, fijo: str) -> None:
+        """Punto fijo elegido en el selector: el punto queda donde está y la sección se
+        acomoda a su alrededor, como en Propiedades (#144)."""
+        if fijo == "centro":
+            self.datos.columna.pop("fijo", None)
+        else:
+            self.datos.columna["fijo"] = fijo
+        self.lbl_fijo.setText(NOMBRES_FIJO[fijo][1])
+        self.alzado.update()
+
+    def _alinear(self, _i: int) -> None:
+        if self._llenando:
+            return
+        if self.alinear.currentData() == "eje":
+            self.datos.columna["alinear"] = "eje"
+        else:
+            self.datos.columna.pop("alinear", None)
+        self.alzado.update()
 
     def _vinculo(self, valor: str) -> None:
         c = self.datos.columna

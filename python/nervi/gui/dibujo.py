@@ -47,8 +47,9 @@ from PySide6.QtWidgets import (
 
 from ..enganche import TIPOS, Enganche, GeometriaPlanta, cruces, geometria_planta, pano_en, partir
 from ..fisico import ModeloFisico
-from ..generacion import contornos_losas, tramos_vigas
-from . import ajustes, estilo
+from ..formato.fisico import FIJOS, dimensiones, excentricidad
+from ..generacion import contornos_losas, fijo_automatico, tramos_vigas
+from . import ajustes, estilo, iconos
 from .avisos import IconoAyuda
 from .navegacion import METROS
 
@@ -130,6 +131,9 @@ class OpcionesDibujo:
     espesor_muro: float = ESPESOR_MURO
     encadenar: bool = True
     partir_en_columnas: bool = True
+    #: Punto fijo de las columnas nuevas (#144); ``None``: automático según los ejes
+    #: extremos (:func:`nervi.generacion.fijo_automatico`).
+    fijo: str | None = None
 
     #: Grupo de las preferencias donde se guardan los enganches.
     grupo: str = "dibujo"
@@ -634,6 +638,9 @@ class DibujoEdificio(Dibujo):
         if self.automatica and evento.key() in (Qt.Key_Return, Qt.Key_Enter):
             self.agregar_automaticos()
             return True
+        if self.activo and self.herramienta == "columnas" and evento.key() == Qt.Key_Space:
+            self.siguiente_fijo()
+            return True
         return super().tecla(evento)
 
     def _armar_geometria(self) -> GeometriaPlanta:
@@ -698,6 +705,7 @@ class DibujoEdificio(Dibujo):
         acento = QColor(estilo.ACENTO)
         self._pintar_previa(p, t, acento)
         self._pintar_transformar(p, t, acento)
+        self._pintar_columna_nueva(p, t, acento)
         if self._pano is not None:
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.12)
@@ -948,10 +956,47 @@ class DibujoEdificio(Dibujo):
                 raise ValueError("Ya hay una columna ahí")
             s, m = self._seccion(mf, "columnas"), self._material(mf)
             for p in nuevos:
-                mf.agregar_columna(p, abajo, piso, s, m)
+                mf.agregar_columna(p, abajo, piso, s, m, fijo=self.fijo_en(mf, p))
 
         texto = "Dibujar columna" if len(puntos) == 1 else "Columnas en los cruces de ejes"
         return self.estado.aplicar(cambio, texto)
+
+    def fijo_en(self, mf: ModeloFisico, p: Punto) -> str:
+        """Punto fijo de una columna nueva en ``p``: el elegido o, en automático, el
+        que dan los ejes extremos (#144)."""
+        return self.opciones.fijo or fijo_automatico(mf, p, tol=self._tol(mf))
+
+    def siguiente_fijo(self) -> None:
+        """Pasa al punto fijo siguiente (Espacio con la herramienta Columna):
+        automático, centro, caras y esquinas, y de vuelta a automático."""
+        orden: list[str | None] = [None, *FIJOS]
+        self.opciones.fijo = orden[(orden.index(self.opciones.fijo) + 1) % len(orden)]
+        self.cambiado.emit()
+        self.lienzo.update()
+
+    def _pintar_columna_nueva(self, p: QPainter, t, acento: QColor) -> None:
+        """La columna que pondría un clic, punteada, con la marca de su punto fijo."""
+        if self.herramienta != "columnas" or self.enganche is None or self._ventana is not None:
+            return
+        mf = self.estado.modelo()
+        q = self.enganche.punto
+        sid = self.opciones.seccion.get("columnas")
+        secs = {s["id"]: s for s in mf.lista("secciones")}
+        if sid in secs:
+            b, h = dimensiones(secs[sid])
+        else:
+            usada = _mas_usado(e["seccion"] for e in mf.lista("columnas"))
+            b, h = dimensiones(secs[usada]) if usada is not None else SECCION_COLUMNA[1:]
+        mm = 1e-3 / METROS.get(mf.longitud, 1.0)
+        ex, ey = excentricidad(self.fijo_en(mf, q), b * mm, h * mm, 0.0)
+        c = t.a_pantalla(q[0] + ex, q[1] + ey)
+        bx, hy = t.escala * b * mm, t.escala * h * mm
+        relleno = QColor(estilo.ACENTO)
+        relleno.setAlphaF(0.12)
+        p.setPen(QPen(acento, 1.5, Qt.DashLine))
+        p.setBrush(relleno)
+        p.drawRect(QRectF(c.x() - bx / 2, c.y() - hy / 2, bx, hy))
+        marca_fijo(p, t.a_pantalla(*q), acento)
 
     def columnas_en_ventana(self, a: Punto, b: Punto) -> bool:
         """Una columna en cada cruce de ejes dentro del rectángulo ``a``-``b``."""
@@ -1034,6 +1079,39 @@ def _dentro(p: Punto, poligono) -> bool:
     return adentro
 
 
+#: Punto fijo -> (ícono del catálogo, nombre), en el orden de los desplegables (#144).
+NOMBRES_FIJO: dict[str, tuple[str, str]] = {
+    "centro": ("fijo_centro", "Centro"),
+    "x-": ("fijo_xm", "Cara X−"),
+    "x+": ("fijo_xp", "Cara X+"),
+    "y-": ("fijo_ym", "Cara Y−"),
+    "y+": ("fijo_yp", "Cara Y+"),
+    "x-y-": ("fijo_xm_ym", "Esquina X− Y−"),
+    "x+y-": ("fijo_xp_ym", "Esquina X+ Y−"),
+    "x-y+": ("fijo_xm_yp", "Esquina X− Y+"),
+    "x+y+": ("fijo_xp_yp", "Esquina X+ Y+"),
+}
+
+
+def llenar_fijos(combo: QComboBox, automatico: bool = False) -> None:
+    """Opciones del desplegable *Punto fijo*, con su ícono (P8). ``automatico`` suma
+    primero la opción *Automático* (dato ``None``)."""
+    combo.clear()
+    if automatico:
+        combo.addItem(iconos.qicon("fijo_auto", estilo.actual, 16), "Automático", None)
+    for clave, (icono, nombre) in NOMBRES_FIJO.items():
+        combo.addItem(iconos.qicon(icono, estilo.actual, 16), nombre, clave)
+
+
+def marca_fijo(p: QPainter, c: QPointF, color: QColor, r: float = 6.0) -> None:
+    """Marca del punto fijo de una columna (#144): círculo con cruz, en ``color``."""
+    p.setPen(QPen(color, 1.6))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(c, r, r)
+    p.drawLine(QPointF(c.x() - r - 4, c.y()), QPointF(c.x() + r + 4, c.y()))
+    p.drawLine(QPointF(c.x(), c.y() - r - 4), QPointF(c.x(), c.y() + r + 4))
+
+
 def _cerca(a: Punto, b: Punto, tol: float = 1e-9) -> bool:
     return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
 
@@ -1055,7 +1133,9 @@ AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
     "con letras y los horizontales con números.",
     "columnas": "Clic donde va la columna, o arrastrá una ventana para poner una en "
-    "cada cruce de ejes. Van del piso de abajo a este.",
+    "cada cruce de ejes. Van del piso de abajo a este. Punto fijo: el punto de la "
+    "sección que queda en el clic; en automático, las de borde van por la cara "
+    "exterior y las de esquina por la esquina. Espacio cambia de punto fijo.",
     "vigas": "Clic en cada punto; escribí el largo y Enter para fijarlo. Esc o clic "
     "derecho terminan. Cada tramo se deshace con Ctrl+Z.",
     "losas": "Clic dentro de un paño cerrado por vigas y muros. Fuera de un paño, "
@@ -1111,6 +1191,14 @@ class PanelHerramienta(QWidget):
         self.form.addRow("Sección", self.seccion)
         self.form.addRow("Material", self.material)
         self.form.addRow("Espesor", self.espesor)
+        self.fijo = QComboBox()
+        self.fijo.setToolTip(
+            "Punto de la sección que queda en el clic (Espacio lo cambia). Automático: "
+            "las de borde por la cara exterior y las de esquina por la esquina, según "
+            "los ejes extremos"
+        )
+        llenar_fijos(self.fijo, automatico=True)
+        self.form.addRow("Punto fijo", self.fijo)
         self.lbl_cuenta = QLabel(objectName="tenue")
         capa.addWidget(self.lbl_cuenta)
         self.encadenar = QCheckBox("Encadenar tramos")
@@ -1126,6 +1214,9 @@ class PanelHerramienta(QWidget):
         self.seccion.activated.connect(self._elegir_seccion)
         self.material.activated.connect(self._elegir_material)
         self.espesor.valueChanged.connect(self._elegir_espesor)
+        self.fijo.activated.connect(
+            lambda i: setattr(dibujo.opciones, "fijo", self.fijo.itemData(i))
+        )
         self.encadenar.toggled.connect(lambda v: setattr(dibujo.opciones, "encadenar", v))
         self.partir.toggled.connect(lambda v: setattr(dibujo.opciones, "partir_en_columnas", v))
         dibujo.cambiado.connect(self.actualizar)
@@ -1163,6 +1254,8 @@ class PanelHerramienta(QWidget):
             self.material, h not in ("ejes", "grilla_ejes", "huecos", *TRANSFORMAR)
         )
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
+        self.form.setRowVisible(self.fijo, lista == "columnas")
+        self.fijo.setCurrentIndex(max(self.fijo.findData(o.fijo), 0))
         n_origen = len(self.dibujo.origen)
         self.lbl_cuenta.setVisible(h in TRANSFORMAR)
         plural = "" if n_origen == 1 else "s"
