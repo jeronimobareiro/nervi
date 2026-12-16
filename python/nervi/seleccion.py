@@ -33,7 +33,8 @@ def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
     formas: list[list] = []
     cerradas: list[bool] = []
     for c in en["columnas"]:
-        x, y = c["punto"]
+        # El eje del tramo que llega a la planta: el punto fijo más su excentricidad (#144).
+        x, y = mf.centro_columna(c["id"], piso)
         m = lado_columna(secciones[mf.seccion_columna(c["id"], piso)], mf.longitud)
         elementos.append(("columnas", c["id"]))
         formas.append([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m)])

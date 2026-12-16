@@ -857,7 +857,8 @@ class PlantaEdificio(Navegable, QWidget):
         for c in columnas:
             # La sección del tramo que llega a esta planta (Idea 6).
             s = secciones[mf.seccion_columna(c["id"], piso)]
-            centro = t.a_pantalla(*c["punto"])
+            # Sobre su eje, que no es el punto fijo si va por la cara o la esquina (#144).
+            centro = t.a_pantalla(*mf.centro_columna(c["id"], piso))
             p.setPen(Qt.NoPen)
             p.setBrush(self._color("columnas", c, elegido))
             if s["forma"] == "circular":
@@ -899,10 +900,8 @@ class PlantaEdificio(Navegable, QWidget):
         for c in en["columnas"]:
             s = secciones[mf.seccion_columna(c["id"], piso)]
             medio = _metros(max(s.get("b", 0), s.get("h", 0), s.get("d", 0)), mf.longitud) / 2
-            if (
-                abs(q[0] - c["punto"][0]) <= medio + tol
-                and abs(q[1] - c["punto"][1]) <= medio + tol
-            ):
+            cx, cy = mf.centro_columna(c["id"], piso)
+            if abs(q[0] - cx) <= medio + tol and abs(q[1] - cy) <= medio + tol:
                 return ("columnas", c["id"])
         for lista, ancho in (("muros", "espesor"), ("vigas", None)):
             for el in en[lista]:

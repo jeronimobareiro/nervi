@@ -18,7 +18,7 @@ use pyo3::types::PyDict;
 use crate::{indice_i64, verificar_forma};
 
 /// Versión del contrato de datos del modelo de cálculo generado.
-pub const VERSION_CONTRATO_IDEALIZACION: u32 = 2;
+pub const VERSION_CONTRATO_IDEALIZACION: u32 = 3;
 
 fn indice(nombre: &str, v: f64) -> PyResult<usize> {
     if v.fract() != 0.0 || v < 0.0 {
@@ -52,12 +52,14 @@ fn motivo(m: MotivoIdeal) -> &'static str {
 
 /// Genera el modelo de cálculo.
 ///
-/// Entradas: `columnas` (C×8: `x y z1 z2 b h angulo circular`), `muros` (M×7:
+/// Entradas: `columnas` (C×10: `x y z1 z2 b h angulo circular u v`, con `x y` el
+/// punto fijo y `u v` qué punto de la sección es), `muros` (M×7:
 /// `x1 y1 x2 y2 z1 z2 espesor`), `vigas` (V×5: `x1 y1 x2 y2 z`), `niveles` (L),
 /// `base`, `diafragmas` (índices de nivel), `tramos` (T×5: `tipo` 0 viga y 1 muro,
 /// `elemento`, `nivel`, `a`, `b`), `cargas` (T×K×2: carga en `a` y en `b` de cada
-/// caso, hacia abajo) y `tol`. Devuelve `nudos` (N×3), `barras` (B×8: `tipo` 0
-/// columna, 1 muro y 2 viga, `origen i j s0 s1 brazo_i brazo_j`), `apoyos`,
+/// caso, hacia abajo) y `tol`. Devuelve `nudos` (N×3), `barras` (B×10: `tipo` 0
+/// columna, 1 muro y 2 viga, `origen i j s0 s1 brazo_i brazo_j ex ey`, con `ex ey`
+/// el brazo horizontal de los dos extremos de una columna excéntrica), `apoyos`,
 /// `origen_apoyos` (×2: `tipo origen` del elemento que arranca en cada apoyo),
 /// `diafragmas` (lista de `(nivel, nudos)`), `cargas_barra` (×6: `barra caso a b
 /// q_a q_b`), `cargas_nudo` (×5: `nudo caso fz mx my`) y `avisos` (lista de
@@ -90,7 +92,7 @@ pub fn idealizar_edificio<'py>(
         tramos.as_array(),
         cargas.as_array(),
     );
-    verificar_forma("columnas", c.shape(), &[c.nrows(), 8])?;
+    verificar_forma("columnas", c.shape(), &[c.nrows(), 10])?;
     verificar_forma("muros", m.shape(), &[m.nrows(), 7])?;
     verificar_forma("vigas", v.shape(), &[v.nrows(), 5])?;
     verificar_forma("tramos", t.shape(), &[t.nrows(), 5])?;
@@ -106,6 +108,7 @@ pub fn idealizar_edificio<'py>(
                 h: c[[k, 5]],
                 angulo: c[[k, 6]],
                 circular: c[[k, 7]] != 0.0,
+                fijo: [c[[k, 8]], c[[k, 9]]],
             })
             .collect(),
         muros: (0..m.nrows())
@@ -163,7 +166,7 @@ pub fn idealizar_edificio<'py>(
             nudos[[k, j]] = p[j];
         }
     }
-    let mut barras = Array2::<f64>::zeros((r.barras.len(), 8));
+    let mut barras = Array2::<f64>::zeros((r.barras.len(), 10));
     for (k, b) in r.barras.iter().enumerate() {
         let fila = [
             tipo(b.tipo),
@@ -174,6 +177,8 @@ pub fn idealizar_edificio<'py>(
             b.s1,
             b.brazo_i,
             b.brazo_j,
+            b.excentricidad[0],
+            b.excentricidad[1],
         ];
         for (j, x) in fila.into_iter().enumerate() {
             barras[[k, j]] = x;

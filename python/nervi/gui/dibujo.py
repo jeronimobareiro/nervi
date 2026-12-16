@@ -825,7 +825,7 @@ class DibujoEdificio(Dibujo):
             except KeyError:
                 continue
             if lista == "columnas":
-                x, y = el["punto"]
+                x, y = mf.centro_columna(id)
                 m = lado_columna(secciones[el["seccion"]], mf.longitud)
                 formas.append(
                     ([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m)], True)

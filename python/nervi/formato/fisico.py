@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 6).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 7).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
@@ -13,7 +13,10 @@ de columnas (Idea 6, tarea U4). La versión 5 suma los casos de carga ``Lr``, ``
 ``W`` y ``H`` (issue #150): sobrecarga de cubierta (``techo``) y nieve (``nieve``)
 de pisos y losas, fuerzas de viento por piso (``viento``) y empuje de suelo sobre
 los muros (``empuje``). La versión 6 suma la lista ``huecos``: aberturas en las
-losas de un piso (issue #148). Es independiente de
+losas de un piso (issue #148). La versión 7 suma el punto fijo de las columnas
+(``fijo``): el centro, el centro de una cara o una esquina de la sección, que es el
+punto que marca ``punto`` y que se mantiene al cambiar la sección o el ángulo (issue
+#144). Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -72,6 +75,7 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "tramos",
             "pandeo",
             "recubrimiento",
+            "fijo",
         ),
     ),
     "vigas": (
@@ -108,6 +112,26 @@ ARTICULACIONES = {
 #: del proyecto). ``tramos`` cambia la sección desde un piso hacia arriba:
 #: ``[{"piso": id, "seccion": id}, ...]``; abajo del primer cambio vale ``seccion``.
 N_PANDEO = 2
+#: Punto fijo de la columna (versión 7, issue #144): qué punto de la sección está en
+#: ``punto``. Clave → ``(u, v)`` en los ejes locales de la sección (``x`` sobre el ancho
+#: ``b``, girado ``angulo`` desde X; ``y`` sobre el alto ``h``): el punto está en
+#: ``(u·b/2, v·h/2)`` desde el centro. ``"x-"`` es el centro de la cara del lado ``-x``
+#: y ``"x+y-"`` la esquina ``+x -y``. En una sección circular las caras y las esquinas
+#: son las del cuadrado circunscrito (una esquina deja el círculo tangente a las dos
+#: caras de la esquina). Ausente vale ``"centro"``: ``punto`` es el eje de la columna.
+#: Cada tramo de una columna con ``tramos`` tiene el mismo punto fijo: el eje de cada
+#: tramo queda donde su sección lo pone.
+FIJOS: dict[str, tuple[int, int]] = {
+    "centro": (0, 0),
+    "x-": (-1, 0),
+    "x+": (1, 0),
+    "y-": (0, -1),
+    "y+": (0, 1),
+    "x-y-": (-1, -1),
+    "x+y-": (1, -1),
+    "x-y+": (-1, 1),
+    "x+y+": (1, 1),
+}
 # Listas cuyos nombres no se pueden repetir (los usan las demás para referirse a ellos
 # en los planos). Los elementos sí pueden repetir nombre: la columna C1 de cada piso.
 _NOMBRES_UNICOS = ("pisos", "ejes", "materiales", "secciones")
@@ -364,7 +388,10 @@ def _hormigon(el: dict, ctx: _Contexto, ruta: str) -> None:
 
 
 def _datos_columna(el: dict, ctx: _Contexto, ruta: str) -> None:
-    """Claves de la versión 4: ``tramos``, ``pandeo`` y ``recubrimiento``."""
+    """Claves de la versión 4 (``tramos``, ``pandeo`` y ``recubrimiento``) y de la 7
+    (``fijo``)."""
+    if "fijo" in el and el["fijo"] not in FIJOS:
+        raise _err(f"tiene que ser uno de {', '.join(FIJOS)}", f"{ruta}.fijo")
     if "pandeo" in el:
         k = el["pandeo"]
         if not isinstance(k, list) or len(k) != N_PANDEO:
@@ -401,6 +428,31 @@ def _datos_columna(el: dict, ctx: _Contexto, ruta: str) -> None:
             if t["piso"] in vistos:
                 raise _err("piso repetido en los tramos", f"{rt}.piso")
             vistos.add(t["piso"])
+
+
+def dimensiones(seccion: dict) -> tuple[float, float]:
+    """Ancho ``b`` y alto ``h`` de una sección en mm; en una circular, el diámetro dos
+    veces (el cuadrado circunscrito)."""
+    if seccion["forma"] == "circular":
+        return float(seccion["d"]), float(seccion["d"])
+    return float(seccion["b"]), float(seccion["h"])
+
+
+def excentricidad(fijo: str, b: float, h: float, angulo: float) -> tuple[float, float]:
+    """Vector en planta del punto fijo al centro de una sección de ``b`` por ``h``
+    girada ``angulo`` grados, en las unidades de ``b`` y ``h``: el centro está en
+    ``punto + excentricidad``. ``(0, 0)`` para ``"centro"``.
+
+    >>> excentricidad("x-y-", 400.0, 300.0, 0.0)
+    (200.0, 150.0)
+    """
+    u, v = FIJOS[fijo]
+    if u == 0 and v == 0:
+        return (0.0, 0.0)
+    lx, ly = -0.5 * u * b, -0.5 * v * h
+    a = math.radians(angulo)
+    c, s = math.cos(a), math.sin(a)
+    return (c * lx - s * ly, s * lx + c * ly)
 
 
 def secciones_por_tramo(el: dict, nivel: dict[int, float]) -> list[tuple[float, float, int]]:

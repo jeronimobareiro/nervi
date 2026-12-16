@@ -23,6 +23,7 @@ fn columna(x: f64, y: f64, z1: f64, z2: f64, b: f64, h: f64, angulo: f64) -> Col
         h,
         angulo,
         circular: false,
+        fijo: [0.0, 0.0],
     }
 }
 
@@ -279,5 +280,96 @@ fn datos_invalidos() {
     assert!(idealizar(&e).is_err());
     let mut e = base();
     e.tol = 0.0;
+    assert!(idealizar(&e).is_err());
+}
+
+#[test]
+fn columna_por_la_cara_y_la_esquina() {
+    // Issue #144. Columna de 0.4 x 0.3 con la esquina −x −y en (0, 0) y viga de
+    // (0, 0) a (5, 0) sobre la cara −y: el nudo está en el punto fijo, la columna
+    // lleva un brazo horizontal (0.2, 0.15) hasta su eje y la viga uno de 0.4
+    // (toda la sección sobre +x).
+    let mut e = base();
+    e.columnas = vec![ColumnaIdeal {
+        fijo: [-1.0, -1.0],
+        ..columna(0.0, 0.0, 0.0, 3.0, 0.4, 0.3, 0.0)
+    }];
+    // En (5, 0), por el centro de la cara +x: brazo (−0.2, 0) y la viga llega a
+    // la cara −x, a 0.4 del nudo.
+    e.columnas.push(ColumnaIdeal {
+        fijo: [1.0, 0.0],
+        ..columna(5.0, 0.0, 0.0, 3.0, 0.4, 0.3, 0.0)
+    });
+    e.vigas = vec![viga([0.0, 0.0], [5.0, 0.0], 3.0)];
+    let m = idealizar(&e).unwrap();
+    let c0 = m.barras[de(&m, TipoBarra::Columna, 0)[0]];
+    let c1 = m.barras[de(&m, TipoBarra::Columna, 1)[0]];
+    assert_eq!(c0.excentricidad, [0.2, 0.15]);
+    assert_eq!(c1.excentricidad, [-0.2, 0.0]);
+    assert_eq!(m.nudos[c0.i], [0.0, 0.0, 0.0]);
+    assert_eq!(m.nudos[c1.j], [5.0, 0.0, 3.0]);
+    let v = m.barras[de(&m, TipoBarra::Viga, 0)[0]];
+    assert!(cerca(v.brazo_i, 0.4));
+    assert!(cerca(v.brazo_j, 0.4));
+    // Una viga que sale hacia afuera de la cara fija no tiene brazo.
+    e.vigas = vec![viga([0.0, 0.0], [0.0, -4.0], 3.0)];
+    let m = idealizar(&e).unwrap();
+    assert_eq!(m.barras[de(&m, TipoBarra::Viga, 0)[0]].brazo_i, 0.0);
+}
+
+#[test]
+fn excentricidad_con_angulo_y_circular() {
+    // Sección de 0.6 x 0.2 girada 90° con la cara +x fija: el eje está a 0.3 en
+    // −y (el x local apunta a +Y). Circular de 0.5 con la esquina +x +y fija: el
+    // centro está a (−0.25, −0.25) (cuadrado circunscrito).
+    let c = ColumnaIdeal {
+        fijo: [1.0, 0.0],
+        ..columna(0.0, 0.0, 0.0, 3.0, 0.6, 0.2, 90f64.to_radians())
+    };
+    let e = c.excentricidad();
+    assert!(cerca(e[0], 0.0) && cerca(e[1], -0.3));
+    let c = ColumnaIdeal {
+        circular: true,
+        fijo: [1.0, 1.0],
+        ..columna(0.0, 0.0, 0.0, 3.0, 0.5, 0.5, 0.0)
+    };
+    assert_eq!(c.excentricidad(), [-0.25, -0.25]);
+    assert_eq!(
+        columna(0.0, 0.0, 0.0, 3.0, 0.5, 0.5, 0.3).excentricidad(),
+        [0.0, 0.0]
+    );
+}
+
+#[test]
+fn tramos_con_la_cara_a_plomo() {
+    // Dos tramos con la cara −y fija en y = 0: 0.4 x 0.4 abajo y 0.3 x 0.3
+    // arriba. Comparten el nudo del cambio, en el punto fijo, y cada uno tiene su
+    // brazo hasta su eje.
+    let mut e = base();
+    e.niveles = vec![0.0, 3.0, 6.0];
+    e.columnas = vec![
+        ColumnaIdeal {
+            fijo: [0.0, -1.0],
+            ..columna(0.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0)
+        },
+        ColumnaIdeal {
+            fijo: [0.0, -1.0],
+            ..columna(0.0, 0.0, 3.0, 6.0, 0.3, 0.3, 0.0)
+        },
+    ];
+    let m = idealizar(&e).unwrap();
+    let a = m.barras[de(&m, TipoBarra::Columna, 0)[0]];
+    let b = m.barras[de(&m, TipoBarra::Columna, 1)[0]];
+    assert_eq!(a.j, b.i);
+    assert!(cerca(a.excentricidad[1], 0.2) && cerca(b.excentricidad[1], 0.15));
+}
+
+#[test]
+fn punto_fijo_invalido() {
+    let mut e = base();
+    e.columnas = vec![ColumnaIdeal {
+        fijo: [0.5, 0.0],
+        ..columna(0.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0)
+    }];
     assert!(idealizar(&e).is_err());
 }

@@ -14,7 +14,17 @@
 //!   dirección de la viga, `(b/2)·|d·e_b| + (h/2)·|d·e_h|` en una sección
 //!   rectangular girada y `D/2` en una circular (zonas rígidas de la unión; ver
 //!   McGuire, Gallagher y Ziemian, *Matrix Structural Analysis*, 2.ª ed., §13.5).
-//!   Las columnas no llevan brazos.
+//!   Si la columna está ubicada por un punto fijo que no es su centro (issue
+//!   #144), el nudo está en el punto fijo y el brazo se mide desde ahí:
+//!   `d·e + semiancho`, con `e` del punto fijo al centro (nunca negativo).
+//! * **Columnas excéntricas** (issue #144): la barra de una columna ubicada por
+//!   la cara o la esquina tiene sus nudos en el punto fijo, donde llegan las
+//!   vigas, y un brazo rígido horizontal `e` en cada extremo hasta su eje, el
+//!   centro de la sección del tramo (la misma transformación de brazo rígido de
+//!   McGuire, §13.5, con el vector en planta). Cada tramo de sección constante
+//!   tiene su propio `e`, así que la cara o la esquina sigue a plomo y los ejes
+//!   de los tramos quedan unidos por los brazos en el nudo del cambio. Con el
+//!   punto fijo en el centro, `e = 0` y la columna no lleva brazos.
 //! * **Apoyos**: un nudo de apoyo en la base de cada columna y muro que
 //!   arranca del nivel más bajo, con el elemento del que sale (de él se toma
 //!   el vínculo con la fundación: empotrado, articulado o elástico).
@@ -41,9 +51,13 @@ use crate::numeros::piso_i64;
 type P2 = [f64; 2];
 type P3 = [f64; 3];
 
-/// Columna: eje vertical en `punto` de `z1` a `z2`. Sección rectangular de ancho
-/// `b` sobre la dirección girada `angulo` (radianes, antihorario desde X) y alto
-/// `h` en la perpendicular, o circular de diámetro `b` (`circular`).
+/// Columna de `z1` a `z2` ubicada por su punto fijo `punto`. Sección rectangular
+/// de ancho `b` sobre la dirección girada `angulo` (radianes, antihorario desde X)
+/// y alto `h` en la perpendicular, o circular de diámetro `b` (`circular`; `h`
+/// es el mismo diámetro). `fijo = [u, v]` (cada uno −1, 0 o 1) dice qué punto de
+/// la sección está en `punto`: `(u·b/2, v·h/2)` desde el centro en los ejes de la
+/// sección (en una circular, del cuadrado circunscrito). `[0, 0]` es el centro:
+/// el eje está en `punto`.
 #[derive(Clone, Debug)]
 pub struct ColumnaIdeal {
     pub punto: P2,
@@ -53,6 +67,20 @@ pub struct ColumnaIdeal {
     pub h: f64,
     pub angulo: f64,
     pub circular: bool,
+    pub fijo: P2,
+}
+
+impl ColumnaIdeal {
+    /// Vector en planta del punto fijo al centro de la sección (el eje).
+    pub fn excentricidad(&self) -> P2 {
+        let [u, v] = self.fijo;
+        if u == 0.0 && v == 0.0 {
+            return [0.0, 0.0];
+        }
+        let (lx, ly) = (-0.5 * u * self.b, -0.5 * v * self.h);
+        let (s, c) = self.angulo.sin_cos();
+        [c * lx - s * ly, s * lx + c * ly]
+    }
 }
 
 /// Muro sobre el eje `p1`-`p2` (planta), de `z1` a `z2`, de `espesor`.
@@ -118,7 +146,10 @@ pub enum TipoBarra {
 
 /// Barra del modelo de cálculo y de dónde sale: el elemento `origen` (índice en
 /// su lista) entre las abscisas `s0` y `s1` de su eje (desde `p1` en vigas y
-/// muros, desde `z1` en columnas). Los brazos se miden desde cada nudo.
+/// muros, desde `z1` en columnas). Los brazos se miden desde cada nudo: en vigas,
+/// `brazo_i` y `brazo_j` sobre su eje; en columnas, `excentricidad` es el brazo
+/// rígido horizontal de los dos extremos, del nudo (el punto fijo) al eje
+/// (`[0, 0]` en vigas, muros y columnas ubicadas por el centro).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarraIdeal {
     pub tipo: TipoBarra,
@@ -129,6 +160,7 @@ pub struct BarraIdeal {
     pub s1: f64,
     pub brazo_i: f64,
     pub brazo_j: f64,
+    pub excentricidad: P2,
 }
 
 /// Carga trapezoidal vertical (hacia abajo, positiva) sobre la parte flexible de
@@ -213,15 +245,24 @@ fn direccion(p1: P2, p2: P2) -> (P2, f64) {
     ([v[0] / l, v[1] / l], l)
 }
 
-/// Semiancho de la columna medido en la dirección unitaria `d` (planta).
+/// Distancia del nudo de la columna (su punto fijo) a su cara en la dirección
+/// unitaria `d` (planta): el semiancho de la sección en `d` más `d·e`, con `e`
+/// del punto fijo al centro, y nunca negativa (una viga que sale hacia afuera de
+/// una cara fija no tiene brazo). Con el punto fijo en el centro es el semiancho.
 fn semiancho_columna(c: &ColumnaIdeal, d: P2) -> f64 {
-    if c.circular {
-        return 0.5 * c.b;
+    let medio = if c.circular {
+        0.5 * c.b
+    } else {
+        let (s, co) = c.angulo.sin_cos();
+        let e_b = [co, s];
+        let e_h = [-s, co];
+        0.5 * c.b * punto(d, e_b).abs() + 0.5 * c.h * punto(d, e_h).abs()
+    };
+    let e = c.excentricidad();
+    if e == [0.0, 0.0] {
+        return medio;
     }
-    let (s, co) = c.angulo.sin_cos();
-    let e_b = [co, s];
-    let e_h = [-s, co];
-    0.5 * c.b * punto(d, e_b).abs() + 0.5 * c.h * punto(d, e_h).abs()
+    (medio + punto(d, e)).max(0.0)
 }
 
 /// Semiancho del muro (rectángulo de largo por espesor) en la dirección `d`.
@@ -311,6 +352,9 @@ fn validar(e: &Entrada) -> Result<(), ErrorNervi> {
         }
         if !(c.b > 0.0 && (c.circular || c.h > 0.0)) {
             return malo(format!("la columna {k} no tiene sección"));
+        }
+        if !c.fijo.iter().all(|&x| x == -1.0 || x == 0.0 || x == 1.0) {
+            return malo(format!("el punto fijo de la columna {k} no es −1, 0 o 1"));
         }
     }
     for (k, m) in e.muros.iter().enumerate() {
@@ -546,27 +590,35 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
 
     // 2. Barras de columnas y muros: se parten en los nudos de su eje.
     let mut barras: Vec<BarraIdeal> = Vec::new();
-    let mut verticales = |tipo: TipoBarra, origen: usize, x: f64, y: f64, z1: f64, z2: f64| {
-        let v = sobre_vertical(x, y, z1, z2);
-        for par in v.windows(2) {
-            barras.push(BarraIdeal {
-                tipo,
-                origen,
-                i: par[0].1,
-                j: par[1].1,
-                s0: par[0].0,
-                s1: par[1].0,
-                brazo_i: 0.0,
-                brazo_j: 0.0,
-            });
-        }
-    };
+    let mut verticales =
+        |tipo: TipoBarra, origen: usize, p: P2, z1: f64, z2: f64, excentricidad: P2| {
+            let v = sobre_vertical(p[0], p[1], z1, z2);
+            for par in v.windows(2) {
+                barras.push(BarraIdeal {
+                    tipo,
+                    origen,
+                    i: par[0].1,
+                    j: par[1].1,
+                    s0: par[0].0,
+                    s1: par[1].0,
+                    brazo_i: 0.0,
+                    brazo_j: 0.0,
+                    excentricidad,
+                });
+            }
+        };
     for (k, c) in e.columnas.iter().enumerate() {
-        verticales(TipoBarra::Columna, k, c.punto[0], c.punto[1], c.z1, c.z2);
+        verticales(
+            TipoBarra::Columna,
+            k,
+            c.punto,
+            c.z1,
+            c.z2,
+            c.excentricidad(),
+        );
     }
     for (k, m) in e.muros.iter().enumerate() {
-        let c = centro_muro(m);
-        verticales(TipoBarra::Muro, k, c[0], c[1], m.z1, m.z2);
+        verticales(TipoBarra::Muro, k, centro_muro(m), m.z1, m.z2, [0.0, 0.0]);
     }
 
     // Columnas y muros que llegan a cada nudo (para los brazos de las vigas).
@@ -659,6 +711,7 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
                 s1,
                 brazo_i: bi,
                 brazo_j: bj,
+                excentricidad: [0.0, 0.0],
             });
         }
     }

@@ -87,6 +87,13 @@ def fisico_5_a_6(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def fisico_6_a_7(datos: Datos) -> Datos:
+    """``fisico`` 6 → 7: la versión 7 solo suma la clave opcional ``fijo`` de las
+    columnas (punto fijo, issue #144). Sin ella vale ``"centro"``: ``punto`` es el eje
+    de la columna, como en la versión 6, y el ``fisico.json`` no cambia."""
+    return dict(datos)
+
+
 def edificio_1_a_2(datos: Datos) -> Datos:
     """``edificio`` 1 → 2: la versión 2 solo admite más casos en las combinaciones
     propias y en la masa (``Lr``, ``S``, ``H``, ``Wx`` y ``Wy``, issue #150), así que un
@@ -108,7 +115,14 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "dinamica": {},
     "proyecto": {},
     "historial": {1: historial_1_a_2},
-    "fisico": {1: fisico_1_a_2, 2: fisico_2_a_3, 3: fisico_3_a_4, 4: fisico_4_a_5, 5: fisico_5_a_6},
+    "fisico": {
+        1: fisico_1_a_2,
+        2: fisico_2_a_3,
+        3: fisico_3_a_4,
+        4: fisico_4_a_5,
+        5: fisico_5_a_6,
+        6: fisico_6_a_7,
+    },
     "edificio": {1: edificio_1_a_2},
     "calco": {},
 }
