@@ -73,6 +73,7 @@ from .edificio import (
     PlantaEdificio,
     PropiedadesEdificio,
     TablasEdificio,
+    casos_vista,
     filas_arbol,
     nombre_elemento,
 )
@@ -1005,6 +1006,21 @@ class Ventana(QMainWindow):
         capa_calculo.addStretch()
         self._fila_contexto_2.addStretch()
         return barra
+
+    def _casos_planta(self, mf) -> None:
+        """El selector de caso de la planta ofrece el viento y el empuje solo si el
+        edificio los tiene (#150); si el que se veía ya no está, vuelve al total."""
+        casos = casos_vista(mf)
+        actuales = [self.combo_caso.itemData(i) for i in range(self.combo_caso.count())]
+        if actuales == list(casos):
+            return
+        self.combo_caso.clear()
+        for clave, nombre in casos.items():
+            self.combo_caso.addItem(nombre, clave)
+        caso = self.edificio.caso if self.edificio.caso in casos else "total"
+        self.combo_caso.setCurrentIndex(self.combo_caso.findData(caso))
+        if caso != self.edificio.caso:
+            self.edificio.mostrar_cargas(self.edificio.cargas_visibles, caso)
 
     def _control_norma(self) -> QWidget:
         """Norma de hormigón activa en la barra de Dimensionamiento: el ícono (abre
@@ -2008,6 +2024,7 @@ class Ventana(QMainWindow):
             self.arbol_edificio.abiertas.add(lista if lista != "secciones" else "materiales")
         etapa = max(self.etapas.checkedId(), MODELO)
         if etapa == CARGAS:
+            self._casos_planta(mf)
             # Panel Cargas: casos, cargas por piso, losas, combinaciones y variables.
             self.arbol_edificio.mostrar_filas(
                 et.filas_cargas(

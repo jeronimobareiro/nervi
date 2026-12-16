@@ -73,6 +73,20 @@ def _textos(prop):
     return textos
 
 
+def _campos(form):
+    """Campos de texto del panel, por su clave (también los que van dentro de una fila
+    con unidad y artículo de la norma)."""
+    campos = {}
+    for k in range(form.count()):
+        w = form.itemAt(k).widget()
+        if w is None:
+            continue
+        for e in [w, *w.findChildren(QLineEdit)]:
+            if isinstance(e, QLineEdit):
+                campos[e.property("clave")] = e
+    return campos
+
+
 def test_etapa_cargas_y_caso(ventana):
     """Las cargas de las losas se ven en la etapa Cargas, no con un botón aparte."""
     v = ventana
@@ -115,12 +129,7 @@ def test_cargas_del_piso_se_editan_y_se_deshacen(ventana):
     v = ventana
     v.ir_a_etapa(etapas.CARGAS)
     piso = v.edificio.piso
-    form = v.prop_edificio.form
-    campos = {
-        w.property("clave"): w
-        for w in (form.itemAt(k).widget() for k in range(form.count()))
-        if isinstance(w, QLineEdit)
-    }
+    campos = _campos(v.prop_edificio.form)
     campos["sobrecarga"].setText("3")
     campos["sobrecarga"].editingFinished.emit()
     assert v.edificio.modelo().elemento("pisos", piso)["sobrecarga"] == 3.0
@@ -138,12 +147,7 @@ def test_cada_etapa_muestra_lo_suyo_en_propiedades(ventana):
     prop = v.prop_edificio
 
     def campos():
-        form = prop.form
-        return {
-            w.property("clave")
-            for w in (form.itemAt(k).widget() for k in range(form.count()))
-            if isinstance(w, QLineEdit)
-        }
+        return set(_campos(prop.form))
 
     assert "CARGAS DE LOSAS" not in _textos(prop) and "p1" in campos()
     v.ir_a_etapa(etapas.CARGAS)
@@ -157,7 +161,7 @@ def test_cada_etapa_muestra_lo_suyo_en_propiedades(ventana):
     assert v.planta.solo_lectura
 
 
-def test_tablas_de_cargas_solo_pisos_y_losas(ventana):
+def test_tablas_de_cargas_pisos_losas_y_muros(ventana):
     v = ventana
     t = v.tablas_edificio
     visibles = [k for k in range(t.count()) if t.isTabVisible(k)]
@@ -169,6 +173,7 @@ def test_tablas_de_cargas_solo_pisos_y_losas(ventana):
     assert [t.widget(k).lista for k in range(t.count()) if t.isTabVisible(k)] == [
         "pisos",
         "losas",
+        "muros",  # empuje de suelo (#150)
     ]
     assert not losas.isColumnHidden(col)
     assert losas.isColumnHidden([c.clave for c in edificio.COLUMNAS["losas"]].index("contorno"))

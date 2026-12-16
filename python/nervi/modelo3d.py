@@ -77,6 +77,12 @@ class Modelo3D:
         self._nudos.append((float(x), float(y), float(z)))
         return len(self._nudos) - 1
 
+    def coordenadas(self, nudo: int) -> tuple[float, float, float]:
+        """Coordenadas ``(x, y, z)`` del nudo ``nudo`` (también de un maestro de diafragma)."""
+        if not 0 <= nudo < len(self._nudos):
+            raise ValueError(f"nudo {nudo} fuera de rango (hay {len(self._nudos)})")
+        return self._nudos[nudo]
+
     def agregar_barra(
         self,
         nudo_i: int,
