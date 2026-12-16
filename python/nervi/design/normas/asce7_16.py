@@ -44,3 +44,21 @@ def combinaciones(grupos: dict[str, list[str]], opciones: dict) -> Iterator[Comb
 #: parte de la sobrecarga que se suma (25 % en áreas de depósito, tabiques, equipos)
 #: depende del destino y la elige quien proyecta.
 FACTORES_MASA = {"D": 1.0}
+
+
+#: Dónde define la norma cada tipo de carga del edificio, para citarlo al lado de
+#: cada campo de la etapa Cargas (:func:`nervi.normas.cita_caso`). Se cita el
+#: artículo; los valores los da quien proyecta. ``D``: cargas permanentes (§3.1);
+#: ``L``: sobrecargas de uso (§4.3); ``Lr``: sobrecarga de techo (§4.8, donde se
+#: define ``Lr`` a partir de la mínima de §4.3); ``S``: nieve sobre cubierta plana
+#: (§7.3); ``W``: viento sobre el sistema principal resistente (capítulos 26 y 27);
+#: ``H``: empuje lateral del suelo (§3.2).
+CITAS_CASOS = {
+    "D": "§3.1",
+    "L": "§4.3",
+    "Lr": "§4.8",
+    "S": "§7.3",
+    "W": "Cap. 26 y 27",
+    "H": "§3.2",
+    "combinaciones": "§2.3.1",
+}

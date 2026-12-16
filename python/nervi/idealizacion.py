@@ -232,6 +232,14 @@ class ModeloCalculo:
         for k, o in enumerate(origenes):
             self._de.setdefault((o.lista, o.id), []).append(k)
 
+    def centro_diafragma(self, piso: int) -> tuple[float, float] | None:
+        """Planta ``(x, y)`` del nudo maestro del diafragma del piso ``piso``, donde se
+        aplica su viento (``Wx`` y ``Wy``); ``None`` si el piso no tiene diafragma."""
+        if piso not in self.maestros:
+            return None
+        x, y, _ = self.modelo.coordenadas(self.maestros[piso])
+        return (x, y)
+
     @property
     def n_barras(self) -> int:
         return len(self.origenes)

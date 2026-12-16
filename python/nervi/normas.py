@@ -134,6 +134,23 @@ def activas(diseno: dict | None) -> dict[str, Norma]:
     return {f: obtener(f, elegidas[f]) for f in FAMILIAS}
 
 
+def cita_caso(id: str, tipo: str) -> str:
+    """Dónde define la norma de cargas ``id`` el tipo de carga ``tipo`` (``"D"``,
+    ``"L"``, ``"Lr"``, ``"S"``, ``"W"``, ``"H"`` o ``"combinaciones"``), sin el
+    nombre de la norma; ``""`` si su módulo no lo dice o no está implementada.
+
+    >>> cita_caso("ASCE 7-16", "Lr")
+    '§4.8'
+    >>> cita_caso("ASCE 7-16", "E")
+    ''
+    """
+    norma = obtener("cargas", id)
+    if not norma.implementada:
+        return ""
+    citas: dict[str, str] = getattr(norma.cargar(), "CITAS_CASOS", {})
+    return citas.get(tipo, "")
+
+
 # --- Normas registradas ------------------------------------------------------------
 
 registrar(
