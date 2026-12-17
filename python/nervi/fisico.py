@@ -32,6 +32,7 @@ from collections.abc import Iterable, Sequence
 
 from .formato import fisico as _formato
 from .formato.errores import FormatoError
+from .reparto import A_METROS as _A_METROS
 
 Punto = Sequence[float]
 
@@ -198,6 +199,20 @@ class ModeloFisico:
             if t["z1"] < z <= t["z2"]:
                 return t["seccion"]
         raise KeyError(f"la columna {id} no llega al piso {piso}")
+
+    def centro_columna(self, id: int, piso: int | None = None) -> tuple[float, float]:
+        """Centro en planta (el eje) de la columna en el tramo que llega a ``piso``
+        desde abajo (por omisión, el de su base): ``punto`` más la excentricidad de su
+        punto fijo con la sección de ese tramo (issue #144)."""
+        c = self._ctx.ids["columnas"][id]
+        sid = c["seccion"] if piso is None else self.seccion_columna(id, piso)
+        return self._centro(c, sid)
+
+    def _centro(self, c: dict, seccion: int) -> tuple[float, float]:
+        x, y = c["punto"]
+        mm = 1e-3 / _A_METROS[self.longitud]  # un mm en la unidad del modelo
+        ex, ey = _formato.excentricidad_columna(c, seccion, self._ctx.ids["secciones"], mm)
+        return (x + ex, y + ey)
 
     def largo_viga(self, id: int) -> float:
         v = self._ctx.ids["vigas"][id]
@@ -373,9 +388,21 @@ class ModeloFisico:
         tramos: Sequence[tuple[int, int]] | None = None,
         pandeo: Sequence[float] | None = None,
         recubrimiento: float | None = None,
+        fijo: str | None = None,
+        alinear: str | None = None,
     ) -> int:
         """Columna en ``punto`` (planta) entre los pisos ``desde`` y ``hasta``.
         ``angulo``: giro de la sección en planta, en grados, antihorario desde X.
+
+        ``fijo`` dice qué punto de la sección está en ``punto`` (issue #144):
+        ``"centro"`` (por omisión), el centro de una cara (``"x-"``, ``"x+"``, ``"y-"``,
+        ``"y+"``) o una esquina (``"x-y-"``, ``"x+y-"``, ``"x-y+"``, ``"x+y+"``), en los
+        ejes de la sección. Ese punto se mantiene al cambiar la sección, el ángulo o el
+        mismo ``fijo`` (con :meth:`editar`, la columna se acomoda alrededor de
+        ``punto``, que es el nudo adonde llegan las vigas); ver
+        :data:`nervi.formato.fisico.FIJOS` y :meth:`centro_columna`. ``alinear``
+        dice cómo quedan los tramos: ``"fijo"`` (por omisión) con el mismo punto fijo,
+        la cara o la esquina a plomo, o ``"eje"`` con el eje del tramo de abajo.
 
         ``apoyo`` es el vínculo con la fundación si la columna arranca en la base:
         ``"empotrado"`` (por omisión), ``"articulado"`` o ``"elastico"`` con
@@ -405,6 +432,8 @@ class ModeloFisico:
                 "tramos": _tramos(tramos),
                 "pandeo": None if pandeo is None else [float(k) for k in pandeo],
                 "recubrimiento": None if recubrimiento is None else float(recubrimiento),
+                "fijo": None if fijo in (None, "centro") else fijo,
+                "alinear": None if alinear in (None, "fijo") else alinear,
             },
         )
 

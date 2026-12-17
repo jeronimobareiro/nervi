@@ -3,12 +3,13 @@
 
 :func:`generar` idealiza un :class:`nervi.fisico.ModeloFisico` en un pórtico espacial
 (:class:`nervi.Modelo3D`): columnas y vigas en sus ejes, brazos rígidos de las vigas
-hasta la cara de la columna o del muro, un diafragma rígido por cada piso con losas,
-empotramientos en la base y las cargas de las losas repartidas a las vigas (#78) más
-el peso propio. La geometría, la partición de las barras y el paso de las cargas
-están en Rust (``nervi_core::idealizacion``); este módulo arma los datos, pone las
-secciones y los materiales y guarda de qué elemento físico sale cada barra, para
-devolverle los resultados.
+hasta la cara de la columna o del muro (una columna ubicada por la cara o la esquina,
+#144, tiene sus nudos en ese punto fijo y un brazo horizontal hasta su eje), un
+diafragma rígido por cada piso con losas, empotramientos en la base y las cargas de
+las losas repartidas a las vigas (#78) más el peso propio. La geometría, la partición
+de las barras y el paso de las cargas están en Rust (``nervi_core::idealizacion``);
+este módulo arma los datos, pone las secciones y los materiales y guarda de qué
+elemento físico sale cada barra, para devolverle los resultados.
 
 Casos de carga (:data:`CASOS`): ``D`` (peso propio de losas y barras más la
 permanente de las losas) y ``L`` (sobrecarga) siempre; y, si el edificio los tiene
@@ -413,9 +414,10 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                     *dims(secciones[sid])[:2],
                     math.radians(c.get("angulo") or 0.0),
                     dims(secciones[sid])[2],
+                    *_fisico_fmt.excentricidad_columna(c, sid, secciones, mm),
                 ]
             )
-    f_col = np.array(filas_col, dtype=float).reshape(-1, 8)
+    f_col = np.array(filas_col, dtype=float).reshape(-1, 10)
     f_muro = np.array(
         [
             [*m["p1"], *m["p2"], nivel[m["desde"]], nivel[m["hasta"]], m["espesor"] * mm]
@@ -533,6 +535,10 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         E = modulo_elasticidad(mat) * 1e3 * a_m**2  # MPa -> kN/(unidad)²
         G = E / (2 * (1 + POISSON[mat["tipo"]]))
         bi, bj = float(fila[6]), float(fila[7])
+        # Columna ubicada por la cara o la esquina (#144): brazo horizontal del nudo
+        # (el punto fijo) al eje en los dos extremos.
+        ex, ey = float(fila[8]), float(fila[9])
+        exc = (ex, ey, 0.0) if ex or ey else None
         if lista == "muros":
             largo = math.dist(el["p1"], el["p2"])
             dx, dy = (el["p2"][0] - el["p1"][0]) / largo, (el["p2"][1] - el["p1"][1]) / largo
@@ -570,8 +576,8 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
                 seccion=sec,
                 referencia=ref,
                 liberaciones=lib,
-                brazo_i=bi or None,
-                brazo_j=bj or None,
+                brazo_i=exc or bi or None,
+                brazo_j=exc or bj or None,
             )
         if peso_propio and lista != "vigas":
             clave = fila_col if lista == "columnas" else el["id"]

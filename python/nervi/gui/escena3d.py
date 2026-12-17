@@ -480,7 +480,8 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
     # Un prisma por tramo de sección constante (Idea 6).
     cols = [(c, t) for c in mf.lista("columnas") for t in mf.tramos_columna(c["id"])]
     if cols:
-        p = np.array([c["punto"] for c, _ in cols], dtype=float)
+        # El eje de cada tramo: el punto fijo más su excentricidad (#144).
+        p = np.array([mf.centro_columna(c["id"], t["hasta"]) for c, t in cols], dtype=float)
         z1 = np.array([t["z1"] for _, t in cols])
         z2 = np.array([t["z2"] for _, t in cols])
         d = np.array([bh(t["seccion"]) for _, t in cols], dtype=float) * mm / 2

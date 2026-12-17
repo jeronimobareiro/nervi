@@ -311,7 +311,8 @@ def test_referencia_del_modulo_fisico_v6():
 
     esperado = _esperado(DATOS / "fisico-v6.nrv")
     doc = formato.abrir(DATOS / "fisico-v6.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    # Desde fisico 7 (punto fijo, #144) se migra 6 → 7 sin cambios.
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 6}
     mf = ModeloFisico.desde_json(doc.fisico)
     assert len(mf.lista("huecos")) == 4
     r = mf.repartir_cargas()
@@ -332,6 +333,34 @@ def test_fisico_v5_se_migra_a_6_sin_cambios():
     assert doc.migrado_desde == {"fisico": 5}
     assert doc.fisico == _esperado(DATOS / "fisico-v5.nrv")["fisico"]
     assert "huecos" not in doc.fisico or doc.fisico["huecos"] == []
+
+
+def test_referencia_del_modulo_fisico_v7():
+    # fisico-v7.nrv (punto fijo, #144): el edificio de fisico-v6.nrv con las columnas
+    # de esquina por la esquina exterior y las de borde por la cara exterior (la de
+    # (6, 0), de dos tramos, con la cara a plomo); la CA2 del Piso 2 al 3 por el
+    # centro. Las columnas tienen un brazo rígido horizontal del punto fijo a su eje y
+    # el modelo generado da las mismas reacciones y desplazamientos.
+    from nervi.fisico import ModeloFisico
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v7.nrv")
+    doc = formato.abrir(DATOS / "fisico-v7.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    fijos = [c.get("fijo", "centro") for c in mf.lista("columnas")]
+    assert fijos.count("centro") == 1 and fijos.count("y-") == 1
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_fisico_v6_se_migra_a_7_sin_cambios():
+    from nervi.fisico import ModeloFisico
+
+    doc = formato.abrir(DATOS / "fisico-v6.nrv")
+    assert doc.migrado_desde == {"fisico": 6}
+    assert doc.fisico == _esperado(DATOS / "fisico-v6.nrv")["fisico"]
+    mf = ModeloFisico.desde_json(doc.fisico)
+    assert all("fijo" not in c for c in mf.lista("columnas"))
 
 
 def test_referencia_del_modulo_edificio_v2():

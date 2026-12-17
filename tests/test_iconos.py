@@ -99,6 +99,9 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         *columna.ICONOS,
         # Elegir por filtro en Propiedades (Idea 5, M2).
         "filtro",
+        # Punto fijo de las columnas (#144): herramienta Columna y Propiedades.
+        "fijo_auto",
+        *(icono for icono, _ in dibujo.NOMBRES_FIJO.values()),
     } == (en_uso)
 
 

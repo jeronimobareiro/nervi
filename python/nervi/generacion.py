@@ -166,6 +166,40 @@ def losas_automaticas(
     return _en_bloque(mf, cambio)
 
 
+def fijo_automatico(mf, punto: Sequence[float], *, tol: float | None = None) -> str:
+    """Punto fijo de una columna nueva en ``punto`` según los ejes extremos del
+    edificio (issue #144): sobre un eje extremo en X y otro en Y, la esquina exterior;
+    sobre uno solo, el centro de la cara exterior; si no, el centro. Sin ejes, el
+    centro. Vale para columnas sin girar: X e Y de la sección son los de la planta.
+
+    >>> from nervi.fisico import ModeloFisico
+    >>> mf = ModeloFisico()
+    >>> ids = agregar_grilla(mf, [6.0, 6.0], [5.0])
+    >>> [fijo_automatico(mf, p) for p in ((0.0, 0.0), (6.0, 5.0), (12.0, 2.0), (6.0, 2.0))]
+    ['x-y-', 'y+', 'x+', 'centro']
+    """
+    ejes = _lista(mf, "ejes")
+    if not ejes:
+        return "centro"
+    if tol is None:
+        tol = tolerancia(mf)
+    xs = [x for e in ejes for x in (e["p1"][0], e["p2"][0]) if abs(e["p1"][0] - e["p2"][0]) <= tol]
+    ys = [y for e in ejes for y in (e["p1"][1], e["p2"][1]) if abs(e["p1"][1] - e["p2"][1]) <= tol]
+
+    def lado(v: float, valores: list[float]) -> str:
+        if len(set(valores)) < 2:
+            return ""
+        if abs(v - min(valores)) <= tol:
+            return "-"
+        if abs(v - max(valores)) <= tol:
+            return "+"
+        return ""
+
+    lx, ly = lado(punto[0], xs), lado(punto[1], ys)
+    fijo = (f"x{lx}" if lx else "") + (f"y{ly}" if ly else "")
+    return fijo or "centro"
+
+
 def tramos_vigas(mf, piso: int, *, tol: float | None = None) -> list[tuple]:
     """Los tramos ``(p1, p2)`` que agregaría :func:`vigas_automaticas` (vista previa)."""
     mf.nivel(piso)  # KeyError si el piso no existe

@@ -269,14 +269,14 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 
 # Modelo de cálculo generado (`idealizar_edificio`)
 
-Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 2`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
+Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 3`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
 
 ## Entrada
 
 | Argumento | Forma y tipo | Contenido |
 |---|---|---|
 | `version` | entero | `VERSION_CONTRATO_IDEALIZACION` |
-| `columnas` | `(C, 8)` float64 | `x y z1 z2 b h angulo circular`: eje vertical, sección (ancho `b` sobre la dirección girada `angulo`, en radianes antihorario desde X, y alto `h` en la perpendicular; en una circular, `b` es el diámetro y `circular` vale 1) |
+| `columnas` | `(C, 10)` float64 | `x y z1 z2 b h angulo circular ex ey`, una fila por tramo de sección constante: punto fijo en planta (donde van los nudos), niveles, sección (ancho `b` sobre la dirección girada `angulo`, en radianes antihorario desde X, y alto `h` en la perpendicular; en una circular, `b` es el diámetro y `circular` vale 1) y el vector `ex ey` del punto fijo al eje del tramo (`0 0` si va por el centro; issue #144, lo calcula `nervi.formato.fisico.excentricidad_columna`) |
 | `muros` | `(M, 7)` float64 | `x1 y1 x2 y2 z1 z2 espesor` |
 | `vigas` | `(V, 5)` float64 | `x1 y1 x2 y2 z` |
 | `niveles` | `(L,)` float64 | Niveles de los pisos, de abajo hacia arriba: los muros tienen un nudo en el centro en cada uno que alcanzan |
@@ -293,7 +293,7 @@ Todas las longitudes van en la unidad del modelo (también las secciones y los e
 Un diccionario con:
 
 - `nudos (N, 3)`: coordenadas.
-- `barras (B, 8)`: `tipo origen i j s0 s1 brazo_i brazo_j`. `tipo` 0 columna, 1 muro y 2 viga; `origen` es la fila del elemento en su arreglo; `s0` y `s1` son las abscisas del tramo sobre el eje del elemento (desde `p1` en vigas y muros, desde `z1` en columnas); los brazos rígidos se miden desde cada nudo sobre el eje de la barra.
+- `barras (B, 10)`: `tipo origen i j s0 s1 brazo_i brazo_j ex ey`. `tipo` 0 columna, 1 muro y 2 viga; `origen` es la fila del elemento en su arreglo; `s0` y `s1` son las abscisas del tramo sobre el eje del elemento (desde `p1` en vigas y muros, desde `z1` en columnas); los brazos rígidos `brazo_i` y `brazo_j` se miden desde cada nudo sobre el eje de la barra (vigas). `ex ey` es el brazo rígido horizontal de los dos extremos de una columna ubicada por un punto fijo que no es su centro: del nudo (el punto fijo) al eje de la columna (0 en las demás barras).
 - `apoyos (A,)` int64: nudos de apoyo, ordenados.
 - `origen_apoyos (A, 2)` int64: `tipo origen` del elemento (columna 0 o muro 1) que arranca en cada apoyo; si hay más de uno en el mismo nudo, el primero en el orden de las barras. De él toma `nervi.idealizacion` el vínculo con la fundación (`apoyo` de `fisico.json`, versión 3).
 - `diafragmas`: lista de `(nivel, [nudos])`.
@@ -311,3 +311,4 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 |---|---|
 | 1 | Versión inicial: columnas, vigas y muros como columna ancha, brazos rígidos de las vigas, diafragmas por nivel, empotramientos en la base y cargas lineales por estática exacta. |
 | 2 | `origen_apoyos`: de qué elemento sale cada apoyo, para darle su vínculo con la fundación (tarea C4). Lo demás no cambia. |
+| 3 | Punto fijo de las columnas (issue #144): `columnas` pasa a 10 columnas (`ex ey`) y `barras` a 10 (`ex ey`, el brazo horizontal de la columna excéntrica). Con `ex = ey = 0` el resultado es el de la versión 2 bit a bit. |

@@ -278,6 +278,19 @@ class EstadoEdificio(QObject):
         self.sesion.editar_fisico(mf.a_json(), descripcion)
         return True
 
+    def poner_fijo(self, id: int, fijo: str) -> bool:
+        """Cambia el punto fijo de la columna ``id`` (#144) en un Ctrl+Z: el punto
+        queda donde está (es el nudo adonde llegan las vigas) y la columna se acomoda."""
+        mf = self.modelo()
+        c = mf.elemento("columnas", id)
+        if c.get("fijo", "centro") == fijo:
+            return False
+        nombre = c.get("nombre") or f"columna {id}"
+        return self.aplicar(
+            lambda m: m.editar("columnas", id, fijo=None if fijo == "centro" else fijo),
+            f"Punto fijo de {nombre}",
+        )
+
     def reparto(self) -> RepartoCargas:
         """El reparto de las losas a vigas y muros del modelo actual (se calcula una vez
         por cambio del modelo)."""
@@ -518,6 +531,8 @@ def _dentro(p, poligono) -> bool:
 
 #: Píxeles que hay que arrastrar con Seleccionar para que sea un rectángulo de elección.
 ARRASTRE_MINIMO = 6
+#: Medio lado, en píxeles, de la zona sensible de un tirador del punto fijo (#144).
+TIRADOR_PX = 7
 
 
 def modo_eleccion(modificadores) -> str:
@@ -645,6 +660,7 @@ class PlantaEdificio(Navegable, QWidget):
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
         if lateral:
             self._laterales(p, t, mf, piso, en)
+        self._tiradores(p, t, mf, piso)
         self._marca(p, t, piso)
         self._pintar_rectangulo(p)
         self._leyenda(p, mf, piso, en)
@@ -971,7 +987,8 @@ class PlantaEdificio(Navegable, QWidget):
         for c in columnas:
             # La sección del tramo que llega a esta planta (Idea 6).
             s = secciones[mf.seccion_columna(c["id"], piso)]
-            centro = t.a_pantalla(*c["punto"])
+            # Sobre su eje, que no es el punto fijo si va por la cara o la esquina (#144).
+            centro = t.a_pantalla(*mf.centro_columna(c["id"], piso))
             p.setPen(Qt.NoPen)
             p.setBrush(self._color("columnas", c, elegido))
             if s["forma"] == "circular":
@@ -985,6 +1002,61 @@ class PlantaEdificio(Navegable, QWidget):
             p.rotate(-c.get("angulo", 0.0))
             p.drawRect(QRectF(-bx / 2, -hy / 2, bx, hy))
             p.restore()
+
+    def tiradores(self) -> list[tuple[str, QPointF]]:
+        """Los nueve tiradores del punto fijo (#144) de la columna elegida, en píxeles:
+        centro, centros de las caras y esquinas de la sección del tramo de esta planta.
+        Solo con una columna elegida, sin herramienta y donde se edita la geometría."""
+        t, piso, el = self.transformacion(), self.estado.piso, self.estado.eleccion
+        if (
+            t is None
+            or piso is None
+            or el is None
+            or el[0] != "columnas"
+            or len(self.estado.elegidos) > 1
+            or self.solo_lectura
+            or "columna" not in self.emergentes
+            or self.dibujo.activo
+        ):
+            return []
+        mf = self.estado.modelo()
+        c = mf.elemento("columnas", el[1])
+        try:
+            sid = mf.seccion_columna(el[1], piso)
+        except KeyError:
+            return []
+        b, h = formato_fisico.dimensiones(mf.elemento("secciones", sid))
+        mm = _metros(1.0, mf.longitud)
+        cx, cy = mf.centro_columna(el[1], piso)
+        a = math.radians(c.get("angulo") or 0.0)
+        co, si = math.cos(a), math.sin(a)
+        salida = []
+        for clave, (u, v) in formato_fisico.FIJOS.items():
+            lx, ly = 0.5 * u * b * mm, 0.5 * v * h * mm
+            salida.append((clave, t.a_pantalla(cx + co * lx - si * ly, cy + si * lx + co * ly)))
+        return salida
+
+    def tirador_en(self, punto: QPointF) -> str | None:
+        """El punto fijo del tirador bajo ``punto`` (píxeles), o ``None``."""
+        for clave, q in self.tiradores():
+            if abs(q.x() - punto.x()) <= TIRADOR_PX and abs(q.y() - punto.y()) <= TIRADOR_PX:
+                return clave
+        return None
+
+    def _tiradores(self, p, t, mf, piso) -> None:
+        tiradores = self.tiradores()
+        if not tiradores:
+            return
+        el = self.estado.eleccion
+        assert el is not None
+        fijo = mf.elemento("columnas", el[1]).get("fijo", "centro")
+        acento, fondo = QColor(estilo.ACENTO), QColor(estilo.PANEL)
+        for clave, q in tiradores:
+            lleno = clave == fijo
+            r = 5.5 if lleno else 4.5
+            p.setPen(QPen(fondo if lleno else acento, 1.5))
+            p.setBrush(acento if lleno else fondo)
+            p.drawRect(QRectF(q.x() - r, q.y() - r, 2 * r, 2 * r))
 
     def _leyenda(self, p, mf, piso, en) -> None:
         pisos = {q["id"]: q for q in mf.lista("pisos")}
@@ -1013,10 +1085,8 @@ class PlantaEdificio(Navegable, QWidget):
         for c in en["columnas"]:
             s = secciones[mf.seccion_columna(c["id"], piso)]
             medio = _metros(max(s.get("b", 0), s.get("h", 0), s.get("d", 0)), mf.longitud) / 2
-            if (
-                abs(q[0] - c["punto"][0]) <= medio + tol
-                and abs(q[1] - c["punto"][1]) <= medio + tol
-            ):
+            cx, cy = mf.centro_columna(c["id"], piso)
+            if abs(q[0] - cx) <= medio + tol and abs(q[1] - cy) <= medio + tol:
                 return ("columnas", c["id"])
         for lista, ancho in (("muros", "espesor"), ("vigas", None)):
             for el in en[lista]:
@@ -1044,6 +1114,11 @@ class PlantaEdificio(Navegable, QWidget):
             self.dibujo.presionar(evento.position())
             return
         modo = modo_eleccion(evento.modifiers())
+        tirador = self.tirador_en(evento.position()) if modo == "reemplazar" else None
+        if tirador is not None and self.estado.eleccion is not None:
+            # Tirador de la columna elegida (#144): ese punto pasa a ser el punto fijo.
+            self.estado.poner_fijo(self.estado.eleccion[1], tirador)
+            return
         self._rect_eleccion = (evento.position(), evento.position(), modo)
         elegido = self.elemento_en(evento.position())
         if modo == "reemplazar":
@@ -1882,6 +1957,7 @@ class PropiedadesEdificio(QWidget):
                 self.form.addRow("Pandeo k (X · Y)", QLabel(f"{kx:g} · {ky:g}"))
             if "recubrimiento" in datos:
                 self.form.addRow("Recubrimiento", QLabel(f"{datos['recubrimiento']:g} mm"))
+            self._punto_fijo(datos, editable=etapa == "modelo")
             if etapa == "modelo":
                 # Idea 6: la definición completa va en su ventana emergente (zona 10).
                 boton = QPushButton("Columna completa…")
@@ -1914,6 +1990,50 @@ class PropiedadesEdificio(QWidget):
             )
         else:
             self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
+
+    def _punto_fijo(self, datos: dict, editable: bool) -> None:
+        """*Punto fijo* de la columna (#144) y, si tiene varios tramos, *Alinear
+        tramos*. Cambiar el punto fijo deja el punto donde está y acomoda la columna."""
+        from .dibujo import NOMBRES_FIJO, llenar_fijos
+
+        fijo = datos.get("fijo", "centro")
+        alinear = datos.get("alinear", "fijo")
+        textos_alinear = {"fijo": "Al punto fijo", "eje": "Al eje"}
+        if not editable:
+            self.form.addRow("Punto fijo", QLabel(NOMBRES_FIJO[fijo][1]))
+            if datos.get("tramos"):
+                self.form.addRow("Alinear tramos", QLabel(textos_alinear[alinear]))
+            return
+        id, nombre = datos["id"], nombre_elemento("columnas", datos)
+        combo = QComboBox()
+        llenar_fijos(combo)
+        combo.setCurrentIndex(combo.findData(fijo))
+        combo.setToolTip(
+            "Punto de la sección que queda fijo al cambiar la sección o el ángulo; ahí "
+            "llegan las vigas. También con los tiradores de la columna en la planta"
+        )
+        combo.activated.connect(lambda i: self.estado.poner_fijo(id, combo.itemData(i)))
+        self.form.addRow("Punto fijo", combo)
+        if datos.get("tramos"):
+            alin = QComboBox()
+            for clave, texto in textos_alinear.items():
+                alin.addItem(texto, clave)
+            alin.setCurrentIndex(alin.findData(alinear))
+            alin.setToolTip(
+                "Al punto fijo: la cara o la esquina fija sigue a plomo en todos los "
+                "tramos. Al eje: los tramos de arriba se centran en el eje del de abajo"
+            )
+
+            def poner_alinear(i: int) -> None:
+                v = alin.itemData(i)
+                if v != alinear:
+                    self.estado.aplicar(
+                        lambda m: m.editar("columnas", id, alinear=None if v == "fijo" else v),
+                        f"Alinear tramos de {nombre}",
+                    )
+
+            alin.activated.connect(poner_alinear)
+            self.form.addRow("Alinear tramos", alin)
 
     def _varios(self, mf: ModeloFisico, elegidos: list[tuple[str, int]]) -> None:
         """Varios elementos elegidos (Idea 5, M3). Si son de un solo tipo, los datos que
