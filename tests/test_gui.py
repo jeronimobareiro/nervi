@@ -352,7 +352,7 @@ def test_exportar_memoria_de_calculo(ventana, tmp_path):
 
 def test_etapa_diseno_habilitada_y_disena(ventana):
     boton = ventana.botones_etapa[etapas.DIMENSIONAMIENTO]
-    assert boton.isEnabled() and not ventana.botones_etapa[etapas.MEMORIA].isEnabled()
+    assert boton.isEnabled() and ventana.botones_etapa[etapas.MEMORIA].isEnabled()
     assert ventana.disenar()
     s, panel = ventana.sesion, ventana.panel_diseno
     assert ventana.panel_inferior.currentWidget() is panel

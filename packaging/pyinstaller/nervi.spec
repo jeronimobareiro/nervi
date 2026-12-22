@@ -10,7 +10,7 @@
 import importlib.util
 import os
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 AQUI = os.path.dirname(os.path.abspath(SPEC))  # noqa: F821 (lo define PyInstaller)
 # Ruta absoluta: PyInstaller resuelve las rutas relativas contra la carpeta de la
@@ -20,6 +20,12 @@ ICONO = os.path.abspath(os.environ["NERVI_ICONO"]) if os.environ.get("NERVI_ICON
 datos = collect_data_files("nervi")
 if importlib.util.find_spec("pyvista") is not None:
     datos += collect_data_files("pyvista")
+# Páginas de la memoria en la etapa Memoria (U10): pypdfium2 carga la biblioteca de
+# PDFium y su version.json desde su carpeta.
+binarios = []
+if importlib.util.find_spec("pypdfium2_raw") is not None:
+    datos += collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2")
+    binarios += collect_dynamic_libs("pypdfium2_raw")
 # Paquetes de Nervi que se importan por nombre (importlib) y que PyInstaller no ve
 # al seguir los import: las normas del registro de nervi/normas.py. Se incluyen
 # enteros, así una norma nueva entra sola. tests/test_empaquetado.py lo controla.
@@ -35,7 +41,7 @@ ocultos_mcp = [
 ]
 
 ventana = Analysis(  # noqa: F821
-    [os.path.join(AQUI, "nervi_gui.py")], datas=datos, hiddenimports=ocultos
+    [os.path.join(AQUI, "nervi_gui.py")], datas=datos, binaries=binarios, hiddenimports=ocultos
 )
 consola = Analysis(  # noqa: F821
     [os.path.join(AQUI, "nervi_mcp.py")],

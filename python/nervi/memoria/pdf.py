@@ -154,6 +154,14 @@ _TRAZOS = {
     "negativo": (NEGATIVO, 0.8, colors.Color(0.75, 0.22, 0.17, alpha=0.18), None),
     "deformada": (DEFORMADA, 1.2, None, (3, 2)),
     "carga": (colors.HexColor("#2e8b57"), 0.9, None, None),
+    # Plantas del edificio: ejes en trazo y punto, como en los planos.
+    "eje": (TENUE, 0.5, None, ([6, 2, 1, 2], 0)),
+    "columna": (TINTA, 0.8, colors.HexColor("#5b6472"), None),
+    "viga": (TINTA, 1.6, None, None),
+    "losa": (TENUE, 0.4, colors.HexColor("#eef2f7"), None),
+    "hueco": (TENUE, 0.6, None, ([3, 2], 0)),
+    "muro": (TINTA, 0.8, colors.HexColor("#aab3c0"), None),
+    "no_cumple": (NEGATIVO, 2.2, None, None),
 }
 
 
@@ -208,18 +216,34 @@ class _FiguraPDF(Flowable):
         for r in fig.rotulos:
             x, y = a_papel((r.x, r.y))
             texto = _plano(r.texto)
+            if r.estilo == "eje":
+                # Rótulo de eje: el nombre dentro de un círculo, como en los planos.
+                c.setStrokeColor(TINTA)
+                c.setFillColor(colors.white)
+                c.setLineWidth(0.6)
+                c.circle(x, y, 6, stroke=1, fill=1)
+                c.setFont("Helvetica-Bold", 7)
+                c.setFillColor(TINTA)
+                c.drawCentredString(x, y - 2.5, texto)
+                continue
             if r.estilo == "nudo":
                 c.setFont("Helvetica-Bold", 7)
                 c.setFillColor(ACENTO)
                 c.drawString(x, y - 3, texto)
                 continue
-            fuente = ("Helvetica-Oblique", 7) if r.estilo == "barra" else ("Helvetica", 6.5)
+            fuente = (
+                ("Helvetica-Oblique", 7)
+                if r.estilo == "barra"
+                else ("Helvetica-Bold", 6)
+                if r.estilo == "elemento"
+                else ("Helvetica", 6.5)
+            )
             c.setFont(*fuente)
             ancho_t = c.stringWidth(texto, *fuente) + 3
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.white)
             c.rect(x - ancho_t / 2, y - 4, ancho_t, 8.5, stroke=0, fill=1)
-            c.setFillColor(TINTA if r.estilo == "barra" else _color_valor(texto))
+            c.setFillColor(TINTA if r.estilo in ("barra", "elemento") else _color_valor(texto))
             c.drawCentredString(x, y - 2, texto)
 
 

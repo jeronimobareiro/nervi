@@ -67,7 +67,7 @@ MODULOS: dict[str, Modulo] = {
     # aplicados por la persona: solo si el proyecto tiene alguno.
     "historial": Modulo("historial", 2, (_historial.MIEMBRO,), requerido=False),
     # Datos del proyecto para la carátula de la memoria: solo si el proyecto los tiene.
-    "proyecto": Modulo("proyecto", 1, (_proyecto.MIEMBRO,), requerido=False),
+    "proyecto": Modulo("proyecto", 2, (_proyecto.MIEMBRO,), requerido=False),
     # Modelo físico del edificio (Fase 7, #73): pisos, ejes, vigas, columnas, losas y
     # muros. Solo si el proyecto lo tiene; no cambia el modelo analítico.
     # Versión 3: vínculo con la fundación de columnas y muros y articulaciones en los

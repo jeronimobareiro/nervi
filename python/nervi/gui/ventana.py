@@ -80,7 +80,8 @@ from .edificio import (
     filas_arbol,
     nombre_elemento,
 )
-from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MODELO
+from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MEMORIA, MODELO
+from .memoria import EtapaMemoria
 from .paleta import Entrada, Paleta
 from .paneles import EtiquetaRecortable, crear_panel
 from .resolver import DialogoResolver
@@ -263,6 +264,9 @@ class Ventana(QMainWindow):
         self.vistas = QStackedWidget(objectName="raiz")
         self.vistas.addWidget(self.vista)
         self.vistas.addWidget(self.planta)
+        # Etapa Memoria (U10): árbol de capítulos, páginas del PDF y carátula.
+        self.etapa_memoria = EtapaMemoria(self.sesion)
+        self.vistas.addWidget(self.etapa_memoria.paginas)
         self.setCentralWidget(self.vistas)
 
         # Paneles acoplables (nervi.gui.paneles): se mueven, se apilan, se desacoplan
@@ -535,10 +539,10 @@ class Ventana(QMainWindow):
         self.a_planta = self._accion("Vista en planta", lambda: self.mostrar_vista("planta"))
         self.a_vista2d = self._accion("Vista de frente", lambda: self.mostrar_vista("frente"))
         self.a_vista3d = self._accion("Vista 3D", lambda: self.mostrar_vista("3d"))
-        #: Ctrl+1 a Ctrl+4: Modelo, Cargas, Cálculo y Dimensionamiento.
+        #: Ctrl+1 a Ctrl+5: Modelo, Cargas, Cálculo, Dimensionamiento y Memoria.
         self.a_etapas = [
             self._accion(f"Ir a {nombre}", lambda _=False, n=n: self.ir_a_etapa(n), f"Ctrl+{n + 1}")
-            for n, nombre in enumerate(ETAPAS[:4])
+            for n, nombre in enumerate(ETAPAS)
         ]
         self.a_temas = {}
         grupo_temas = QActionGroup(self)
@@ -650,9 +654,8 @@ class Ventana(QMainWindow):
             b.setIconSize(QSize(18, 18))
             b.setAccessibleName(nombre)
             if nombre == "Memoria":
-                b.setEnabled(False)
                 b.setToolTip(
-                    "Llega con la Fase 4. Mientras tanto, exportá la memoria en PDF con Ctrl+P"
+                    f"Memoria de cálculo en PDF: capítulos, páginas y carátula · Ctrl+{n + 1}"
                 )
             elif nombre == "Dimensionamiento":
                 b.setToolTip(
@@ -977,6 +980,27 @@ class Ventana(QMainWindow):
         e.addWidget(self.combo_caso)
         self.ctx_edificio.hide()
         capa.addWidget(self.ctx_edificio)
+        # Etapa Memoria (U10): abrir el PDF en el visor del sistema y exportarlo.
+        self.ctx_memoria = QWidget()
+        m = QHBoxLayout(self.ctx_memoria)
+        m.setContentsMargins(0, 0, 0, 0)
+        m.setSpacing(6)
+        self.b_abrir_pdf = QToolButton(objectName="segmento")
+        _solo_icono(
+            self.b_abrir_pdf, "imprimir", "Abrir el PDF en el visor del sistema para imprimirlo"
+        )
+        self.b_abrir_pdf.setAccessibleName("Abrir el PDF para imprimir")
+        self.b_abrir_pdf.clicked.connect(self.abrir_memoria_pdf)
+        m.addWidget(self.b_abrir_pdf)
+        self.b_exportar_memoria = QPushButton(objectName="primario")
+        _solo_icono(self.b_exportar_memoria, "exportar", "Exportar la memoria en PDF (Ctrl+P)")
+        self.b_exportar_memoria.setAccessibleName("Exportar la memoria en PDF")
+        self.b_exportar_memoria.setProperty("sobre_primario", True)
+        self.b_exportar_memoria.setFixedWidth(44)
+        self.b_exportar_memoria.clicked.connect(lambda: self.exportar_memoria())
+        m.addWidget(self.b_exportar_memoria)
+        self.ctx_memoria.hide()
+        capa.addWidget(self.ctx_memoria)
 
         self.ctx_calculo = QWidget()
         capa_calculo = capa
@@ -1229,7 +1253,7 @@ class Ventana(QMainWindow):
                 b.blockSignals(False)
         for lista in self.findChildren(QToolButton, "enganches"):
             _rotular_enganches(lista)
-        if not hasattr(self, "pila_prop"):
+        if not hasattr(self, "pila_prop") or self._etapa == MEMORIA:
             return
         if self.modo == "edificio":
             self.pila_prop.setCurrentWidget(
@@ -1270,6 +1294,7 @@ class Ventana(QMainWindow):
         self.pila_arbol = QStackedWidget()
         self.pila_arbol.addWidget(self.arbol)
         self.pila_arbol.addWidget(self.arbol_edificio)
+        self.pila_arbol.addWidget(self.etapa_memoria.arbol)
         capa.addWidget(self.pila_arbol)
         panel.setMinimumWidth(240)
         return panel
@@ -1311,6 +1336,7 @@ class Ventana(QMainWindow):
         self.pila_prop.addWidget(self.panel_herramienta)
         self.panel_calculo = PanelCalculo(self.vista.dibujo)
         self.pila_prop.addWidget(self.panel_calculo)
+        self.pila_prop.addWidget(self.etapa_memoria.panel)
         self._actualizar_dibujo()
         return self.pila_prop
 
@@ -1461,7 +1487,7 @@ class Ventana(QMainWindow):
         for w in (*self._separadores_etapa, self.lbl_guardado, self._rapidos, self.lbl_tipo):
             w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
-            self._barra_titulo.layout().setSpacing(6 if self._etapas_compactas else 10)
+            self._barra_titulo.layout().setSpacing(4 if self._etapas_compactas else 10)
         # Los controles de Cálculo (diagrama, combinación, valores) y la norma de
         # Dimensionamiento bajan a otra fila, en el mismo orden.
         fila = self._fila_contexto_2 if self._etapas_compactas else self._fila_contexto
@@ -1750,6 +1776,9 @@ class Ventana(QMainWindow):
 
         Es un solo visor: en el pórtico, al pasar de frente a 3D y volver, la cámara se
         mueve con una transición corta desde donde se lo miraba de frente."""
+        if self._etapa == MEMORIA:
+            # La etapa Memoria muestra sus páginas, no un visor.
+            return
         nombre = ALIAS_VISTAS.get(nombre, nombre)
         edificio = self.modo == "edificio"
         # Un edificio se mira en planta o en 3D; un pórtico plano, de frente o en 3D.
@@ -1951,7 +1980,8 @@ class Ventana(QMainWindow):
         # QToolBar muestra el widget de una acción recién visible al rehacer su
         # distribución; se rehace ya para que la barra del modo se vea en seguida.
         self.barra_dibujo.layout().activate()
-        self.pila_arbol.setCurrentWidget(self.arbol_edificio if edificio else self.arbol)
+        if self._etapa != MEMORIA:
+            self.pila_arbol.setCurrentWidget(self.arbol_edificio if edificio else self.arbol)
         self._actualizar_dibujo()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.mostrar_edificio(edificio)
@@ -2183,8 +2213,14 @@ class Ventana(QMainWindow):
         """Lo que se ve en la etapa ``n``: panel inferior, barras, herramientas, árbol y
         propiedades. No cambia de pestaña dentro de la etapa."""
         edificio = self.modo == "edificio"
+        anterior = self._etapa
         self._etapa = n
         self._rotular_etapas()
+        if n == MEMORIA:
+            self._aplicar_memoria(anterior)
+            return
+        if anterior == MEMORIA:
+            self._salir_de_memoria()
         self._mostrar_etapa(n)
         editable = et.editable(n)
         # Dibujar: en el edificio solo en Modelo; en el pórtico, en Modelo (nudos, barras
@@ -2234,6 +2270,55 @@ class Ventana(QMainWindow):
         self._actualizar_explorador()
         self._actualizar_edificio()
         self._actualizar_diseno()
+
+    def _aplicar_memoria(self, anterior: int) -> None:
+        """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la
+        carátula en Propiedades; sin barra de dibujo ni panel inferior (no tiene
+        tablas, ``docs/interfaz.md`` §2). Arma la memoria si cambió algo."""
+        for dibujo in (self.planta.dibujo, self.vista.dibujo):
+            if dibujo.activo:
+                dibujo.elegir("seleccionar")
+        self.barra_dibujo.setVisible(False)
+        for w in (self.selector_vista, self.ctx_edificio, self.ctx_calculo, self.ctx_norma):
+            w.setVisible(False)
+        self.ctx_memoria.setVisible(True)
+        if anterior != MEMORIA:
+            self._inferior_visible = self.paneles["inferior"].isVisible()
+        self.paneles["inferior"].setVisible(False)
+        self.paneles["estructura"].setWindowTitle("Memoria")
+        self.pila_arbol.setCurrentWidget(self.etapa_memoria.arbol)
+        self.pila_prop.setCurrentWidget(self.etapa_memoria.panel)
+        self.vistas.setCurrentWidget(self.etapa_memoria.paginas)
+        self._iconos_dibujo()
+        self.etapa_memoria.activa = True
+        if self.etapa_memoria.actualizar(self.isVisible()):
+            g = self.etapa_memoria.generada
+            if g is not None:
+                self.statusBar().showMessage(
+                    f"Memoria al día · {g.paginas} páginas · Ctrl+P exporta el PDF", 8000
+                )
+
+    def _salir_de_memoria(self) -> None:
+        """Vuelve a poner lo que la etapa Memoria tapó."""
+        edificio = self.modo == "edificio"
+        self.etapa_memoria.activa = False
+        self.ctx_memoria.setVisible(False)
+        self.selector_vista.setVisible(True)
+        self.ctx_edificio.setVisible(edificio)
+        self.paneles["inferior"].setVisible(getattr(self, "_inferior_visible", True))
+        self.pila_arbol.setCurrentWidget(self.arbol_edificio if edificio else self.arbol)
+        self._actualizar_dibujo()
+
+    def abrir_memoria_pdf(self) -> bool:
+        """Abre la memoria generada en el visor de PDF del sistema, para imprimirla."""
+        g = self.etapa_memoria.generada
+        if g is None or not self.etapa_memoria.al_dia:
+            if not self.etapa_memoria.actualizar(self.isVisible()):
+                return False
+            g = self.etapa_memoria.generada
+        if g is None:
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(g.ruta)))
 
     def _mostrar_etapa(self, n: int) -> None:
         """Muestra en el panel inferior la página de la etapa ``n`` y solo sus pestañas."""
@@ -2582,8 +2667,9 @@ class Ventana(QMainWindow):
         return True
 
     def exportar_memoria(self, ruta: str | Path | None = None) -> bool:
-        """Calcula si hace falta y guarda la memoria de cálculo en PDF."""
-        if not self.sesion.al_dia and not self.calcular():
+        """Guarda la memoria de cálculo en PDF, sin los capítulos quitados en la etapa
+        Memoria. Calcula y dimensiona si hace falta."""
+        if not self.sesion.es_edificio and not self.sesion.al_dia and not self.calcular():
             return False
         if ruta is None:
             base = self.sesion.ruta.with_suffix(".pdf").name if self.sesion.ruta else "memoria.pdf"
@@ -2597,7 +2683,7 @@ class Ventana(QMainWindow):
         except ImportError as e:
             avisos.aviso(self, "Falta un componente", str(e))
             return False
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, MecanismoError, CondicionamientoError) as e:
             avisos.aviso(self, "No se pudo exportar la memoria", str(e))
             return False
         self.statusBar().showMessage(f"Memoria de cálculo guardada en {ruta}", 6000)

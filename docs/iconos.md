@@ -83,8 +83,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `abrir` | Abrir | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `guardar` | Guardar | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `importar` | Importar | reservado | Menú Archivo: DXF, IFC (#25, #75) |
-| `exportar` | Exportar | reservado | Menú Archivo: IFC, DXF, PDF (#29, #95, #98) |
-| `imprimir` | Imprimir | reservado | Memoria y láminas (#28, #95) |
+| `exportar` | Exportar | en uso | Etapa Memoria: exportar el PDF (U10); más adelante IFC y DXF (#29, #95, #98) |
+| `imprimir` | Imprimir | en uso | Etapa Memoria: abrir el PDF para imprimirlo (U10); láminas (#95) |
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73); *Copiar de…* e *Igual en todos* de la ventana Columna (Idea 6) |
@@ -271,7 +271,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `memoria` | Memoria de cálculo | en uso | Etapa Memoria (apagada hasta la Fase 4); memoria PDF (#28) |
+| `memoria` | Memoria de cálculo | en uso | Etapa Memoria (U10, 22/12/2026); memoria PDF (#28) |
 | `plano_dxf` | Plano de arquitectura | reservado | Importar DXF y reconocer el plano (#75) |
 | `reconocer` | Reconocer plano | reservado | Reconocer ejes, columnas, muros y losas (#75) |
 | `comparar` | Comparar revisiones | reservado | Revisiones del plano (#76) |

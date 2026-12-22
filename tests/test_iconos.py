@@ -105,6 +105,9 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         *(icono for icono, _ in dibujo.NOMBRES_FIJO.values()),
         # Editor de armados (Idea 12): botón Editar armado y ventana Armado de viga.
         *armado.ICONOS,
+        # Etapa Memoria (U10): abrir el PDF para imprimir y exportarlo.
+        "imprimir",
+        "exportar",
     } == (en_uso)
 
 

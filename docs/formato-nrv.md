@@ -1,4 +1,4 @@
-# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 2, `fisico` 6 y `edificio` 2, borrador)
+# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 2, `historial` 2, `fisico` 7, `edificio` 2, `calco` 1 y `armados` 1, borrador)
 
 > **Estado: borrador.** Se congela con la versión 1.0.0 de Nervi (decisión del 22/12/2026, entrada 2026-12-22-10; antes estaba previsto con la v0.1.0). Hasta entonces los módulos pueden cambiar, pero desde la 0.0.1, la primera versión publicada, todo cambio de un módulo sigue §6: sube su versión, trae su migración y su archivo de referencia, así un archivo guardado con la 0.0.1 se sigue abriendo.
 >
@@ -98,7 +98,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `modelo` | versión 1 | siempre | Modelo analítico: nudos, barras, apoyos, cargas, casos y combinaciones (§4). |
 | `diseno` | versión 3 | no | Normas, materiales, criterios y, por barra, tipo de elemento y sección de hormigón (§4b). Solo está si el proyecto tiene datos de diseño. |
 | `dinamica` | versión 1 | no | Casos de los que sale la masa, cantidad de modos y espectros de respuesta del pórtico plano (§4c). Solo está si el proyecto tiene datos de dinámica. |
-| `proyecto` | versión 1 | no | Datos que identifican el proyecto y salen en la carátula de la memoria (§4d). Solo está si se cargó alguno. |
+| `proyecto` | versión 2 | no | Datos que identifican el proyecto y salen en la carátula de la memoria, y los capítulos que se excluyen de la memoria (§4d). Solo está si se cargó alguno. |
 | `historial` | versión 2 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
 | `fisico` | versión 7 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas, muros y huecos de las losas, con las cargas por planta (también de techo, nieve y viento) y el empuje sobre los muros, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo, el recubrimiento y el punto fijo (§4f). Solo está si el proyecto tiene modelo físico. |
 | `edificio` | versión 2 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
@@ -245,9 +245,9 @@ Lo escribe la pestaña **Dinámica** de la interfaz (Fase 2b, `nervi.dinamica_pl
 - `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.dinamica.validar`; un error dice `dinamica.json`, la ruta y el motivo.
 
-## 4d. Módulo `proyecto` (`proyecto.json`), versión 1
+## 4d. Módulo `proyecto` (`proyecto.json`), versión 2
 
-Lo escribe **Configuración del proyecto › Datos del proyecto** en la interfaz. Son los datos de la carátula de la memoria; no cambian ningún resultado. Un proyecto sin ninguno de estos datos no tiene el módulo, y la memoria usa el nombre del archivo como nombre del proyecto.
+Lo escriben **Configuración del proyecto › Datos del proyecto** y la etapa **Memoria** en la interfaz. Son los datos de la carátula de la memoria y los capítulos que la memoria deja afuera; no cambian ningún resultado. Un proyecto sin ninguno de estos datos no tiene el módulo, y la memoria usa el nombre del archivo como nombre del proyecto.
 
 ```json
 {
@@ -258,11 +258,15 @@ Lo escribe **Configuración del proyecto › Datos del proyecto** en la interfaz
     "autor": "…",
     "fecha": "24/11/2026",
     "revision": "B"
+  },
+  "memoria": {
+    "excluir": ["envolvente", "diseno"]
   }
 }
 ```
 
 - `datos`: objeto con textos libres de hasta 500 caracteres. Todas las claves son opcionales y solo valen `nombre`, `ubicacion`, `comitente`, `autor`, `fecha` y `revision`, que en la carátula son *Proyecto*, *Ubicación*, *Comitente*, *Autor*, *Fecha* y *Revisión*. `fecha` es texto, no una fecha: se escribe como se quiere ver.
+- `memoria` (opcional, desde la versión 2): objeto con `excluir`, lista sin repetidos de capítulos que no salen en la memoria. Valen `alcance`, `geometria`, `materiales`, `cargas`, `combinaciones`, `modelo`, `resultados`, `envolvente`, `dinamica`, `diseno` y `dimensionamiento` (`nervi.formato.proyecto.CAPITULOS`); los del edificio son los ocho primeros más `dimensionamiento`, y los del pórtico `envolvente`, `dinamica` y `diseno`. Una clave que no corresponde al tipo de proyecto se ignora al armar la memoria. Se lee con `excluidos(d)` y se escribe con `con_excluidos(d, lista)`, que la ordena y valida.
 - `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.proyecto.validar`; un error dice `proyecto.json`, la ruta y el motivo.
 
@@ -542,3 +546,4 @@ Implementado en `python/nervi/formato/`:
 | `edificio` 2 | 2026-12-15 (borrador) | Las combinaciones propias y la masa admiten los casos `Lr`, `S`, `H`, `Wx` y `Wy` (#150). Migración 1 → 2 sin cambios (`edificio_1_a_2`). Archivo de referencia `tests/datos/nrv/edificio-v2.nrv`. |
 | `calco` 1 | 2026-12-08 (borrador) | Módulo opcional con los calcos del edificio: capas de un DXF detrás de una planta (§4h, Idea 5, M30). Archivo de referencia `tests/datos/nrv/calco-v1.nrv`. |
 | `armados` 1 | 2026-12-22 (borrador) | Módulo opcional con los armados de vigas editados a mano: barras y estribos por zonas (§4i, Idea 12). Archivo de referencia `tests/datos/nrv/armados-v1.nrv`. |
+| `proyecto` 2 | 2026-12-22 (borrador) | `memoria.excluir`: capítulos que la memoria deja afuera, elegidos en la etapa Memoria (§4d, U10). Migración 1 → 2 sin cambios (`proyecto_1_a_2`). Archivo de referencia `tests/datos/nrv/proyecto-v2.nrv`. |

@@ -164,6 +164,20 @@ def test_referencia_del_modulo_proyecto():
     assert formato.proyecto.para_caratula(doc.proyecto)["Ubicación"] == "Asunción, Paraguay"
 
 
+def test_referencia_del_modulo_proyecto_v2():
+    # proyecto 2 (U10): además de la carátula, los capítulos quitados de la memoria.
+    esperado = _esperado(DATOS / "proyecto-v2.nrv")["proyecto"]
+    doc = formato.abrir(DATOS / "proyecto-v2.nrv")
+    assert doc.proyecto == esperado
+    assert formato.proyecto.excluidos(doc.proyecto) == ["envolvente", "diseno"]
+
+
+def test_proyecto_v1_se_migra_a_v2_sin_cambios():
+    doc = formato.abrir(DATOS / "proyecto-v1.nrv")
+    assert formato.proyecto.excluidos(doc.proyecto) == []
+    formato.proyecto.validar(doc.proyecto)
+
+
 def test_referencia_del_modulo_historial():
     # El historial de historial-v1.nrv se lee igual que cuando se guardó, y su última
     # huella es la del modelo guardado.

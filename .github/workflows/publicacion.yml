@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install maturin pyinstaller "PySide6-Essentials>=6.6" reportlab "pyvista>=0.44" "pyvistaqt>=0.11" "mcp>=1.2,<3"
+          pip install maturin pyinstaller "PySide6-Essentials>=6.6" reportlab "pypdfium2>=4.30" "pyvista>=0.44" "pyvistaqt>=0.11" "mcp>=1.2,<3"
           maturin build --release --out wheels
           pip install wheels/*.whl
           python packaging/generar_iconos.py build/iconos
@@ -97,7 +97,7 @@ jobs:
       - name: Compilar el motor y crear el ejecutable
         run: |
           python -m pip install --upgrade pip
-          pip install maturin pyinstaller "PySide6-Essentials>=6.6" reportlab "pyvista>=0.44" "pyvistaqt>=0.11" "mcp>=1.2,<3"
+          pip install maturin pyinstaller "PySide6-Essentials>=6.6" reportlab "pypdfium2>=4.30" "pyvista>=0.44" "pyvistaqt>=0.11" "mcp>=1.2,<3"
           maturin build --release --out wheels
           pip install wheels/*.whl
           python packaging/generar_iconos.py build/iconos

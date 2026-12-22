@@ -61,3 +61,89 @@ los valores extremos de cada barra y los diagramas de esfuerzos y la deformada."
 envolvente = """Valores máximos y mínimos de cada esfuerzo sobre todas las \
 combinaciones, con la combinación que los produce."""
 verificaciones = ""
+
+# Textos de la memoria de un edificio (nervi.memoria.edificio). {norma} es la
+# norma de cargas activa.
+[edificio]
+alcance = """Esta memoria documenta el análisis y el dimensionamiento de un edificio: \
+geometría del modelo físico (pisos, ejes, columnas, vigas, losas y muros), materiales \
+y secciones, cargas de las losas, combinaciones, modelo de cálculo, resultados \
+(desplazamientos de piso, reacciones y esfuerzos por elemento) y dimensionamiento de \
+vigas y columnas de hormigón armado."""
+
+metodo = """El modelo de cálculo es un pórtico espacial generado desde el modelo \
+físico: cada columna, viga y muro se idealiza con barras de Euler-Bernoulli de 6 grados \
+de libertad por nudo, con brazos rígidos donde los elementos se encuentran fuera de su \
+eje, un diafragma rígido por piso con losa y el vínculo con la fundación indicado en \
+cada columna o muro. Los muros se idealizan como columna ancha equivalente. Las losas \
+no forman parte del pórtico: sus cargas se reparten a vigas y muros por áreas \
+tributarias. El análisis es lineal elástico, de primer orden, por el método directo de \
+rigidez, y las combinaciones se resuelven junto con el modelo."""
+
+convenciones = """Ejes globales: X e Y horizontales, Z vertical hacia arriba. Los \
+esfuerzos están en los ejes locales de cada barra (N, V<sub>y</sub>, V<sub>z</sub>, T, \
+M<sub>y</sub>, M<sub>z</sub>); N es positivo en tracción. En las vigas, y local es \
+vertical hacia arriba y M<sub>z</sub> es la flexión vertical, negativa sobre los apoyos. \
+Las reacciones son las fuerzas que el apoyo ejerce sobre la estructura."""
+
+unidades = """Fuerzas en kN, longitudes en {longitud}, momentos en kN·{longitud}; \
+secciones y espesores en mm; resistencias en MPa."""
+
+geometria = """Pisos del edificio de abajo hacia arriba. El nivel de cada piso es el \
+de la cara superior de su losa, donde se ubican las vigas."""
+
+plantas = """Se dibuja una vez cada planta distinta; el título dice a qué pisos \
+corresponde. Columnas y muros llegan desde el piso de abajo. En rojo, las vigas que no \
+cumplen en el dimensionamiento."""
+
+materiales = """El módulo de elasticidad y el peso específico de cada material son \
+los que usa el modelo de cálculo."""
+
+cargas = """D: peso propio de losas, vigas, columnas y muros más la carga permanente de \
+cada losa. L: sobrecarga de uso. Lr y S: sobrecarga de techo y nieve, si las hay. Las \
+cargas de cada losa se reparten a sus vigas y muros por áreas tributarias."""
+
+nota_losas = """Cargas por unidad de superficie. D total = (peso propio + permanente) × área."""
+
+nota_equilibrio = """La suma de las reacciones verticales de cada caso es el peso total \
+que el caso carga sobre la estructura."""
+
+combinaciones = """Combinaciones de resistencia según {norma}."""
+
+modelo = """Cada viga se parte en barras en los nudos donde llegan columnas u otras \
+vigas, y cada columna en los pisos que cruza."""
+
+porticos = """Un pórtico por cada eje del edificio con vigas sobre él. Envolvente del \
+momento flector en el plano del pórtico sobre todas las combinaciones, dibujada del \
+lado traccionado; azul positivo, rojo negativo. Los rótulos son el mayor momento \
+positivo y el más negativo de cada elemento, en sus ejes locales."""
+
+sin_porticos = """No hay pórticos para dibujar: el edificio no tiene ejes con vigas o \
+los resultados no tienen la envolvente."""
+
+sin_diafragmas = """El edificio no tiene diafragmas: no hay desplazamientos de piso."""
+
+nota_derivas = """Deriva: diferencia de desplazamiento horizontal entre pisos \
+consecutivos dividida por la altura de entrepiso."""
+
+esfuerzos = """Valores extremos de cada esfuerzo sobre el eje de cada elemento, en \
+cada combinación. Los momentos con signo son el de mayor valor absoluto."""
+
+nota_esfuerzos = ""
+
+dimensionamiento = """Relación: la mayor solicitación sobre resistencia de las \
+verificaciones del elemento. Las vigas se diseñan como vigas continuas con la \
+envolvente de las combinaciones; las columnas, por tramo entre pisos con los esfuerzos \
+simultáneos de cada combinación."""
+
+nota_vigas = """Superior: un valor por apoyo; inferior y estribos: uno por tramo, en el \
+orden del eje de la viga."""
+
+nota_columnas = """P<sub>u</sub> y M<sub>u</sub>: la demanda con la mayor relación; \
+M<sub>u</sub> es la resultante de M<sub>y</sub> y M<sub>z</sub>."""
+
+verificaciones = """Verificaciones de los elementos que no cumplen y, como ejemplo, de \
+la primera viga y el primer tramo de columna que cumplen. Cada una cita el artículo de \
+la norma aplicado."""
+
+sin_diseno = """El edificio todavía no se dimensionó."""

@@ -51,7 +51,9 @@ class Trazo:
     puntos: np.ndarray  # (n, 2)
     #: Rol del trazo, que el renderizador traduce a color y grosor:
     #: ``"estructura"``, ``"tenue"``, ``"positivo"``, ``"negativo"``,
-    #: ``"deformada"``, ``"apoyo"``, ``"carga"``.
+    #: ``"deformada"``, ``"apoyo"``, ``"carga"``; en las plantas del edificio,
+    #: ``"eje"``, ``"columna"``, ``"viga"``, ``"losa"``, ``"hueco"``, ``"muro"`` y
+    #: ``"no_cumple"``.
     estilo: str = "estructura"
     cerrado: bool = False
     relleno: bool = False
@@ -64,7 +66,7 @@ class Rotulo:
     x: float
     y: float
     texto: str
-    estilo: str = "valor"  # "valor", "nudo", "barra"
+    estilo: str = "valor"  # "valor", "nudo", "barra", "elemento" (nombre en planta), "eje"
 
 
 @dataclass

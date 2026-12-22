@@ -19,6 +19,8 @@ Estos archivos garantizan que un proyecto guardado con una versión vieja de Ner
 | `diseno-v3.esperado.json` | Lo mismo que `diseno-v2.esperado.json` más, en `diseno.normas`, las normas que se tienen que leer. |
 | `proyecto-v1.nrv` | Módulo `proyecto` versión 1 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con los seis datos de la carátula cargados. Guardado el 2026-11-24. |
 | `proyecto-v1.esperado.json` | Resultados de cada caso y, en `proyecto`, el contenido de `proyecto.json` que se tiene que leer. |
+| `proyecto-v2.nrv` | Módulo `proyecto` versión 2 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con cuatro datos de la carátula y dos capítulos quitados de la memoria (`memoria.excluir`: `envolvente` y `diseno`, U10). Guardado el 2026-12-22. |
+| `proyecto-v2.esperado.json` | Resultados de cada caso y, en `proyecto`, el contenido de `proyecto.json` que se tiene que leer. |
 | `historial-v1.nrv` | Módulo `historial` versión 1 junto con `modelo` 1: el pórtico de ejemplo de la interfaz con dos propuestas aplicadas (`ia: Claude` cambia la sección de B2; `importador: planilla` agrega viento en N3) y la segunda deshecha. Guardado el 2026-11-24. |
 | `historial-v1.esperado.json` | Resultados de cada caso (motor del 2026-11-24) y, en `historial`, los tres cambios que se tienen que leer. |
 | `historial-v2.nrv` | Módulo `historial` versión 2 junto con `modelo` 1 y `fisico` 4: un edificio de una planta (grilla A-B / 1-2, cuatro columnas C1 a C4 de 30 x 30, cuatro vigas y una losa) armado por un agente de IA con `nervi-mcp --editar` (`ia: Claude`): el edificio, el cambio de las vigas a 20 x 55 y unas combinaciones propias que después deshizo. Guardado el 2026-12-14. |

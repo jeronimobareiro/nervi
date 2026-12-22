@@ -316,7 +316,7 @@ def test_datos_del_proyecto_ida_y_vuelta(tmp_path):
     formato.guardar(doc, tmp_path / "p.nrv")
     doc2 = formato.abrir(tmp_path / "p.nrv")
     assert doc2.proyecto == doc.proyecto
-    assert doc2.manifiesto["modulos"]["proyecto"]["version"] == 1
+    assert doc2.manifiesto["modulos"]["proyecto"]["version"] == 2
     assert formato.proyecto.para_caratula(doc2.proyecto) == {
         "Proyecto": "Galpón",
         "Autor": "Ing. Pérez",
