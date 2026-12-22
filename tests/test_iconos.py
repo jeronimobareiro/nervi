@@ -134,6 +134,8 @@ def test_el_catalogo_dibuja_igual_que_antes(qapp):
     # Pasar los íconos al catálogo no cambia ni un píxel (árbol, barra lateral, modo Edificio).
     for escala in (1.0, 1.5, 2.0):
         for clave, cuerpo in arbol.ICONOS_ARBOL.items():
+            if iconos.CATALOGO[clave].rejilla != 16:
+                continue  # rediseñado en la grilla de 24 (columna, viga y losa, 22/12/2026)
             antes = arbol._icono(cuerpo, "#4A5260", escala).toImage()
             assert iconos.pixmap(clave, "#4A5260", 16, escala).toImage() == antes, clave
         for clave, lado in (("plantas", 20), ("subir", 18), ("bajar", 18), ("ver", 24)):

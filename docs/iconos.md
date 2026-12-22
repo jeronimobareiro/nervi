@@ -34,6 +34,7 @@ texto = iconos.svg("memoria", estilo.TEXTO_2, 24)
 Son las de la barra lateral, aprobadas el 19/11/2026 junto con la [línea de diseño](diseno-interfaz.md):
 
 - **Grilla de 24 × 24** (`viewBox="0 0 24 24"`), con un margen de unas 2 unidades. Solo trazo, sin relleno, con puntas y uniones redondeadas. Los íconos del árbol del modelo conservan su grilla original de 16 (campo `rejilla`) para verse exactamente igual que antes.
+- **Columna, viga y losa** (rediseñadas en la grilla de 24, aprobadas el 23/12/2026): siguen el dibujo de los planos (P10). La columna es la sección llena con sus ejes; la viga, un tramo en planta rayado; la losa, el paño con la doble flecha de su dirección de trabajo.
 - **Trazo de 1,7 unidades**, que se ve de 1,7 px a 24 px y de 1,4 px a 20 px. A 16 px o menos se engrosa a 2,1 unidades para que la línea siga midiendo 1,4 px, como en el árbol.
 - **Tamaños:** 24 px en la barra lateral, 20 px en botones de herramientas, 18 px en botones agrupados (`segmento`), 16 px en árboles, tablas y menús.
 - **Color siempre del tema** de [`estilo.py`](../python/nervi/gui/estilo.py): `texto_2` en reposo, `acento` activo o marcado, `deshabilitado` inactivo. Los estados usan sus colores (`ok`, `negativo`, `aviso_texto`). Nunca un color fijo dentro del cuerpo del ícono.
@@ -80,7 +81,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
-| `nuevo` | Nuevo | reservado | Menú Archivo |
+| `nuevo` | Nuevo | en uso | Menú Archivo; pantalla de inicio (Crear proyecto) |
 | `abrir` | Abrir | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `guardar` | Guardar | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `importar` | Importar | en uso | Menú Archivo: DXF, IFC (#25, #75) |
@@ -176,11 +177,11 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `plantas` | Plantas | en uso | Modo Edificio: gestor de plantas |
 | `pisos` | Pisos | en uso | Árbol del modelo físico |
 | `ejes` | Ejes | en uso | Árbol del modelo físico |
-| `columnas` | Columnas | en uso | Árbol del modelo físico |
+| `columnas` | Columnas | en uso | Árbol del modelo físico; barra de dibujo |
 | `seccion_rectangular` | Sección rectangular | en uso | Sección por tramo de la ventana Columna (Idea 6) |
 | `seccion_circular` | Sección circular | en uso | Sección por tramo de la ventana Columna (Idea 6) |
-| `vigas` | Vigas | en uso | Árbol del modelo físico |
-| `losas` | Losas | en uso | Árbol del modelo físico |
+| `vigas` | Vigas | en uso | Árbol del modelo físico; barra de dibujo |
+| `losas` | Losas | en uso | Árbol del modelo físico; barra de dibujo |
 | `muros` | Muros | en uso | Árbol del modelo físico |
 | `cota_nivel` | Nivel | reservado | Cotas de piso en alzado (#73) |
 | `abertura` | Abertura en losa | en uso | Herramienta *Hueco* de la etapa Modelo, sección *Huecos* del árbol (#148); huecos de muros (#86) reservado |

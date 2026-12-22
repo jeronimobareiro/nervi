@@ -101,9 +101,10 @@ class _Ventana(QDialog):
 
 
 class PrimerosPasos(_Ventana):
-    """El recorrido por las etapas; el botón de cada paso lleva a la suya."""
+    """El recorrido por las etapas; el botón de cada paso lleva a la suya. Sin ``ir``
+    (desde la pantalla de inicio, sin proyecto todavía) no hay botones."""
 
-    def __init__(self, edificio: bool, ir: Callable[[int], None], parent: QWidget) -> None:
+    def __init__(self, edificio: bool, ir: Callable[[int], None] | None, parent: QWidget) -> None:
         super().__init__("Primeros pasos", "ayuda", parent)
         self.resize(620, 480)
         self.botones: list[QPushButton] = []
@@ -126,14 +127,15 @@ class PrimerosPasos(_Ventana):
             capa.addWidget(titulo)
             capa.addWidget(detalle)
             fila.addLayout(capa, 1)
-            boton = QPushButton("Ir")
-            boton.setAccessibleName(f"Ir a {nombre}")
-            boton.setToolTip(f"Ir a {nombre} · Ctrl+{n + 1}")
-            boton.setAutoDefault(False)
-            boton.clicked.connect(self.accept)
-            boton.clicked.connect(lambda _=False, n=n: ir(n))
-            self.botones.append(boton)
-            fila.addWidget(boton, 0, Qt.AlignmentFlag.AlignTop)
+            if ir is not None:
+                boton = QPushButton("Ir")
+                boton.setAccessibleName(f"Ir a {nombre}")
+                boton.setToolTip(f"Ir a {nombre} · Ctrl+{n + 1}")
+                boton.setAutoDefault(False)
+                boton.clicked.connect(self.accept)
+                boton.clicked.connect(lambda _=False, n=n, ir=ir: ir(n))
+                self.botones.append(boton)
+                fila.addWidget(boton, 0, Qt.AlignmentFlag.AlignTop)
             self.cuerpo.addLayout(fila)
         self.cuerpo.addStretch()
 

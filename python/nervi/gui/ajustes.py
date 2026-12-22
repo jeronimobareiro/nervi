@@ -73,24 +73,12 @@ class Preferencia:
 
 
 #: Apartados de Preferencias, en orden. Solo los que ya tienen algo que ajustar.
-APARTADOS_PREFERENCIAS = ("General", "Interfaz", "Apariencia")
+APARTADOS_PREFERENCIAS = ("Interfaz", "Apariencia")
 
 #: Opciones de un interruptor.
 SI_NO = (("si", "Sí"), ("no", "No"))
 
 PREFERENCIAS: tuple[Preferencia, ...] = (
-    Preferencia(
-        "general/inicio",
-        "General",
-        "Al abrir Nervi",
-        (
-            ("ejemplo", "Abrir el pórtico de ejemplo"),
-            ("ultimo", "Abrir el último proyecto"),
-            ("vacio", "Empezar un proyecto vacío"),
-        ),
-        "ejemplo",
-        "Qué se muestra al abrir el programa sin elegir un archivo.",
-    ),
     Preferencia(
         "interfaz/experiencia",
         "Interfaz",

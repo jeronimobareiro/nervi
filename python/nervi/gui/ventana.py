@@ -13,7 +13,17 @@ import copy
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QElapsedTimer, QPoint, QPointF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    QByteArray,
+    QElapsedTimer,
+    QPoint,
+    QPointF,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+)
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -32,6 +42,7 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QButtonGroup,
     QComboBox,
+    QDockWidget,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -52,7 +63,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import CondicionamientoError, MecanismoError, formato, normas, planilla, rotulos
+from .. import CondicionamientoError, MecanismoError, ejemplos, formato, normas, planilla, rotulos
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import (
@@ -107,6 +118,7 @@ from .edificio import (
     nombre_elemento,
 )
 from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MEMORIA, MODELO
+from .inicio import PantallaInicio, ocultar_flotantes
 from .listas import Lista
 from .memoria import EtapaMemoria
 from .paleta import Entrada, Paleta
@@ -264,8 +276,7 @@ URL_REPOSITORIO = "https://github.com/jeronimobareiro/nervi"
 
 #: Ícono del catálogo de cada acción que va en un menú (atributo de la ventana).
 ICONOS_ACCION = {
-    "a_nuevo": "plantas",
-    "a_nuevo_portico": "barras",
+    "a_nuevo": "nuevo",
     "a_abrir": "abrir",
     "a_guardar": "guardar",
     "a_importar_dxf": "importar",
@@ -353,6 +364,11 @@ class Ventana(QMainWindow):
         self.vista.giro_arrastre.connect(self._seguir_giro)
         self.vista.giro_terminado.connect(self._terminar_giro)
         self.modo = "calculo"
+        #: La pantalla de inicio mientras se ve, los paneles sueltos que esconde y la
+        #: vista 3D que hay que reponer al cerrarla.
+        self.inicio: PantallaInicio | None = None
+        self._flotantes: list[QDockWidget] = []
+        self._vista_tapada: QWidget | None = None
         #: Evita que acomodar la barra de dibujo se llame a sí mismo al cambiar de fila.
         self._ajustando_dibujo = False
         #: Vista que eligió la persona en cada etapa (se recuerda durante la sesión).
@@ -634,10 +650,7 @@ class Ventana(QMainWindow):
         return a
 
     def _acciones(self) -> None:
-        self.a_nuevo = self._accion("Nuevo edificio", self.nuevo, QKeySequence.New)
-        self.a_nuevo_portico = self._accion(
-            "Nueva estructura de barras", lambda: self.nuevo(edificio=False)
-        )
+        self.a_nuevo = self._accion("Nuevo proyecto", self.mostrar_inicio, QKeySequence.New)
         self.a_ejemplo = self._accion("Abrir ejemplo: pórtico simple", self.abrir_ejemplo)
         self.a_abrir = self._accion("Abrir", self.abrir_dialogo, QKeySequence.Open)
         self.a_importar_dxf = self._accion("Importar DXF", self.importar_dxf_dialogo)
@@ -804,7 +817,6 @@ class Ventana(QMainWindow):
         menu = QMenu(self)
         for a in (
             self.a_nuevo,
-            self.a_nuevo_portico,
             self.a_abrir,
             self.a_ejemplo,
             self.a_importar_dxf,
@@ -825,13 +837,13 @@ class Ventana(QMainWindow):
             self.a_salir,
         ):
             menu.addSeparator() if a is None else menu.addAction(a)
-        boton_menu = QToolButton()
-        boton_menu.setIcon(icono())
-        boton_menu.setIconSize(QSize(16, 22))
-        boton_menu.setMenu(menu)
-        boton_menu.setPopupMode(QToolButton.InstantPopup)
-        boton_menu.setToolTip("Archivo")
-        capa.addWidget(boton_menu)
+        self.boton_menu = QToolButton()
+        self.boton_menu.setIcon(icono())
+        self.boton_menu.setIconSize(QSize(16, 22))
+        self.boton_menu.setMenu(menu)
+        self.boton_menu.setPopupMode(QToolButton.InstantPopup)
+        self.boton_menu.setToolTip("Archivo")
+        capa.addWidget(self.boton_menu)
         # Botones rápidos junto al logo (Idea 3, U2): las mismas acciones del menú.
         rapidos = QWidget(objectName="rapidos")
         cr = QHBoxLayout(rapidos)
@@ -983,7 +995,6 @@ class Ventana(QMainWindow):
         menus = {
             "archivo": menu(
                 self.a_nuevo,
-                self.a_nuevo_portico,
                 self.a_abrir,
                 self.menu_recientes,
                 self.a_ejemplo,
@@ -3213,35 +3224,120 @@ class Ventana(QMainWindow):
         return r == QMessageBox.Discard
 
     def nuevo(self, edificio: bool = True) -> None:
-        """*Nuevo edificio* (Ctrl+N): un proyecto con el modelo físico vacío, que se
-        dibuja en planta. ``edificio=False``: *Nueva estructura de barras* (pórticos,
+        """Un proyecto vacío con las normas y unidades por defecto: un edificio, que se
+        dibuja en planta, o con ``edificio=False`` una estructura de barras (pórticos,
         cerchas y vigas continuas), armada a mano. El tipo no cambia después (Idea 10)."""
-        if self._seguir_si_hay_cambios():
-            self.sesion.nuevo(formato.Documento.nuevo("edificio" if edificio else "barras"))
-            self._modo_del_proyecto()
-            self._encuadrar_vistas()
-            self.ir_a_etapa(0)
+        self._empezar(formato.Documento.nuevo("edificio" if edificio else "barras"))
+
+    def _empezar(self, doc: formato.Documento) -> bool:
+        """Pone ``doc`` como proyecto sin guardar, en la etapa Modelo. ``False`` si la
+        persona prefirió no perder los cambios del que estaba."""
+        if not self._seguir_si_hay_cambios():
+            return False
+        self.sesion.nuevo(doc)
+        self._vista_tapada = None
+        self._modo_del_proyecto()
+        self._encuadrar_vistas()
+        self.ir_a_etapa(0)
+        return True
+
+    # --- Pantalla de inicio -----------------------------------------------------------
+    def mostrar_inicio(self, con_proyecto: bool = True) -> PantallaInicio:
+        """La pantalla de inicio sobre la ventana (*Archivo › Nuevo proyecto*, Ctrl+N, y
+        al abrir Nervi). ``con_proyecto``: se puede volver al que está abierto."""
+        if self.inicio is not None:
+            return self.inicio
+        # El 3D es una ventana nativa: taparía la pantalla. Mientras tanto va la otra vista.
+        self._vista_tapada = None
+        if self.vista3d is not None and self.vistas.currentWidget() is self.vista3d:
+            self._vista_tapada = self.vista3d
+            self.vistas.setCurrentWidget(self.planta if self.modo == "edificio" else self.vista)
+        self._flotantes = ocultar_flotantes(self)
+        botones = marco.BotonesVentana(self) if self.marco is not None else None
+        inicio = PantallaInicio(
+            self, con_proyecto=con_proyecto, destino=self._lugar_logo, botones=botones
+        )
+        if self.marco is not None and botones is not None:
+            self.marco.poner_barra(inicio.franja, botones)
+        inicio.crear.connect(lambda p: self._empezar(p.documento()) and self._entrar())
+        inicio.abrir.connect(lambda: self.abrir_dialogo() and self._entrar())
+        inicio.abrir_dxf.connect(lambda p: self._empezar_desde_dxf(p.documento(), inicio))
+        inicio.reciente.connect(lambda ruta: self.abrir_reciente(ruta) and self._entrar())
+        inicio.ejemplo.connect(lambda clave: self.abrir_ejemplo(clave) and self._entrar())
+        inicio.volver.connect(self._entrar)
+        inicio.preferencias.connect(self.abrir_preferencias)
+        inicio.ayuda.connect(self._primeros_pasos_en_inicio)
+        inicio.cerrada.connect(self._inicio_cerrado)
+        self.inicio = inicio
+        inicio.mostrar()
+        return inicio
+
+    def _primeros_pasos_en_inicio(self) -> None:
+        """*Primeros pasos* desde la pantalla de inicio: se leen, sin ir a las etapas."""
+        dialogo = PrimerosPasos(self.inicio is None or self.inicio.tipo() == "edificio", None, self)
+        dialogo.open()
+
+    def _lugar_logo(self) -> QRect:
+        """Dónde está el isotipo de la barra, en coordenadas de la ventana."""
+        boton = self.boton_menu
+        lado = boton.iconSize()
+        centro = boton.mapTo(self, boton.rect().center())
+        return QRect(
+            centro.x() - lado.width() // 2 + 1,
+            centro.y() - lado.height() // 2 + 1,
+            lado.width(),
+            lado.height(),
+        )
+
+    def _inicio_cerrado(self) -> None:
+        self.inicio = None
+        if self.marco is not None:
+            self.marco.reponer_barra()
+        for d in self._flotantes:
+            d.show()
+        self._flotantes = []
+        vista = self._vista_tapada
+        self._vista_tapada = None
+        if vista is not None:
+            self.vistas.setCurrentWidget(vista)
+        self.vistas.currentWidget().setFocus()
+
+    def _empezar_desde_dxf(self, doc: formato.Documento, inicio: PantallaInicio) -> None:
+        """Primero se elige el dibujo: si la persona se arrepiente, sigue en el inicio."""
+        ruta, _ = QFileDialog.getOpenFileName(self, "Importar DXF", "", "Dibujos DXF (*.dxf *.DXF)")
+        if ruta and self._empezar(doc):
+            inicio.cerrada.connect(lambda: self.importar_dxf(ruta))
+            self._entrar()
+
+    def _entrar(self) -> None:
+        """Sale de la pantalla de inicio. Si queda la vista 3D, que es una ventana nativa
+        y se vería por encima de la animación, sale sin ella."""
+        if self.inicio is None:
+            return
+        if self.vista3d is not None and self.vistas.currentWidget() is self.vista3d:
+            self.inicio.cerrar()
+        else:
+            self.inicio.entrar()
 
     def _encuadrar_vistas(self) -> None:
         """Un proyecto nuevo o abierto se ve entero, sin el zoom del anterior."""
         self.vista.encuadrar()
         self.planta.encuadrar()
 
-    def abrir_ejemplo(self) -> None:
-        if self._seguir_si_hay_cambios():
-            self.sesion.nuevo(documento_ejemplo())
-            self._modo_del_proyecto()
-            self._encuadrar_vistas()
-            self.ir_a_etapa(0)
+    def abrir_ejemplo(self, clave: str = "portico") -> bool:
+        """El pórtico simple o, con ``"edificio"``, el edificio de 4 pisos."""
+        return self._empezar(
+            ejemplos.documento_edificio() if clave == "edificio" else documento_ejemplo()
+        )
 
-    def abrir_dialogo(self) -> None:
+    def abrir_dialogo(self) -> bool:
+        """Elige un proyecto y lo abre. ``False`` si no se abrió ninguno."""
         if not self._seguir_si_hay_cambios():
-            return
+            return False
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Abrir proyecto", "", "Proyectos de Nervi (*.nrv)"
         )
-        if ruta:
-            self.abrir(ruta)
+        return bool(ruta) and self.abrir(ruta)
 
     def importar_dxf_dialogo(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Importar DXF", "", "Dibujos DXF (*.dxf *.DXF)")
@@ -3278,6 +3374,7 @@ class Ventana(QMainWindow):
             avisos.aviso(self, "No se pudo abrir el proyecto", str(e))
             return False
         ajustes.agregar_reciente(self.sesion.ruta)
+        self._vista_tapada = None
         self._modo_del_proyecto()
         self._encuadrar_vistas()
         doc = self.sesion.doc
@@ -3553,6 +3650,8 @@ class Ventana(QMainWindow):
         self.vista.update()
         if self.botones_ventana is not None:
             self.botones_ventana.actualizar_iconos()
+        if self.inicio is not None:
+            self.inicio.repintar()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.actualizar()
 

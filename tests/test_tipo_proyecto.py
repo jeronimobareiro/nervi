@@ -137,8 +137,9 @@ def test_la_barra_de_titulo_muestra_el_tipo(qtbot):
 
 def test_nuevo_tiene_los_dos_tipos(qtbot):
     v = _ventana(qtbot, documento_ejemplo())
-    assert v.a_nuevo.text() == "Nuevo edificio"
-    assert v.a_nuevo_portico.text() == "Nueva estructura de barras"
+    assert v.a_nuevo.text() == "Nuevo proyecto"
+    p = v.mostrar_inicio()
+    assert [t.text() for t in p.tipos.values()] == ["Edificio", "Estructura de barras"]
     _cerrar(v)
 
 

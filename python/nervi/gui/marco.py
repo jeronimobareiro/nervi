@@ -139,6 +139,8 @@ class Marco(QObject):
         self.botones = botones
         #: Widgets que, en sus partes vacías, arrastran la ventana.
         self.arrastre = (barra, *arrastre)
+        #: Las de la ventana, mientras otra barra ocupa su lugar.
+        self._propias = (self.arrastre, self.botones)
         self._presion: QPoint | None = None
         ventana.setWindowFlag(Qt.FramelessWindowHint, True)
         for w in self.arrastre:
@@ -152,6 +154,18 @@ class Marco(QObject):
             ventana.setMouseTracking(True)
             ventana.installEventFilter(self)
             self._margenes()
+
+    def poner_barra(self, barra: QWidget, botones: BotonesVentana) -> None:
+        """``barra``, con sus ``botones``, hace de barra de título mientras tapa a la de
+        siempre (la pantalla de inicio)."""
+        self._propias = (self.arrastre, self.botones)
+        self.arrastre = (barra,)
+        self.botones = botones
+        barra.installEventFilter(self)
+
+    def reponer_barra(self) -> None:
+        """Vuelve a la barra de título de la ventana."""
+        self.arrastre, self.botones = self._propias
 
     # --- Qué parte de la ventana es qué ---------------------------------------------
     def es_barra(self, global_: QPoint) -> bool:

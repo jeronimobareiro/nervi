@@ -165,6 +165,17 @@ class Documento:
         return doc
 
 
+def tipo_de_archivo(ruta: str | Path) -> str:
+    """Tipo de proyecto (:data:`TIPOS`) de un ``.nrv`` sin abrirlo entero: alcanza con
+    los módulos de su manifiesto (ver :attr:`Documento.tipo`)."""
+    try:
+        with zipfile.ZipFile(ruta) as zf:
+            modulos = _modulos_del_manifiesto(_leer_json(zf, MANIFIESTO))
+    except (zipfile.BadZipFile, OSError) as e:
+        raise FormatoError(f"no se pudo leer el archivo ({e})", str(ruta)) from e
+    return "edificio" if "fisico" in modulos else "barras"
+
+
 def _nombre_seguro(nombre: str) -> bool:
     p = PurePosixPath(nombre)
     return (
