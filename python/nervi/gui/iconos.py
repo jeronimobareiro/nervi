@@ -1186,7 +1186,67 @@ _LISTA = (
         "Diseño de hormigón",
         '<path d="M10.5 3h6A1.5 1.5 0 0 1 18 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-9'
         'A1.5 1.5 0 0 1 6 19.5v-15A1.5 1.5 0 0 1 7.5 3"/><path d="M7.5 3l3.6 3.6M6 4.5l3.6 3.6"/>',
-        "Cortante y detalle de vigas (#23, #93)",
+        "Cortante y detalle de vigas (#23, #93); ventana Armado de viga (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "editar_armado",
+        "Editar armado",
+        "Diseño de hormigón",
+        '<path d="M3 15h9a3.5 3.5 0 0 0 0-7h-1"/><path d="M5.5 13.5v3M9 13.5v3"/>'
+        '<path d="M14.5 20.5l6-6-2-2-6 6-.6 2.6z"/>',
+        "Etapa Dimensionamiento: abre la ventana Armado de viga (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "positiva",
+        "Armadura positiva",
+        "Diseño de hormigón",
+        '<path d="M3 17h18"/><path d="M5 17v-3M19 17v-3"/><circle cx="8" cy="17" r="1.2"/>'
+        '<circle cx="16" cy="17" r="1.2"/>',
+        "Ventana Armado de viga: barras inferiores (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "negativa",
+        "Armadura negativa",
+        "Diseño de hormigón",
+        '<path d="M3 7h18"/><path d="M5 7v3M19 7v3"/><circle cx="8" cy="7" r="1.2"/>'
+        '<circle cx="16" cy="7" r="1.2"/>',
+        "Ventana Armado de viga: barras superiores (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "montaje",
+        "Armadura de montaje",
+        "Diseño de hormigón",
+        '<path d="M3 7h3M9 7h3M15 7h3"/><path d="M3 17h18" opacity=".35"/>',
+        "Ventana Armado de viga: barras de montaje (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "refuerzo",
+        "Refuerzo",
+        "Diseño de hormigón",
+        '<path d="M3 17h18M7 13h10"/><path d="M7 13v2M17 13v2"/>',
+        "Ventana Armado de viga: barras de refuerzo (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "cortar",
+        "Corte",
+        "Diseño de hormigón",
+        '<path d="M12 3v2M12 8v2M12 13v2M12 18v3"/><path d="M8 5H4M8 19H4M20 5h-4M20 19h-4"/>',
+        "Ventana Armado de viga: sección de control (Idea 12)",
+        en_uso=True,
+    ),
+    _I(
+        "optimizar",
+        "Optimizar",
+        "Diseño de hormigón",
+        '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>',
+        "Ventana Armado de viga: optimizar acero (Idea 12)",
+        en_uso=True,
     ),
     _I(
         "interaccion",
@@ -1258,7 +1318,9 @@ _LISTA = (
         '<rect x="3" y="4" width="14" height="9" rx="1"/>'
         '<path d="M6.5 10h.01M10 10h.01M13.5 10h.01"/>'
         '<path d="M12 18l2.5 2.5 6-6"/>',
-        "Etapa Dimensionamiento del edificio (Fase 3 y 10)",
+        "Etapa Dimensionamiento del edificio (Fase 3 y 10); ventana Armado de viga: "
+        "proponer armado (Idea 12)",
+        True,
     ),
     # --- Diseño de acero y mixtas (Fases 9 y 11) ---
     _I(

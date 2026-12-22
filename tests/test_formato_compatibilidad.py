@@ -498,3 +498,35 @@ def test_referencia_del_modulo_calco():
     doc = formato.abrir(DATOS / "calco-v1.nrv")
     assert doc.calco == esperado["calco"]
     assert doc.fisico == formato.abrir(DATOS / "edificio-v1.nrv").fisico
+
+
+def test_referencia_del_modulo_armados():
+    # armados-v1.nrv (Idea 12): el edificio de fisico-v7.nrv con el armado de V101
+    # editado (un refuerzo inferior en segunda capa y estribos Ø8 c/150) y el de V201
+    # con la positiva anclada con gancho en los dos extremos. Se lee igual y la
+    # verificación de cada armado da lo mismo.
+    import numpy as np
+
+    from nervi.design.armado import verificar_armado
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "armados-v1.nrv")
+    doc = formato.abrir(DATOS / "armados-v1.nrv")
+    assert doc.armados == esperado["armados"]
+    assert doc.fisico == formato.abrir(DATOS / "fisico-v7.nrv").fisico
+    p = Proyecto()
+    p.abrir(DATOS / "armados-v1.nrv")
+    p.disenar_edificio()
+    for vid, ref in esperado["verificacion"].items():
+        armado = p.armado_viga(int(vid))
+        assert armado is not None
+        r = verificar_armado(p.viga_armable(int(vid)), armado)
+        assert r.estado == ref["estado"]
+        np.testing.assert_allclose(r.peso_barras, ref["peso_barras"], rtol=1e-9)
+        np.testing.assert_allclose(r.peso_estribos, ref["peso_estribos"], rtol=1e-9)
+        assert [x.nombre for x in r.verificaciones] == [x[0] for x in ref["verificaciones"]]
+        np.testing.assert_allclose(
+            [[x.solicitacion, x.resistencia] for x in r.verificaciones],
+            [x[1:] for x in ref["verificaciones"]],
+            rtol=1e-9,
+        )

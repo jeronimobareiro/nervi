@@ -3,8 +3,8 @@
 
 - :class:`PanelDisenoEdificio`: el panel inferior de la etapa, liviano: una fila por
   viga y columna de la planta que se ve con su sección, su armadura resumida y su
-  relación. Doble clic abre las verificaciones del elemento
-  (:class:`DialogoVerificaciones`).
+  relación. Doble clic abre el armado de una viga (Idea 12) o las verificaciones de
+  una columna (:class:`DialogoVerificaciones`).
 - La ventana emergente *Resolver no cumplimientos* está en :mod:`nervi.gui.resolver`.
 - Funciones para la planta, el 3D, el árbol y Propiedades: :func:`estado_en`,
   :func:`color_estado`, :func:`filas_arbol` y :func:`propiedades`.
@@ -326,6 +326,8 @@ class PanelDisenoEdificio(QWidget):
 
     #: ``(lista, id)`` elegido en la tabla.
     elemento_elegido = Signal(str, int)
+    #: Doble clic en una viga: abrir su armado (Idea 12).
+    armado_pedido = Signal(int)
 
     def __init__(
         self, sesion: Sesion, piso: Callable[[], int | None], parent: QWidget | None = None
@@ -344,14 +346,16 @@ class PanelDisenoEdificio(QWidget):
         capa.addWidget(self.aviso)
         self.tabla = _tabla(COLUMNAS)
         self.tabla.itemSelectionChanged.connect(self._fila_elegida)
-        self.tabla.cellDoubleClicked.connect(lambda fila, _c: self.ver_verificaciones(fila))
+        self.tabla.cellDoubleClicked.connect(lambda fila, _c: self._doble_clic(fila))
         capa.addWidget(self.tabla, 1)
         pie = QHBoxLayout()
         self.lbl_estado = QLabel()
         pie.addWidget(self.lbl_estado)
         pie.addSpacing(12)
         self.lbl_ayuda = _etiqueta(
-            "Planta que se ve. Doble clic en un elemento: sus verificaciones.", "tenue"
+            "Planta que se ve. Doble clic: el armado de una viga o las verificaciones de "
+            "una columna.",
+            "tenue",
         )
         pie.addWidget(self.lbl_ayuda, 1)
         capa.addLayout(pie)
@@ -446,6 +450,12 @@ class PanelDisenoEdificio(QWidget):
         filas = self.tabla.selectionModel().selectedRows()
         if filas and filas[0].row() < len(self._orden):
             self.elemento_elegido.emit(*self._orden[filas[0].row()])
+
+    def _doble_clic(self, fila: int) -> None:
+        if fila < len(self._orden) and self._orden[fila][0] == "vigas":
+            self.armado_pedido.emit(self._orden[fila][1])
+        else:
+            self.ver_verificaciones(fila)
 
     def ver_verificaciones(self, fila: int) -> DialogoVerificaciones | None:
         r = self.sesion.diseno_edificio

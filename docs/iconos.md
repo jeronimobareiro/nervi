@@ -237,7 +237,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `norma` | Norma | en uso | Barra de Dimensionamiento: norma de hormigón (capa de normas, [`normas.md`](normas.md)) |
 | `hormigon` | Hormigón armado | en uso | Etapa Diseño: hormigón (#22, #24); Configuración › Normas |
 | `armadura` | Armadura | en uso | Etapa Dimensionamiento; modelo de armado (#93) |
-| `estribos` | Estribos | reservado | Cortante y detalle de vigas (#23, #93) |
+| `estribos` | Estribos | en uso | Cortante y detalle de vigas (#23, #93); ventana Armado de viga (Idea 12) |
 | `interaccion` | Diagrama de interacción | reservado | Columnas: interacción biaxial (#24) |
 | `flecha` | Flecha | reservado | Servicio: flechas (#90) |
 | `fisuracion` | Fisuración | reservado | Servicio: fisuración (#90) |
@@ -246,7 +246,14 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `predimensionar` | Predimensionar | reservado | Predimensionado (#82) |
 | `deriva` | Deriva de piso | reservado | Servicio: derivas (#90) |
 | `vibracion` | Vibración de entrepiso | reservado | Servicio: vibraciones (#90) |
-| `dimensionar` | Dimensionar todo | reservado | Etapa Dimensionamiento del edificio (Fase 3 y 10) |
+| `dimensionar` | Dimensionar todo | en uso | Etapa Dimensionamiento del edificio (Fase 3 y 10); ventana Armado de viga: proponer armado (Idea 12) |
+| `editar_armado` | Editar armado | en uso | Etapa Dimensionamiento: abre la ventana Armado de viga (Idea 12) |
+| `positiva` | Armadura positiva | en uso | Ventana Armado de viga: barras inferiores (Idea 12) |
+| `negativa` | Armadura negativa | en uso | Ventana Armado de viga: barras superiores (Idea 12) |
+| `montaje` | Armadura de montaje | en uso | Ventana Armado de viga: barras de montaje (Idea 12) |
+| `refuerzo` | Refuerzo | en uso | Ventana Armado de viga: barras de refuerzo (Idea 12) |
+| `cortar` | Corte | en uso | Ventana Armado de viga: sección de control (Idea 12) |
+| `optimizar` | Optimizar | en uso | Ventana Armado de viga: optimizar acero (Idea 12) |
 
 ### Diseño de acero y mixtas
 

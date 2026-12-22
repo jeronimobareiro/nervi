@@ -125,6 +125,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
     },
     "edificio": {1: edificio_1_a_2},
     "calco": {},
+    "armados": {},
 }
 
 

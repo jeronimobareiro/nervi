@@ -33,6 +33,7 @@ proyecto.nrv
 ├── fisico.json         # módulo "fisico", opcional: modelo físico del edificio (§4f)
 ├── edificio.json       # módulo "edificio", opcional: combinaciones y modal del edificio (§4g)
 ├── calco.json          # módulo "calco", opcional: calcos de un DXF detrás de las plantas (§4h)
+├── armados.json        # módulo "armados", opcional: armados de vigas editados a mano (§4i)
 ├── resultados/         # módulo "resultados", caché (previsto, §5)
 ├── vista.json          # módulo "vista", estado de la GUI (previsto)
 └── adjuntos/           # módulo "adjuntos": imágenes, memorias (previsto)
@@ -102,6 +103,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `fisico` | versión 7 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas, muros y huecos de las losas, con las cargas por planta (también de techo, nieve y viento) y el empuje sobre los muros, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo, el recubrimiento y el punto fijo (§4f). Solo está si el proyecto tiene modelo físico. |
 | `edificio` | versión 2 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
 | `calco` | versión 1 | no | Calcos del edificio: capas de un DXF que se ven detrás de una planta para dibujar encima (§4h). No son parte de la estructura. Solo está si el proyecto tiene alguno. |
+| `armados` | versión 1 | no | Armados de vigas editados a mano en la ventana *Armado de viga*: barra por barra y estribos por zonas (§4i, Idea 12). Solo está si se editó alguno. |
 | `resultados` | previsto (§5) | no | Caché de resultados. |
 | `vista` | previsto | no | Cámara, capas, selección. |
 | `adjuntos` | previsto | no | Imágenes, memorias, planos. |
@@ -398,6 +400,34 @@ Guarda los **calcos** del edificio (Idea 5, M30): las capas de un DXF, por ejemp
 - `extensiones` (opcional) es un objeto libre.
 - Se valida con `nervi.formato.calco.validar`.
 
+## 4i. Módulo `armados` (`armados.json`), versión 1
+
+Guarda los **armados de vigas editados a mano** (Idea 12, editor de armados): cada barra con su tipo, cantidad, diámetro, de dónde a dónde va, capa y extremos, y los estribos por zonas. El armado que propone el dimensionamiento automático no se guarda (se rehace con *Dimensionar*); lo que la persona cambió en la ventana *Armado de viga*, sí. Va en un módulo propio porque lo suma una fase nueva. Lo escribe `Proyecto.editar_armado` (con deshacer); sin armados editados, el módulo no se escribe.
+
+```json
+{
+  "vigas": [
+    {
+      "viga": 3,
+      "barras": [
+        {"marca": "P1", "tipo": "positiva", "cantidad": 2, "diametro": 16,
+         "desde": -0.16, "hasta": 6.16, "capa": 1, "extremos": ["gancho", "gancho"]},
+        {"marca": "N1", "tipo": "negativa", "cantidad": 2, "diametro": 20,
+         "desde": 4.8, "hasta": 6.16, "capa": 1, "extremos": ["recto", "gancho"]}
+      ],
+      "estribos": [{"desde": 0.2, "hasta": 5.8, "diametro": 8, "ramas": 2, "s": 150}]
+    }
+  ]
+}
+```
+
+- `vigas`: lista; cada entrada tiene `viga` (el `id` de una viga de `fisico.json`, único en la lista), `barras` y `estribos` (listas de hasta 500 elementos).
+- Abscisas `desde` y `hasta` en **metros** sobre el eje de la viga, desde su punto `p1`, con `hasta > desde`. Pueden salir del eje (negativas o más allá del largo) para entrar en el apoyo extremo.
+- Cada barra: `marca` (texto de 1 a 16 caracteres, única en la viga), `tipo` (`positiva`, `negativa`, `montaje`, `refuerzo_inferior` o `refuerzo_superior`; la cara sale del tipo: abajo `positiva` y `refuerzo_inferior`, arriba los demás), `cantidad` (entero ≥ 1), `diametro` (mm, > 0), `capa` (1 la más cercana a la cara, 2 la siguiente) y `extremos` (`["recto" | "gancho", "recto" | "gancho"]`, el de `desde` y el de `hasta`; el gancho es normal de 90°).
+- Cada zona de estribos: `desde`, `hasta`, `diametro` (mm, > 0), `ramas` (entero ≥ 2) y `s` (separación en mm, > 0).
+- No se comprueba que la viga exista: el armado de una viga que se quitó se conserva y no se usa.
+- Se valida con `nervi.formato.armados.validar`.
+
 ## 5. Resultados (`resultados/`, reservado)
 
 En la versión actual los resultados **no se guardan**: se recalculan al abrir (un pórtico de 10 000 barras se resuelve en menos de un segundo). El directorio queda reservado para una caché futura con esta regla: cada resultado lleva el SHA-256 de `modelo.json` con el que se calculó, y si no coincide se descarta. Será el módulo no requerido `resultados` (§3.1): un lector que no lo entiende lo conserva sin leerlo, y nunca es fuente de verdad.
@@ -483,6 +513,7 @@ Implementado en `python/nervi/formato/`:
 - `fisico.py`: validación del módulo `fisico` (§4f); la API para armarlo está en `nervi.fisico.ModeloFisico`.
 - `edificio.py`: validación del módulo `edificio` (§4g); lo edita `nervi.proyecto.Proyecto.editar_edificio`.
 - `calco.py`: validación del módulo `calco` (§4h); lo edita `nervi.proyecto.Proyecto.editar_calco`.
+- `armados.py`: validación del módulo `armados` (§4i); lo edita `nervi.proyecto.Proyecto.editar_armado`.
 - `tests/test_formato_compatibilidad.py` y `tests/datos/nrv/`: archivos de referencia permanentes (§6.3).
 - Pruebas en `tests/test_formato.py`: ida y vuelta bit a bit, firma `mimetype`, miembros desconocidos conservados, `id` no consecutivos, versión futura, archivo de Nero, ZIP cualquiera, `mimetype` comprimido, rutas con `..`, referencias rotas y demás reglas de §4.1.
 - La GUI (PySide6) solo llama a `nervi.formato`; no escribe JSON por su cuenta.
@@ -510,3 +541,4 @@ Implementado en `python/nervi/formato/`:
 | `fisico` 7 | 2026-12-16 (borrador) | Punto fijo de las columnas (#144): `fijo` (centro, cara o esquina de la sección) y `alinear` (`fijo` o `eje`) opcionales. Migración 6 → 7 sin cambios (`fisico_6_a_7`). Archivo de referencia `tests/datos/nrv/fisico-v7.nrv`. |
 | `edificio` 2 | 2026-12-15 (borrador) | Las combinaciones propias y la masa admiten los casos `Lr`, `S`, `H`, `Wx` y `Wy` (#150). Migración 1 → 2 sin cambios (`edificio_1_a_2`). Archivo de referencia `tests/datos/nrv/edificio-v2.nrv`. |
 | `calco` 1 | 2026-12-08 (borrador) | Módulo opcional con los calcos del edificio: capas de un DXF detrás de una planta (§4h, Idea 5, M30). Archivo de referencia `tests/datos/nrv/calco-v1.nrv`. |
+| `armados` 1 | 2026-12-22 (borrador) | Módulo opcional con los armados de vigas editados a mano: barras y estribos por zonas (§4i, Idea 12). Archivo de referencia `tests/datos/nrv/armados-v1.nrv`. |

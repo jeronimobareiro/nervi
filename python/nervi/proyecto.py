@@ -310,6 +310,7 @@ class Proyecto:
         "historial",
         "fisico",
         "calco",
+        "armados",
     )
 
     def __init__(self, doc: formato.Documento | None = None, **kwargs) -> None:
@@ -425,6 +426,7 @@ class Proyecto:
         self._avisar("historial")
         self._avisar("fisico")
         self._avisar("calco")
+        self._avisar("armados")
 
     # --- Edición -----------------------------------------------------------------
     @property
@@ -796,6 +798,69 @@ class Proyecto:
         self._avisar("archivo")
         self._avisar("calco")
 
+    # --- Armados editados de las vigas (Idea 12) -----------------------------------
+    @property
+    def armados(self) -> dict:
+        """Datos de ``armados.json``: los armados de vigas editados a mano (vacío si no
+        hay ninguno)."""
+        return self.doc.armados if self.doc.armados is not None else formato.armados.nuevo()
+
+    def armado_viga(self, id: int) -> dict | None:
+        """El armado editado de la viga ``id`` (``None`` si se usa el del diseño)."""
+        return next((copy.deepcopy(v) for v in self.armados["vigas"] if v["viga"] == id), None)
+
+    def editar_armado(self, id: int, armado: dict | None, descripcion: str = "") -> None:
+        """Guarda el armado de la viga ``id`` (``{"barras": [...], "estribos": [...]}``,
+        ver :mod:`nervi.formato.armados`); ``None`` lo quita y la viga vuelve al armado
+        del diseño. Lanza ``FormatoError`` si no es válido. Se puede deshacer. No
+        cambia los resultados ni el dimensionamiento."""
+        vigas = [v for v in self.armados["vigas"] if v["viga"] != id]
+        if armado is not None:
+            entrada = {"viga": id, "barras": armado["barras"], "estribos": armado["estribos"]}
+            formato.armados.validar_viga(entrada, f"vigas[{len(vigas)}]")
+            vigas.append(copy.deepcopy(entrada))
+            vigas.sort(key=lambda v: v["viga"])
+        nuevo = {"vigas": vigas} if vigas else None
+        texto = descripcion or (
+            "Editar armado" if armado is not None else "Volver al armado propuesto"
+        )
+        self._registrar("armados", self.doc.armados, nuevo, PERSONA, texto)
+        self._poner_armados(nuevo)
+        self._avisar("historial")
+
+    def viga_armable(self, id: int):
+        """Datos de la viga ``id`` para editar su armado
+        (:class:`nervi.design.armado.VigaArmable`), con la envolvente del último
+        dimensionamiento. Dimensiona si hace falta (:meth:`disenar_edificio`). Lanza
+        ``ValueError`` si la viga no se puede armar."""
+        from .design import armado as _armado
+        from .fisico import ModeloFisico
+
+        if not self.diseno_edificio_al_dia or self.diseno_edificio is None:
+            self.disenar_edificio()
+        resultados = self.resultados_edificio
+        if resultados is None:
+            raise ValueError("el edificio no tiene resultados: calculalo primero")
+        mf = ModeloFisico.desde_json(self.doc.fisico or {})
+        return _armado.viga_armable(self.modelo_calculo(), resultados, mf, id, self.diseno)
+
+    def armado_propuesto(self, id: int) -> dict:
+        """El armado que propone el diseño automático para la viga ``id``
+        (:func:`nervi.design.armado.proponer_armado`). Dimensiona si hace falta."""
+        from .design import armado as _armado
+
+        viga = self.viga_armable(id)
+        r = self.diseno_edificio.elemento("vigas", id) if self.diseno_edificio else None
+        if r is None:
+            raise ValueError(f"la viga {id} no tiene diseño")
+        return _armado.proponer_armado(viga, r)
+
+    def _poner_armados(self, nuevo: dict | None) -> None:
+        self.doc.armados = nuevo
+        self.modificado = True
+        self._avisar("archivo")
+        self._avisar("armados")
+
     # --- Edificio: combinaciones y análisis modal (C4) -----------------------------
     @property
     def edificio(self) -> dict:
@@ -1156,6 +1221,8 @@ class Proyecto:
             self._poner_edificio(valor)
         elif parte == "calco":
             self._poner_calco(valor)
+        elif parte == "armados":
+            self._poner_armados(valor)
         else:
             self._poner_dinamica(valor)
 

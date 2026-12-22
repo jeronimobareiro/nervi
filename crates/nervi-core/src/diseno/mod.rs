@@ -9,6 +9,7 @@
 //! **Experimental**: implementa métodos de ACI 318-19 y todavía no fue revisado
 //! por un ingeniero estructural.
 
+pub mod armado;
 pub mod columna;
 pub mod cortante;
 pub mod norma;

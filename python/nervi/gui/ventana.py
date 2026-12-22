@@ -1057,6 +1057,12 @@ class Ventana(QMainWindow):
         self.b_dimensionar.setFixedWidth(44)
         self.b_dimensionar.clicked.connect(self.disenar)
         h.addWidget(self.b_dimensionar)
+        # Editor de armados (Idea 12): elegir una viga y abrir la ventana Armado de viga.
+        self.b_editar_armado = QToolButton(objectName="segmento")
+        _solo_icono(self.b_editar_armado, "editar_armado", "Editar armado de una viga")
+        self.b_editar_armado.setAccessibleName("Editar armado")
+        self.b_editar_armado.clicked.connect(self.editar_armado)
+        h.addWidget(self.b_editar_armado)
         # Lo que no cumple, con su cantidad: abre Resolver no cumplimientos (§3.1, P9).
         self.b_resolver = QPushButton(objectName="segmento")
         self.b_resolver.setIcon(iconos.qicon("aviso", estilo.actual, 18, self.devicePixelRatioF()))
@@ -1364,6 +1370,7 @@ class Ventana(QMainWindow):
         tabs.addTab(self.panel_diseno, "Diseño")
         self.diseno_edificio = PanelDisenoEdificio(self.sesion, lambda: self.edificio.piso)
         self.diseno_edificio.elemento_elegido.connect(lambda l, i: self.edificio.elegir(l, i))
+        self.diseno_edificio.armado_pedido.connect(self.editar_armado_de)
         tabs.addTab(self.diseno_edificio, "Diseño del edificio")
         for senal in (
             self.sesion.diseno_cambiado,
@@ -1760,6 +1767,7 @@ class Ventana(QMainWindow):
         self.ctx_norma.setVisible("norma" in controles)
         # En el pórtico se diseña con el botón del panel Diseño.
         self.b_dimensionar.setVisible(edificio)
+        self.b_editar_armado.setVisible(edificio)
         self._actualizar_dimensionamiento()
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
@@ -2301,6 +2309,26 @@ class Ventana(QMainWindow):
             return self.dimensionar_edificio()
         self.ir_a_etapa(DIMENSIONAMIENTO)
         return self.panel_diseno.disenar()
+
+    def editar_armado(self) -> None:
+        """Editar armado (Idea 12): con una viga elegida abre la ventana *Armado de
+        viga*; si no, espera que se elija una en la planta o en 3D. Dimensiona antes si
+        hace falta."""
+        from .armado import ElegirArmado
+
+        if not self.sesion.es_edificio:
+            return
+        if not self.sesion.diseno_edificio_al_dia and not self.dimensionar_edificio():
+            return
+        if getattr(self, "_elegir_armado", None) is None:
+            self._elegir_armado = ElegirArmado(self)
+        self._elegir_armado.iniciar()
+
+    def editar_armado_de(self, id: int) -> None:
+        """Abre la ventana *Armado de viga* con la viga ``id`` (doble clic en el panel
+        de la etapa)."""
+        self.edificio.elegir("vigas", id)
+        self.editar_armado()
 
     def _estado_diseno(self, lista: str, id: int, piso: int | None):
         return de_gui.estado_en(self.sesion.diseno_edificio, lista, id, piso)
