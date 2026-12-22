@@ -140,7 +140,7 @@ def test_barra_de_dibujo_a_un_costado(qtbot):
     barra = v.barra_dibujo
     assert barra.isMovable()
     v.addToolBar(Qt.LeftToolBarArea, barra)
-    capas = v.dibujo_calculo.property("capas")
+    capas = v.dibujo_calculo.capas
     assert all(c.direction() == QBoxLayout.TopToBottom for c in capas)
     v.addToolBar(Qt.TopToolBarArea, barra)
     assert all(c.direction() == QBoxLayout.LeftToRight for c in capas)

@@ -73,6 +73,7 @@ from .arbol import ArbolModelo
 from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
 from .ayuda import AtajosTeclado, PrimerosPasos
+from .barra import NIVELES, BarraDibujo, GrupoPlegable
 from .canal import CanalVentana
 from .combinaciones import DialogoCombinaciones
 from .consola import Consola
@@ -156,6 +157,22 @@ TITULOS_ESTADO_LIMITE = {
 }
 
 
+#: Grupos de la barra de dibujo del edificio: ícono plegado y herramientas, en orden.
+GRUPOS_EDIFICIO = {
+    "Elementos": ("columnas", ("ejes", "columnas", "vigas", "losas", "muros", "huecos")),
+    "Generar": ("grilla_ejes", ("grilla_ejes", "vigas_auto", "losas_auto")),
+    "Editar": ("mover", ("mover", "copiar", "articular")),
+}
+#: Los de la estructura de barras.
+GRUPOS_BARRAS = {
+    "Elementos": ("barras", ("nudo", "barra", "apoyo", "puntual", "repartida")),
+}
+#: Lugar de la manija que mueve la barra de dibujo y de los bordes de la fila, en píxeles.
+MANIJA_BARRA = 24
+#: Enganches con nombre en el resumen de la lista; los demás se cuentan (+3).
+ENGANCHES_EN_RESUMEN = 2
+
+
 class MenuEnganches(QMenu):
     """Lista desplegable de enganches (Idea 2): cada uno con su ícono se prende o se
     apaga sin que la lista se cierre, para elegir varios de una vez."""
@@ -193,6 +210,10 @@ def _rotular_enganches(lista: QToolButton) -> None:
     """Ayuda emergente de la lista de enganches con los que están prendidos."""
     prendidos = [a.text().replace("\t", " ") for a in lista.property("acciones") if a.isChecked()]
     lista.setToolTip("Enganches: " + (", ".join(prendidos) if prendidos else "ninguno"))
+    # Con lugar, la lista muestra el resumen (``barra.BarraDibujo``).
+    mas = len(prendidos) - ENGANCHES_EN_RESUMEN
+    resumen = ", ".join(prendidos[:ENGANCHES_EN_RESUMEN]) or "Sin enganches"
+    lista.setText(f"{resumen} +{mas}" if mas > 0 else resumen)
 
 
 def _solo_icono(boton: QAbstractButton, clave: str, ayuda: str | None = None) -> None:
@@ -321,6 +342,8 @@ class Ventana(QMainWindow):
         self.vista.giro_arrastre.connect(self._seguir_giro)
         self.vista.giro_terminado.connect(self._terminar_giro)
         self.modo = "calculo"
+        #: Evita que acomodar la barra de dibujo se llame a sí mismo al cambiar de fila.
+        self._ajustando_dibujo = False
         #: Vista que eligió la persona en cada etapa (se recuerda durante la sesión).
         self._vista_etapa: dict[int, str] = {}
         #: Filas de la lista *Caso* que se ven, para no rehacerla sin cambios.
@@ -333,8 +356,9 @@ class Ventana(QMainWindow):
         # menús. Van en QToolBar para que los paneles se acoplen entre ellas y la vista.
         barra_superior = self._barra_fija("superior", self._barra_superior(), Qt.TopToolBarArea)
         self.addToolBarBreak(Qt.TopToolBarArea)
-        self._barra_fija("contextual", self._barra_contextual(), Qt.TopToolBarArea)
-        self.addToolBarBreak(Qt.TopToolBarArea)
+        self._contexto = self._barra_contextual()
+        self._barra_fija("contextual", self._contexto, Qt.TopToolBarArea)
+        # En la misma fila que la contextual (22/12/2026); baja a una propia si no entra.
         self.barra_dibujo = self._barra_herramientas_dibujo()
         self._barra_fija("riel", self._riel(), Qt.LeftToolBarArea)
 
@@ -430,6 +454,7 @@ class Ventana(QMainWindow):
         self._modo_del_proyecto()
         self._aplicar_experiencia()
         paneles.recuperar(self)
+        self._ver_barra_dibujo()
 
     def _barra_fija(self, clave: str, widget: QWidget, area) -> QToolBar:
         """Una barra que no se mueve ni se cierra (la superior, la contextual, el riel)."""
@@ -470,8 +495,49 @@ class Ventana(QMainWindow):
     def _orientar_dibujo(self, orientacion) -> None:
         direccion = QBoxLayout.TopToBottom if orientacion == Qt.Vertical else QBoxLayout.LeftToRight
         for w in (self.dibujo_edificio, self.dibujo_calculo):
-            for capa in w.property("capas"):
-                capa.setDirection(direccion)
+            w.orientar(direccion)
+        self._ajustar_dibujo()
+
+    def _ver_barra_dibujo(self) -> bool:
+        """La barra de dibujo se ve en las etapas que dibujan. También después de recuperar
+        una distribución, que guarda la barra como estaba en otra etapa."""
+        n, edificio = self._etapa, self.modo == "edificio"
+        con_dibujo = n == MODELO or (n == CARGAS and not edificio)
+        self.barra_dibujo.setVisible(con_dibujo)
+        self._ajustar_dibujo()
+        return con_dibujo
+
+    def _ajustar_dibujo(self) -> None:
+        """La barra de dibujo comparte la fila con la contextual: usa el lugar que queda,
+        pliega sus grupos si es poco y, si ni así entra, baja a una fila propia."""
+        if getattr(self, "_barra_titulo", None) is None or self._ajustando_dibujo:
+            return
+        barra = self.barra_dibujo
+        dibujo = self.dibujo_edificio if self.modo == "edificio" else self.dibujo_calculo
+        arriba = self.toolBarArea(barra) == Qt.TopToolBarArea and not barra.isFloating()
+        if not arriba:
+            # A un costado o suelta no comparte fila: va abierta, sin el resumen.
+            dibujo.poner_nivel(1)
+            return
+        if barra.isHidden():
+            return
+        self._ajustando_dibujo = True
+        try:
+            manija = MANIJA_BARRA
+            # A la derecha del riel no hay nada: la fila va de lado a lado.
+            libre = self.width() - self._contexto.sizeHint().width() - manija
+            nivel = dibujo.nivel_que_entra(libre)
+            aparte = nivel is None
+            if nivel is None:
+                nivel = dibujo.nivel_que_entra(self.width() - manija)
+            dibujo.poner_nivel(len(NIVELES) - 1 if nivel is None else nivel)
+            if aparte != self.toolBarBreak(barra):
+                if aparte:
+                    self.insertToolBarBreak(barra)
+                else:
+                    self.removeToolBarBreak(barra)
+        finally:
+            self._ajustando_dibujo = False
 
     # --- Paneles y distribuciones ---------------------------------------------------
     def _menu_paneles(self) -> QMenu:
@@ -526,6 +592,7 @@ class Ventana(QMainWindow):
 
     def aplicar_distribucion(self, nombre: str) -> bool:
         ok = paneles.aplicar_distribucion(self, nombre)
+        self._ver_barra_dibujo()
         if not ok:
             self.statusBar().showMessage(f"✕ No se pudo usar la distribución «{nombre}»", 6000)
         return ok
@@ -535,6 +602,7 @@ class Ventana(QMainWindow):
         for dock in self.paneles.values():
             dock.setFloating(False)
         self.restoreState(self._distribucion_inicial, paneles.VERSION)
+        self._ver_barra_dibujo()
 
     # --- Acciones y menú ------------------------------------------------------------
     def _accion(self, texto: str, funcion, atajo: str | QKeySequence | None = None) -> QAction:
@@ -1200,34 +1268,34 @@ class Ventana(QMainWindow):
         e.setSpacing(6)
         self.combo_planta = Lista()
         self.combo_planta.setToolTip("Planta que se ve")
-        self.combo_planta.setMinimumWidth(190)
+        self.combo_planta.setMinimumWidth(150)
         self.combo_planta.activated.connect(
             lambda i: self._ir_a_piso_de_la_lista(self.combo_planta.itemData(i))
         )
-        e.addWidget(self.combo_planta)
+        # El piso y las flechas forman un solo control: ▼ Piso 1  +3,00 m ▲.
+        self.b_bajar = QToolButton(objectName="paso")
+        self.b_bajar.setToolTip("Bajar una planta (Av Pág)")
+        self.b_bajar.setAccessibleName("Bajar una planta")
+        self.b_bajar.clicked.connect(lambda: self.subir_planta(-1))
+        self.b_subir = QToolButton(objectName="paso")
+        self.b_subir.setToolTip("Subir una planta (Re Pág)")
+        self.b_subir.setAccessibleName("Subir una planta")
+        self.b_subir.clicked.connect(lambda: self.subir_planta(1))
+        piso = QWidget(objectName="piso")
+        f = QHBoxLayout(piso)
+        f.setContentsMargins(1, 1, 1, 1)
+        f.setSpacing(0)
+        for w in (self.b_bajar, self.combo_planta, self.b_subir):
+            if isinstance(w, QToolButton):
+                w.setIconSize(QSize(16, 16))
+            f.addWidget(w)
+        e.addWidget(piso)
         self.b_plantas = QToolButton()
-        self.b_plantas.setToolTip("Plantas: agregar, editar, quitar y copiar")
+        self.b_plantas.setToolTip("Gestor de plantas: agregar, editar, quitar y copiar")
         self.b_plantas.setAccessibleName("Plantas")
         self.b_plantas.setIconSize(QSize(20, 20))
         self.b_plantas.clicked.connect(self.gestionar_plantas)
         e.addWidget(self.b_plantas)
-        # Chevrones en un grupo, como los demás segmentos de la barra (26/11/2026).
-        flechas = QWidget(objectName="grupo")
-        f = QHBoxLayout(flechas)
-        f.setContentsMargins(2, 2, 2, 2)
-        f.setSpacing(2)
-        self.b_subir = QToolButton(objectName="segmento")
-        self.b_subir.setToolTip("Subir una planta (Re Pág)")
-        self.b_subir.setAccessibleName("Subir una planta")
-        self.b_subir.clicked.connect(lambda: self.subir_planta(1))
-        self.b_bajar = QToolButton(objectName="segmento")
-        self.b_bajar.setToolTip("Bajar una planta (Av Pág)")
-        self.b_bajar.setAccessibleName("Bajar una planta")
-        self.b_bajar.clicked.connect(lambda: self.subir_planta(-1))
-        for b in (self.b_subir, self.b_bajar):
-            b.setIconSize(QSize(18, 18))
-            f.addWidget(b)
-        e.addWidget(flechas)
         # Calco (Idea 5, M30): capas del DXF detrás de la planta. Lista desplegable con
         # ícono (P4): cada capa se muestra u oculta sin cerrar la lista.
         self.b_calco = QToolButton(objectName="calco")
@@ -1480,37 +1548,34 @@ class Ventana(QMainWindow):
         ``dibujo``, los de la planta del edificio."""
         calculo = dibujo is not None
         dibujo = dibujo or self.planta.dibujo
-        barra = QWidget()
-        # QBoxLayout: si la barra de dibujo se lleva a un costado, se pone vertical.
-        capa = QBoxLayout(QBoxLayout.LeftToRight, barra)
-        capa.setContentsMargins(8, 4, 8, 4)
-        capa.setSpacing(6)
-        grupo = QWidget(objectName="grupo")
-        g = QBoxLayout(QBoxLayout.LeftToRight, grupo)
-        g.setContentsMargins(2, 2, 2, 2)
-        g.setSpacing(2)
+        barra = BarraDibujo()
         botones_h: dict[str, QToolButton] = {}
-        grupo_h = QButtonGroup(self)
-        for clave, (icono_clave, nombre) in herramientas.items():
+
+        def herramienta(clave: str) -> QToolButton:
+            icono_clave, nombre = herramientas[clave]
             b = QToolButton(objectName="segmento", checkable=True)
             _solo_icono(b, icono_clave, "Seleccionar (Esc)" if clave == "seleccionar" else nombre)
             b.setAccessibleName(nombre)
-            b.clicked.connect(
-                lambda _=False, c=clave, d=dibujo: self.elegir_herramienta(
-                    c, d is not self.planta.dibujo
-                )
-            )
-            grupo_h.addButton(b)
+            b.clicked.connect(lambda: self._tocar_herramienta(clave, calculo))
             botones_h[clave] = b
-            if clave in ("grilla_ejes", "mover"):
-                # Generación automática y edición de lo elegido (Idea 5), aparte.
-                g.addSpacing(10)
-            g.addWidget(b)
-        capa.addWidget(grupo)
-        capa.addSpacing(6)
-        grupo_e = QWidget(objectName="grupo")
+            return b
+
+        barra.agregar(herramienta("seleccionar"))
+        for nombre_g, (icono_g, claves) in (GRUPOS_BARRAS if calculo else GRUPOS_EDIFICIO).items():
+            grupo = GrupoPlegable(nombre_g, icono_g, fijo=nombre_g == "Generar")
+            grupo.pintar = self._pintar_icono
+            for clave in claves:
+                grupo.agregar(herramienta(clave))
+            if nombre_g == "Editar":
+                self.b_borrar = QToolButton(objectName="segmento")
+                _solo_icono(self.b_borrar, "borrar", "Borrar lo elegido (Supr)")
+                self.b_borrar.setAccessibleName("Borrar")
+                self.b_borrar.clicked.connect(self.borrar_eleccion)
+                grupo.agregar(self.b_borrar)
+            barra.agregar(grupo)
+        grupo_e = QWidget()
         ge = QBoxLayout(QBoxLayout.LeftToRight, grupo_e)
-        ge.setContentsMargins(2, 2, 2, 2)
+        ge.setContentsMargins(0, 0, 0, 0)
         ge.setSpacing(2)
         # Los enganches van en una lista desplegable con un ícono cada uno (Idea 2, U3);
         # Orto (F8) queda afuera como botón porque se prende y apaga dibujando.
@@ -1547,15 +1612,20 @@ class Ventana(QMainWindow):
             b.toggled.connect(lambda v, d=dibujo: d.poner_enganche("orto", v))
             botones_e["orto"] = b
             ge.addWidget(b)
-        capa.addWidget(grupo_e)
+        barra.agregar(grupo_e, ge)
+        barra.enganches = lista
         _rotular_enganches(lista)
-        barra.setProperty("capas", [capa, g, ge])
         if calculo:
             self.botones_herramienta_calculo, self.botones_enganche_calculo = botones_h, botones_e
         else:
             self.botones_herramienta, self.botones_enganche = botones_h, botones_e
         dibujo.cambiado.connect(self._actualizar_dibujo)
         return barra
+
+    def _tocar_herramienta(self, clave: str, calculo: bool) -> None:
+        self.elegir_herramienta(clave, calculo)
+        # Tocar la que ya estaba la deja marcada: siempre hay una elegida.
+        self._actualizar_dibujo()
 
     def _dibujos(self):
         """(dibujo, botones de herramientas, botones de enganche) de cada lienzo."""
@@ -1614,13 +1684,15 @@ class Ventana(QMainWindow):
 
     def _actualizar_dibujo(self) -> None:
         for dibujo, botones_h, botones_e in self._dibujos():
-            botones_h[dibujo.herramienta].setChecked(True)
+            for clave, b in botones_h.items():
+                b.setChecked(clave == dibujo.herramienta)
             for clave, b in botones_e.items():
                 b.blockSignals(True)
                 b.setChecked(dibujo.opciones.enganches[clave])
                 b.blockSignals(False)
         for lista in self.findChildren(QToolButton, "enganches"):
             _rotular_enganches(lista)
+        self._ajustar_dibujo()
         if not hasattr(self, "pila_prop") or self._etapa == MEMORIA:
             return
         if self.modo == "edificio":
@@ -1632,18 +1704,21 @@ class Ventana(QMainWindow):
                 self.panel_calculo if self.vista.dibujo.activo else self.pila_prop.widget(0)
             )
 
+    def _pintar_icono(self, b: QAbstractButton) -> None:
+        """El ícono de la propiedad ``icono`` de ``b``, con el tema actual."""
+        t = estilo.actual
+        if b.property("sobre_primario"):
+            t = replace(t, texto_2=t.sobre_primario, acento=t.sobre_primario)
+        lado = b.iconSize().width()
+        b.setIcon(iconos.qicon(b.property("icono"), t, lado, self.devicePixelRatioF()))
+
     def _iconos_dibujo(self) -> None:
         """Vuelve a pedir, con el tema actual, el ícono de cada botón que lo lleva en su
         propiedad ``icono`` (barras, etapas, Buscar y Calcular)."""
-        escala = self.devicePixelRatioF()
-        tema = estilo.actual
-        sobre_primario = replace(tema, texto_2=tema.sobre_primario, acento=tema.sobre_primario)
         for b in self.findChildren(QAbstractButton):
-            clave = b.property("icono")
-            if not clave:
-                continue
-            t = sobre_primario if b.property("sobre_primario") else tema
-            b.setIcon(iconos.qicon(clave, t, b.iconSize().width(), escala))
+            if b.property("icono"):
+                self._pintar_icono(b)
+        escala, tema = self.devicePixelRatioF(), estilo.actual
         # Las opciones de las listas desplegables (enganches) llevan su ícono.
         for a in self.findChildren(QAction):
             clave = a.property("icono")
@@ -1945,6 +2020,7 @@ class Ventana(QMainWindow):
     def resizeEvent(self, evento) -> None:
         super().resizeEvent(evento)
         self._ajustar_etapas()
+        self._ajustar_dibujo()
 
     def _actualizar_explorador(self) -> None:
         m = self.sesion.modelo
@@ -2283,6 +2359,7 @@ class Ventana(QMainWindow):
                 self.vistas.setCurrentWidget(self.vista)
         self.botones_vista[nombre].setChecked(True)
         self.grupo_proyeccion.setVisible(nombre == "3d")
+        self._ajustar_dibujo()
         if nombre == "3d" and isinstance(self.vista3d, Vista3D) and actual is not self.vista3d:
             # Cómo se maneja el visor, en la barra de estado: sobre el dibujo no flota
             # nada más que los superpuestos de las cuatro esquinas (Idea 9).
@@ -2685,13 +2762,14 @@ class Ventana(QMainWindow):
         editable = et.editable(n)
         # Dibujar: en el edificio solo en Modelo; en el pórtico, en Modelo (nudos, barras
         # y apoyos) y en Cargas (cargas puntuales y repartidas).
-        con_dibujo = n == MODELO or (n == CARGAS and not edificio)
-        self.barra_dibujo.setVisible(con_dibujo)
+        con_dibujo = self._ver_barra_dibujo()
         self.grupo_plano.setVisible(edificio)
         self.combo_portico.setVisible(edificio)
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
             for clave, b in self.botones_herramienta_calculo.items():
-                b.setVisible(clave in et.HERRAMIENTAS_PORTICO[n])
+                if clave != "seleccionar":
+                    grupo = self.dibujo_calculo.grupos["Elementos"]
+                    grupo.poner_en_etapa(b, clave in et.HERRAMIENTAS_PORTICO[n])
             if self.vista.dibujo.herramienta not in et.HERRAMIENTAS_PORTICO[n]:
                 self.vista.dibujo.elegir("seleccionar")
         if not con_dibujo:
@@ -2743,6 +2821,7 @@ class Ventana(QMainWindow):
                 capa.activate()
             padre = padre.parentWidget()
         self._ajustar_etapas()
+        self._ajustar_dibujo()
 
     def _aplicar_memoria(self, anterior: int) -> None:
         """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la

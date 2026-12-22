@@ -311,6 +311,14 @@ QToolButton:pressed, QToolButton:checked {{ background: {t.presionado}; }}
 QToolButton::menu-indicator {{ image: none; }}
 
 /* Control segmentado, etapas y buscador */
+QWidget#dibujo {{ background: {t.panel}; border-bottom: 1px solid {t.borde}; }}
+QFrame#linea_barra {{ background: {t.borde}; border: 0; }}
+QToolButton#plegable, QToolButton#enganches {{ border: 1px solid {t.borde}; border-radius: {r}px; padding: 4px 18px 4px 6px; color: {t.texto_2}; }}
+QToolButton#plegable:hover, QToolButton#enganches:hover {{ border-color: {t.borde_fuerte}; }}
+QToolButton#plegable::menu-indicator, QToolButton#enganches::menu-indicator {{ image: url({i["abajo"]}); width: 10px; height: 10px; subcontrol-origin: padding; subcontrol-position: right center; right: 5px; }}
+QWidget#piso {{ border: 1px solid {t.borde_fuerte}; border-radius: {r}px; background: {t.panel}; }}
+QWidget#piso QComboBox {{ border: 0; border-radius: 0; border-left: 1px solid {t.borde}; border-right: 1px solid {t.borde}; min-height: {t.alto - 4}px; }}
+QToolButton#paso {{ border: 0; border-radius: 0; padding: 3px 5px; }}
 QWidget#grupo {{ background: {t.hover}; border-radius: {r}px; }}
 QPushButton#segmento {{
     background: transparent; border: 1px solid transparent; border-radius: {rc}px;
