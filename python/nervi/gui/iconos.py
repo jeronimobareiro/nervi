@@ -101,8 +101,7 @@ _LISTA = (
         "Menús",
         '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 '
         '5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
-        "Barra lateral",
-        True,
+        "Menú Herramientas (se quitó el 22/12/2026)",
     ),
     _I(
         "ia",
@@ -160,6 +159,7 @@ _LISTA = (
         "Archivo y edición",
         '<path d="M12 3v11"/><path d="M8 10l4 4 4-4"/>' + _BANDEJA,
         "Menú Archivo: DXF, IFC (#25, #75)",
+        True,
     ),
     _I(
         "exportar",
@@ -1041,7 +1041,8 @@ _LISTA = (
         "Modelo físico",
         '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.2 15.2L20.5 20.5"/>'
         '<path d="M7.6 10.6l2 2 3.4-4"/>',
-        "Revisión de geometría del modelo (Idea 5, M32)",
+        "Menús Modelo y Calcular: revisión del modelo (Idea 5, M32)",
+        True,
     ),
     _I(
         "fusionar",
@@ -1148,7 +1149,8 @@ _LISTA = (
         "Cargas",
         '<path d="M3 8h10.5a2.8 2.8 0 1 0-2.8-2.8"/><path d="M3 12h15a3 3 0 1 1-3 3"/>'
         '<path d="M3 16h7"/>',
-        "Viento según norma (#80)",
+        "Menú Cargas: viento por piso; viento según norma (#80)",
+        True,
     ),
     _I(
         "sismo",
@@ -1248,7 +1250,8 @@ _LISTA = (
         '<path d="M3 21h18"/><path d="M12 21V3" stroke-dasharray="2 2"/>'
         '<path d="M12 21c-6-3-6-7 0-9s6-6 0-9"/><circle cx="8" cy="15.5" r="1.3"/>'
         '<circle cx="16" cy="7" r="1.3"/>',
-        "Análisis modal (#17)",
+        "Menú Calcular: análisis modal y espectral (#17)",
+        True,
     ),
     _I(
         "espectro",

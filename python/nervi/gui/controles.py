@@ -9,15 +9,28 @@ from __future__ import annotations
 
 from enum import Enum
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent, QPen, QPolygonF
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPolygonF,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QLabel,
     QPushButton,
+    QRadioButton,
     QSizePolicy,
     QStyle,
     QStyleOptionButton,
     QStylePainter,
     QWidget,
+    QWidgetAction,
 )
 
 from . import estilo
@@ -229,3 +242,70 @@ class BotonPie(QPushButton):
             opcion.text = fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, lugar)
         p.drawControl(QStyle.ControlElement.CE_PushButton, opcion)
         p.end()
+
+
+class Interruptor(QCheckBox):
+    """Prende o apaga una parte de la interfaz (*Preferencias › Interfaz*): riel de
+    34 x 18 px con el tirador a la derecha cuando está prendido."""
+
+    ANCHO, ALTO = 34, 18
+
+    def __init__(self, nombre: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAccessibleName(nombre)
+        self.setFixedSize(self.ANCHO + 4, self.ALTO + 4)
+
+    def hitButton(self, pos: QPoint) -> bool:
+        return self.rect().contains(pos)
+
+    def paintEvent(self, evento: QPaintEvent) -> None:
+        t = estilo.actual
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        riel = QRectF(2, 2, self.ANCHO, self.ALTO)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(t.foco), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(riel.adjusted(-1.5, -1.5, 1.5, 1.5), 10.5, 10.5)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(t.acento if self.isChecked() else t.borde_fuerte))
+        p.drawRoundedRect(riel, self.ALTO / 2, self.ALTO / 2)
+        x = riel.right() - self.ALTO / 2 if self.isChecked() else riel.left() + self.ALTO / 2
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(QPointF(x, riel.center().y()), self.ALTO / 2 - 3, self.ALTO / 2 - 3)
+        p.end()
+
+
+class TarjetaOpcion(QRadioButton):
+    """Opción de un grupo excluyente con su explicación debajo, en un recuadro que toma
+    el acento cuando está elegida."""
+
+    def __init__(self, titulo: str, detalle: str, parent: QWidget | None = None) -> None:
+        super().__init__(titulo, parent)
+        self.setObjectName("tarjeta")
+        self.setAccessibleDescription(detalle)
+        self.detalle = QLabel(detalle, self)
+        self.detalle.setObjectName("tenue")
+        self.detalle.setWordWrap(True)
+        self.detalle.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setFixedHeight(96)
+        self.setMinimumWidth(200)
+
+    def hitButton(self, pos: QPoint) -> bool:
+        return self.rect().contains(pos)
+
+    def resizeEvent(self, evento: QResizeEvent) -> None:
+        super().resizeEvent(evento)
+        self.detalle.setGeometry(12, 34, self.width() - 24, self.height() - 42)
+
+
+class TituloMenu(QWidgetAction):
+    """Encabezado de un grupo dentro de un menú: se lee, no se elige."""
+
+    def __init__(self, texto: str, parent: QObject) -> None:
+        super().__init__(parent)
+        self.setText(texto)
+        etiqueta = QLabel(texto.upper())
+        etiqueta.setObjectName("titulo_menu")
+        self.setDefaultWidget(etiqueta)
+        self.setEnabled(False)

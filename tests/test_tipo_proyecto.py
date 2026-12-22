@@ -154,7 +154,7 @@ def test_un_edificio_no_tiene_herramientas_de_barras(qtbot):
     v.mostrar_tabla("barras")
     assert v.modo == "edificio"
     textos = {e.texto for e in v.entradas_paleta()}
-    assert "Plantas" in textos
+    assert "Gestor de plantas" in textos
     assert "Importar DXF" in textos
     assert not any(t.startswith("Editar ") and "nudos" in t for t in textos)
     _cerrar(v)
@@ -170,7 +170,7 @@ def test_una_estructura_de_barras_no_tiene_plantas(qtbot):
     assert v.modo == "calculo"
     assert v.gestionar_plantas() is None
     textos = {e.texto for e in v.entradas_paleta()}
-    assert "Plantas" not in textos and "Importar DXF" in textos
+    assert "Gestor de plantas" not in textos and "Importar DXF" in textos
     _cerrar(v)
 
 

@@ -435,6 +435,16 @@ class EstadoEdificio(QObject):
             self.eleccion = elegidos[-1] if elegidos else None
             self.cambiado.emit()
 
+    def del_piso(self) -> list[tuple[str, int]]:
+        """Los elementos de la planta que se ve: columnas y muros que llegan a ella y
+        sus vigas y losas."""
+        from ..seleccion import PISO_DE, filtrar
+
+        if self.piso is None:
+            return []
+        mf = self.modelo()
+        return [e for lista in PISO_DE for e in filtrar(mf, lista, self.piso)]
+
     def es_elegido(self, lista: str, id: int) -> bool:
         return (lista, id) in self.elegidos
 
@@ -2037,6 +2047,13 @@ class TablasEdificio(QTabWidget):
     def mostrar(self, lista: str) -> None:
         self.setCurrentWidget(self.revision if lista == "revision" else self.editores[lista])
 
+    def ver_columna(self, lista: str, clave: str) -> None:
+        """Lleva la tabla ``lista`` hasta su primera columna del campo ``clave``."""
+        tabla = self.editores[lista].tabla
+        c = next(k for k, col in enumerate(COLUMNAS[lista]) if col.clave == clave)
+        tabla.scrollTo(tabla.model().index(0, c))
+        tabla.setCurrentIndex(tabla.model().index(0, c))
+
     def poner_etapa(self, cargas: bool) -> None:
         """Modelo (``cargas`` falso): todas las tablas, sin las columnas de cargas.
         Cargas: solo Pisos y Losas, con sus cargas y lo justo para reconocer la fila."""
@@ -2075,6 +2092,7 @@ class PropiedadesEdificio(QWidget):
         #: Lo elegido en *Elegir por filtro* (M2): se conserva al rehacer el panel.
         self.filtro: dict = {"lista": "vigas", "seccion": None, "material": None, "todos": False}
         self.boton_filtro: QPushButton | None = None
+        self.combo_filtro: QComboBox | None = None
         #: Elemento al que se le eligió *Elástico* y todavía no tiene resortes (U5).
         self._elastico_pendiente: tuple[str, int] | None = None
         capa = QVBoxLayout(self)
@@ -2489,6 +2507,11 @@ class PropiedadesEdificio(QWidget):
         campo.editingFinished.connect(terminado)
         return campo
 
+    def enfocar_filtro(self) -> None:
+        """Lleva el teclado al primer campo de *Elegir por filtro*."""
+        if self.combo_filtro is not None:
+            self.combo_filtro.setFocus()
+
     def _filtro(self, mf: ModeloFisico) -> None:
         """*Elegir por filtro* (Idea 5, M2): tipo, sección, material y pisos, y un botón
         que elige los que cumplen (*Elegir N vigas*)."""
@@ -2522,7 +2545,8 @@ class PropiedadesEdificio(QWidget):
             return c
 
         tipos = [(TITULOS[lista], lista) for lista in PISO_DE]
-        self.form.addRow("Tipo", combo(tipos, f["lista"], "lista"))
+        self.combo_filtro = combo(tipos, f["lista"], "lista")
+        self.form.addRow("Tipo", self.combo_filtro)
         if f["lista"] in ("columnas", "vigas"):
             secciones = [("Todas", None)] + [(x["nombre"], x["id"]) for x in mf.lista("secciones")]
             self.form.addRow("Sección", combo(secciones, f["seccion"], "seccion"))

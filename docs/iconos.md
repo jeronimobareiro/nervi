@@ -71,7 +71,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `modelo` | Modelo | en uso | Barra lateral; etapa Modelo |
 | `calcular` | Calcular | en uso | Barra lateral |
 | `ver` | Ver | en uso | Barra lateral |
-| `herramientas` | Herramientas | en uso | Barra lateral |
+| `herramientas` | Herramientas | reservado | Menú Herramientas (se quitó el 22/12/2026) |
 | `ia` | Asistente de IA | en uso | Barra lateral |
 | `ayuda` | Ayuda | en uso | Barra lateral |
 | `preferencias` | Preferencias | en uso | Barra lateral |
@@ -83,7 +83,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `nuevo` | Nuevo | reservado | Menú Archivo |
 | `abrir` | Abrir | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `guardar` | Guardar | en uso | Menú Archivo; barra de título (botones rápidos) |
-| `importar` | Importar | reservado | Menú Archivo: DXF, IFC (#25, #75) |
+| `importar` | Importar | en uso | Menú Archivo: DXF, IFC (#25, #75) |
 | `exportar` | Exportar | en uso | Etapa Memoria: exportar el PDF (U10); más adelante IFC y DXF (#29, #95, #98) |
 | `imprimir` | Imprimir | en uso | Etapa Memoria: abrir el PDF para imprimirlo (U10); láminas (#95) |
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
@@ -204,7 +204,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `losas_auto` | Losas automáticas | en uso | Barra de dibujo del edificio: losas en los paños cerrados (Idea 5, M16) |
 | `mover` | Mover | en uso | Barra de dibujo del edificio: mover lo elegido con punto base y destino (Idea 5, M4) |
 | `filtro` | Elegir por filtro | en uso | Propiedades: elegir por tipo, sección, material o piso (Idea 5, M2) |
-| `revision_geometria` | Revisión de geometría | reservado | Revisión de geometría del modelo (Idea 5, M32) |
+| `revision_geometria` | Revisión de geometría | en uso | Menús Modelo y Calcular: revisión del modelo (Idea 5, M32) |
 | `fusionar` | Fusionar nudos | en uso | Pestaña *Revisión de geometría*: *Fusionar N nudos cercanos* (Idea 5, M33) |
 | `planta_tipo` | Planta tipo | reservado | Plantas tipo vinculadas (Idea 5, M36) |
 | `reemplazar` | Reemplazar en todo el modelo | reservado | Reemplazar una sección o material en todo el modelo (Idea 5, M37) |
@@ -222,7 +222,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `momento` | Momento concentrado | reservado | Momentos puntuales (#3, #31) |
 | `temperatura` | Temperatura | reservado | Cargas térmicas (#4) |
 | `uso` | Cargas por uso | reservado | Cargas por uso del local (#79) |
-| `viento` | Viento | reservado | Viento según norma (#80) |
+| `viento` | Viento | en uso | Menú Cargas: viento por piso; viento según norma (#80) |
 | `sismo` | Sismo | reservado | Sismo estático y espectro normativo (#81) |
 | `nieve` | Nieve | reservado | Caso de carga S (#79) |
 | `empuje_suelo` | Empuje de suelo | reservado | Caso H, muros de contención (#89) |
@@ -239,7 +239,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `plano_xy` | Plano x-y local (Mz, Vy) | en uso | Diagramas del edificio en el plano x-y local; etapa Cálculo (U6) |
 | `plano_xz` | Plano x-z local (My, Vz) | en uso | Diagramas del edificio en el plano x-z local; etapa Cálculo (U6) |
 | `reacciones` | Reacciones | reservado | Resultados de apoyos |
-| `modal` | Modos de vibración | reservado | Análisis modal (#17) |
+| `modal` | Modos de vibración | en uso | Menú Calcular: análisis modal y espectral (#17) |
 | `espectro` | Espectro de respuesta | reservado | Espectro de respuesta (#18, #81) |
 | `p_delta` | P-Δ | reservado | Segundo orden P-Δ (#19) |
 | `tabla` | Tabla | en uso | Tablas del modelo y resultados; origen *Propias* de la ventana Combinaciones (U5) |
