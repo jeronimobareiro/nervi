@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import CondicionamientoError, MecanismoError, formato, normas, rotulos
+from .. import CondicionamientoError, MecanismoError, formato, normas, planilla, rotulos
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import (
@@ -95,6 +95,7 @@ from .edificio import (
     CASOS_VISTA,
     EstadoEdificio,
     FilaCaso,
+    FiltroElementos,
     GestorPlantas,
     PlantaEdificio,
     PropiedadesEdificio,
@@ -261,6 +262,7 @@ ICONOS_ACCION = {
     "a_guardar": "guardar",
     "a_importar_dxf": "importar",
     "a_resultados": "exportar",
+    "a_tablas": "tabla",
     "a_configuracion": "preferencias",
     "a_deshacer": "deshacer",
     "a_rehacer": "rehacer",
@@ -395,6 +397,10 @@ class Ventana(QMainWindow):
             "consola": crear_panel(self, "consola", "Consola Python", self.consola),
         }
         d = self.paneles
+        # *Elegir por filtro*, en el título del árbol del edificio (22/12/2026).
+        self.filtro = FiltroElementos(self.edificio, self)
+        self.b_filtro = self._titulo_estructura().agregar_boton("filtro", "Elegir por filtro")
+        self.b_filtro.clicked.connect(self.elegir_por_filtro)
         # Distribución de fábrica (Idea 11, 02/12/2026): a la izquierda, junto al riel,
         # una columna con el árbol arriba y Propiedades abajo, apilados (no en pestañas)
         # y Propiedades con algo más de la mitad del alto; el lienzo a la derecha y las
@@ -638,6 +644,7 @@ class Ventana(QMainWindow):
         self.a_resultados = self._accion(
             "Exportar resultados a precisión completa (JSON)", self.exportar_resultados
         )
+        self.a_tablas = self._accion("Exportar tablas a planilla", self.exportar_tablas)
         self.a_conectar_ia = self._accion("Conectar con mi IA", self.conectar_ia)
         self.a_conectar_ia.setCheckable(True)
         self.a_configurar_ia = self._accion(
@@ -758,6 +765,7 @@ class Ventana(QMainWindow):
         self.a_atajos = self._accion("Atajos de teclado", self.mostrar_atajos)
         #: Acciones que solo tienen sentido en un edificio.
         self._solo_edificio = (
+            self.a_tablas,
             self.a_plantas,
             self.a_elegir_todo,
             self.a_elegir_filtro,
@@ -794,6 +802,7 @@ class Ventana(QMainWindow):
             self.a_guardar,
             self.a_guardar_como,
             self.a_memoria,
+            self.a_tablas,
             self.a_resultados,
             self.a_configuracion,
             None,
@@ -974,6 +983,7 @@ class Ventana(QMainWindow):
                 None,
                 "Intercambio",
                 self.a_importar_dxf,
+                self.a_tablas,
                 self.a_resultados,
                 None,
                 self.a_configuracion,
@@ -1090,17 +1100,21 @@ class Ventana(QMainWindow):
         self.elegir_herramienta("seleccionar")
         self.edificio.elegir_varios(self.edificio.del_piso())
 
+    def _titulo_estructura(self) -> paneles.TituloPanel:
+        titulo = self.paneles["estructura"].titleBarWidget()
+        assert isinstance(titulo, paneles.TituloPanel)
+        return titulo
+
     def elegir_por_filtro(self) -> None:
-        """Lleva a *Elegir por filtro*, que está en Propiedades sin nada elegido."""
+        """Abre *Elegir por filtro* debajo de su ícono, en el título del árbol."""
         if self.modo != "edificio":
             return
         self.ir_a_etapa(MODELO)
         self.elegir_herramienta("seleccionar")
-        self.edificio.elegir(None)
-        dock = self.paneles["propiedades"]
+        dock = self.paneles["estructura"]
         dock.show()
         dock.raise_()
-        self.prop_edificio.enfocar_filtro()
+        self.filtro.abrir(self.b_filtro)
 
     def borrar_eleccion(self) -> bool:
         """Borra lo elegido, como Supr en el lienzo; solo en las etapas que editan."""
@@ -1818,6 +1832,7 @@ class Ventana(QMainWindow):
         # Geometría y Cargas del edificio: las tablas del modelo físico.
         self.tablas_edificio = TablasEdificio(self.edificio)
         self.tablas_edificio.setDocumentMode(True)
+        self.tablas_edificio.exportar.connect(self.exportar_tablas)
         self.tablas_edificio.revision.ver.connect(self.ver_en_planta)
         tabs.addTab(self.tablas_edificio, "Edificio")
 
@@ -2815,6 +2830,7 @@ class Ventana(QMainWindow):
             "modelo" if n == MODELO else "cargas" if n == CARGAS else "lectura"
         )
         self.tablas_edificio.poner_etapa(n == CARGAS)
+        self.b_filtro.setVisible(edificio and n == MODELO)
         titulo = et.TITULOS_PANEL.get(n, "Edificio" if edificio else "Estructura")
         self.paneles["estructura"].setWindowTitle(titulo)
         # Cada etapa recuerda su vista: Cálculo abre en 3D en un edificio.
@@ -3230,6 +3246,27 @@ class Ventana(QMainWindow):
         if cambio is not None:
             self.statusBar().showMessage(f"Rehecho: {cambio.descripcion}", 4000)
         return cambio is not None
+
+    def exportar_tablas(self, ruta: str | Path | None = None) -> bool:
+        """Guarda las tablas del edificio en una planilla ``.xlsx``, una por hoja; con los
+        resultados al día, también los esfuerzos de la combinación que se ve."""
+        if not self.sesion.es_edificio:
+            return False
+        if ruta is None:
+            base = self.sesion.ruta.stem if self.sesion.ruta else "edificio"
+            ruta, _ = QFileDialog.getSaveFileName(
+                self, "Exportar tablas a planilla", f"{base}.xlsx", "Planilla (*.xlsx)"
+            )
+            if not ruta:
+                return False
+        try:
+            hojas = [*self.tablas_edificio.planillas(), *self.res_edificio.planillas()]
+            planilla.escribir(ruta, hojas)
+        except (OSError, ValueError) as e:
+            avisos.aviso(self, "No se pudieron exportar las tablas", str(e))
+            return False
+        self.statusBar().showMessage(f"Tablas guardadas en {ruta}", 6000)
+        return True
 
     def exportar_resultados(self, ruta: str | Path | None = None) -> bool:
         """Calcula si hace falta y guarda todos los resultados sin redondear (JSON)."""

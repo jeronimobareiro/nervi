@@ -162,6 +162,7 @@ ignore = [
 "python/nervi/design/proyecto.py" = ["ANN", "RUF001"]
 "python/nervi/design/edificio.py" = ["RUF001"]
 "tests/test_diseno_proyecto.py" = ["RUF001"]
+"tests/test_gui_tablas_edificio.py" = ["RUF001"]
 # Las pruebas no se anotan: pytest inyecta los fixtures por nombre.
 "tests/*" = ["ANN"]
 # Deuda de tipado (14/12/2026): archivos que todavía tienen funciones sin anotar

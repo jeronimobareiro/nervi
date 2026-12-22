@@ -27,11 +27,13 @@ from dataclasses import dataclass
 import numpy as np
 from PySide6.QtCore import (
     QAbstractTableModel,
+    QEvent,
     QItemSelectionModel,
     QModelIndex,
     QObject,
     QPointF,
     QRectF,
+    QSize,
     Qt,
     Signal,
 )
@@ -52,11 +54,13 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QStyledItemDelegate,
@@ -64,6 +68,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -72,10 +77,13 @@ from .. import normas, rotulos
 from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
+from ..planilla import Hoja
 from ..reparto import CASOS, RepartoCargas
 from . import arbol, avisos, cotas, estilo, iconos
+from .cruces import CrucesDeEjes
 from .dibujo import RADIO_ROTULA, DibujoEdificio, columna_en, punto_rotula
 from .etapas import COLUMNAS_CARGA
+from .listas import Lista
 from .navegacion import (
     METROS,
     MINIMO_VISTA,
@@ -1406,18 +1414,36 @@ class PlantaEdificio(Navegable, QWidget):
 
 @dataclass(frozen=True)
 class Col:
+    """Una columna de las tablas y un dato de Propiedades. En el título, la unidad va
+    entre corchetes y ``{u}`` es la unidad de longitud del modelo."""
+
     titulo: str
     clave: str
-    tipo: str = "num"  # num, texto, opcion, piso, seccion, material, x, y, contorno, mm, id
+    # num, texto, opcion, piso, seccion, material, x, y, punto, contorno, mm, id y, sin
+    # editarse, las calculadas: largo, medidas y piso_viga.
+    tipo: str = "num"
     indice: int = 0  # para x e y: 0 = x, 1 = y
     opcional: bool = False
+
+    @property
+    def nombre(self) -> str:
+        """El título sin la unidad: «Espesor»."""
+        return self.titulo.split(" [")[0]
+
+    def unidad(self, longitud: str) -> str:
+        """La unidad del título, sin corchetes; vacía si no tiene."""
+        _, _, u = self.titulo.partition(" [")
+        return u.rstrip("]").format(u=longitud)
+
+    def encabezado(self, longitud: str) -> str:
+        return self.titulo.format(u=longitud)
 
 
 COLUMNAS: dict[str, tuple[Col, ...]] = {
     "pisos": (
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto"),
-        Col("Nivel", "nivel"),
+        Col("Nivel [{u}]", "nivel"),
         # Cargas (etapa Cargas): el símbolo de cada caso en la norma de cargas.
         Col("D [kN/m²]", "permanente", opcional=True),
         Col("L [kN/m²]", "sobrecarga", opcional=True),
@@ -1429,10 +1455,10 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
     "ejes": (
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto"),
-        Col("x₁", "p1", "x"),
-        Col("y₁", "p1", "y", 1),
-        Col("x₂", "p2", "x"),
-        Col("y₂", "p2", "y", 1),
+        Col("x₁ [{u}]", "p1", "x"),
+        Col("y₁ [{u}]", "p1", "y", 1),
+        Col("x₂ [{u}]", "p2", "x"),
+        Col("y₂ [{u}]", "p2", "y", 1),
     ),
     "materiales": (
         Col("Id", "id", "id"),
@@ -1455,11 +1481,11 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
     "columnas": (
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto", opcional=True),
-        Col("x", "punto", "x"),
-        Col("y", "punto", "y", 1),
+        Col("Ubicación [{u}]", "punto", "punto"),
         Col("Desde", "desde", "piso"),
         Col("Hasta", "hasta", "piso"),
         Col("Sección", "seccion", "seccion"),
+        Col("b × h [cm]", "medidas", "medidas"),
         Col("Material", "material", "material"),
         Col("Giro [°]", "angulo", opcional=True),
         # Vínculo con la fundación y extremos (U5).
@@ -1470,15 +1496,16 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
     "vigas": (
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto", opcional=True),
-        Col("x₁", "p1", "x"),
-        Col("y₁", "p1", "y", 1),
-        Col("x₂", "p2", "x"),
-        Col("y₂", "p2", "y", 1),
+        Col("Inicio [{u}]", "p1", "punto"),
+        Col("Fin [{u}]", "p2", "punto"),
+        Col("Largo [{u}]", "largo", "largo"),
         Col("Sección", "seccion", "seccion"),
+        Col("b × h [cm]", "medidas", "medidas"),
         Col("Material", "material", "material"),
         # Extremos (U5): continuo o articulado en cada punta.
         Col("Art. 1", "articulada_p1", "articulacion", opcional=True),
         Col("Art. 2", "articulada_p2", "articulacion", opcional=True),
+        Col("Piso", "piso", "piso_viga"),
     ),
     "losas": (
         Col("Id", "id", "id"),
@@ -1494,10 +1521,9 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
     "muros": (
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto", opcional=True),
-        Col("x₁", "p1", "x"),
-        Col("y₁", "p1", "y", 1),
-        Col("x₂", "p2", "x"),
-        Col("y₂", "p2", "y", 1),
+        Col("Inicio [{u}]", "p1", "punto"),
+        Col("Fin [{u}]", "p2", "punto"),
+        Col("Largo [{u}]", "largo", "largo"),
         Col("Desde", "desde", "piso"),
         Col("Hasta", "hasta", "piso"),
         Col("Espesor [mm]", "espesor"),
@@ -1517,10 +1543,12 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
 
 #: Lo que se muestra cuando los elementos elegidos tienen distintos valores (M3).
 VARIOS = "(varios)"
-#: Tipos de columna que no se editan juntos: son de cada elemento (su lugar y su id).
+#: Tipos de columna que se calculan de los demás datos: se leen, no se editan.
+CALCULADAS = ("largo", "medidas", "piso_viga")
 #: Tipos de columna que son números: van alineados a la derecha.
-TIPOS_NUMERO = ("num", "x", "y", "par", "empuje")
-COMPARTIDAS_NO = ("id", "x", "y", "contorno", "par", "empuje", "lado")
+TIPOS_NUMERO = ("num", "x", "y", "punto", "par", "empuje", "largo", "medidas")
+#: Tipos de columna que no se editan juntos: son de cada elemento (su lugar y su id).
+COMPARTIDAS_NO = ("id", "x", "y", "punto", "contorno", "par", "empuje", "lado", *CALCULADAS)
 
 OPCIONES = {"tipo": formato_fisico.TIPOS_MATERIAL, "forma": formato_fisico.FORMAS_SECCION}
 #: Vínculo con la fundación (U5): valor de ``apoyo`` en el ``.nrv``, nombre e ícono del
@@ -1580,6 +1608,30 @@ def texto_exacto(v: float) -> str:
     if t.endswith(".0"):
         t = t[:-2]
     return t.replace(".", ",")
+
+
+def _coordenada(v: float) -> str:
+    """Con dos decimales («6,00») o, si así perdería algo, exacta."""
+    return rotulos.coma(v, 2).replace("−", "-") if round(v, 2) == v else texto_exacto(v)
+
+
+def texto_punto(p: list[float]) -> str:
+    """«6,00 ; 0,00»: vuelve a dar exactamente ``p`` con :func:`leer_punto`."""
+    return f"{_coordenada(p[0])} ; {_coordenada(p[1])}"
+
+
+def leer_punto(texto: str) -> list[float]:
+    partes = texto.split(";")
+    if len(partes) != 2:
+        raise ValueError("Escribí el punto como x ; y (6,00 ; 0,00) o como un cruce de ejes (A-1)")
+    return [_numero(partes[0]), _numero(partes[1])]
+
+
+def medidas_seccion(s: dict) -> str:
+    """Medidas de una sección en cm: «25 × 50» o «ø 40»."""
+    if s["forma"] == "rectangular":
+        return f"{_medida(s['b'])} × {_medida(s['h'])}".replace(".", ",")
+    return f"ø {_medida(s['d'])}".replace(".", ",")
 
 
 class Segmentado(QWidget):
@@ -1685,6 +1737,17 @@ def empuje_del_lado(empuje: list[float] | None, lado: str) -> list[float]:
     return [signo * abs(p) for p in empuje]
 
 
+def _corto(v: float) -> str:
+    """Número para leer: seis cifras y coma decimal."""
+    return f"{v:g}".replace(".", ",")
+
+
+def cruces_de(mf: ModeloFisico) -> CrucesDeEjes:
+    """Los cruces de ejes de ``mf``; un punto a más de 1 mm de un eje no está en él."""
+    metros = {"m": 1.0, "cm": 0.01, "mm": 0.001}.get(mf.longitud, 1.0)
+    return CrucesDeEjes(mf.lista("ejes"), 0.001 / metros)
+
+
 def texto_contorno(contorno: list) -> str:
     return "; ".join(f"{x:g}, {y:g}" for x, y in contorno)
 
@@ -1709,13 +1772,13 @@ class TablaFisico(QAbstractTableModel):
         self.lista = lista
         self.columnas = COLUMNAS[lista]
         self._filas: list[dict] = []
-        self._mf = ModeloFisico()
+        self._poner_modelo(ModeloFisico())
         estado.cambiado.connect(self.recargar)
         self.recargar()
 
     def recargar(self) -> None:
         self.beginResetModel()
-        self._mf = self.estado.modelo()
+        self._poner_modelo(self.estado.modelo())
         if self.lista in ELEMENTOS:
             piso = self.estado.piso
             self._filas = self._mf.en_piso(piso)[self.lista] if piso is not None else []
@@ -1724,6 +1787,10 @@ class TablaFisico(QAbstractTableModel):
             if self.lista == "pisos":
                 self._filas.sort(key=lambda p: -p["nivel"])
         self.endResetModel()
+
+    def _poner_modelo(self, mf: ModeloFisico) -> None:
+        self._mf = mf
+        self._cruces = cruces_de(mf)
 
     def id_de_fila(self, fila: int) -> int:
         return self._filas[fila]["id"]
@@ -1739,7 +1806,7 @@ class TablaFisico(QAbstractTableModel):
 
     def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
         if rol == Qt.DisplayRole and orientacion == Qt.Horizontal:
-            return self.columnas[seccion].titulo
+            return self.columnas[seccion].encabezado(self._mf.longitud)
         return None
 
     def opciones(self, col: Col) -> list[str]:
@@ -1755,7 +1822,19 @@ class TablaFisico(QAbstractTableModel):
             return [e["nombre"] for e in self._mf.lista(_REF[col.tipo])]
         return []
 
+    def _calculada(self, el: dict, col: Col) -> str:
+        if col.tipo == "largo":
+            return rotulos.coma(math.dist(el["p1"], el["p2"]), 2)
+        if col.tipo == "piso_viga":
+            return self._mf.elemento("pisos", el["piso"])["nombre"]
+        if el.get("tramos"):  # cada tramo tiene su sección
+            return "por tramo"
+        return medidas_seccion(self._mf.elemento("secciones", el["seccion"]))
+
     def _texto(self, el: dict, col: Col) -> str:
+        """El dato como se escribe y se edita: sin redondear."""
+        if col.tipo in CALCULADAS:
+            return self._calculada(el, col)
         if col.tipo == "articulacion":
             return EXTREMO_ARTICULADO if el.get(col.clave) else EXTREMO_CONTINUO
         if col.tipo == "vinculo":
@@ -1767,42 +1846,90 @@ class TablaFisico(QAbstractTableModel):
             return ""
         v = el[col.clave]
         if col.tipo in ("x", "y"):
-            return f"{v[col.indice]:g}"
+            return texto_exacto(v[col.indice])
+        if col.tipo == "punto":
+            return texto_punto(v)
         if col.tipo == "par":
-            return f"{v[col.indice]:g}" if any(v) else ""
+            return texto_exacto(v[col.indice]) if any(v) else ""
         if col.tipo == "empuje":
             # Sin signo: el lado va en su columna; si es mixto, con su signo.
             mixto = lado_suelo(v) == LADO_MIXTO
-            return f"{v[col.indice] if mixto else abs(v[col.indice]):g}" if any(v) else ""
+            return texto_exacto(v[col.indice] if mixto else abs(v[col.indice])) if any(v) else ""
         if col.tipo == "lado":
             return lado_suelo(v) if any(v) else ""
         if col.tipo in _REF:
             return next((e["nombre"] for e in self._mf.lista(_REF[col.tipo]) if e["id"] == v), "")
         if col.tipo == "contorno":
             return texto_contorno(v)
-        if col.tipo in ("num",):
-            return f"{v:g}"
+        if col.tipo == "num":
+            return texto_exacto(v)
         return str(v)
 
     def data(self, indice: QModelIndex, rol=Qt.DisplayRole):
         if not indice.isValid():
             return None
         el, col = self._filas[indice.row()], self.columnas[indice.column()]
-        if rol == Qt.EditRole or (rol == Qt.DisplayRole and self._heredada(el, col) is None):
+        if rol == Qt.EditRole:
             return self._texto(el, col)
         if rol == Qt.TextAlignmentRole and col.tipo in (*TIPOS_NUMERO, "id"):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.ForegroundRole and col.tipo == "id":
             return QColor(estilo.TEXTO_3)
+        if col.clave == "nombre" and not el.get("nombre"):
+            # Sin nombre propio se la reconoce por su código (V105), en gris.
+            if rol == Qt.DisplayRole:
+                return nombre_elemento(self.lista, el)
+            return QColor(estilo.TEXTO_3) if rol == Qt.ForegroundRole else None
+        if col.tipo == "punto":
+            cruce = self._cruces.nombre(el[col.clave])
+            if rol == Qt.DisplayRole:
+                return cruce or texto_punto(el[col.clave])
+            if rol == Qt.ToolTipRole:
+                donde = f"{texto_punto(el[col.clave])} {self._mf.longitud}"
+                return f"{cruce} · {donde}" if cruce else donde
+            return None
         heredada = self._heredada(el, col)
         if heredada is not None:
             if rol == Qt.DisplayRole:
-                return f"{heredada:g}"
+                return _corto(heredada)
             if rol == Qt.ForegroundRole:
                 return QColor(estilo.TEXTO_3)
             if rol == Qt.ToolTipRole:
                 return "Toma la del piso. Escribí un valor para que la losa tenga la suya."
+        elif rol == Qt.DisplayRole:
+            v = el.get(col.clave)
+            return _corto(v) if col.tipo == "num" and v is not None else self._texto(el, col)
         return None
+
+    def planilla(self, elementos: list[dict]) -> tuple[list[str], list[list]]:
+        """Títulos y filas de ``elementos`` para una planilla: los números sin redondear y
+        cada punto con su cruce de ejes y sus dos coordenadas."""
+        u = self._mf.longitud
+        titulos: list[str] = []
+        filas: list[list] = [[] for _ in elementos]
+        for col in self.columnas:
+            if col.tipo == "id":
+                continue
+            if col.tipo == "punto":
+                titulos += [col.nombre, f"{col.nombre} x [{u}]", f"{col.nombre} y [{u}]"]
+            else:
+                titulos.append(col.encabezado(u))
+            for fila, el in zip(filas, elementos, strict=True):
+                if col.tipo == "punto":
+                    fila += [self._cruces.nombre(el[col.clave]), *map(float, el[col.clave])]
+                elif col.clave == "nombre":
+                    fila.append(nombre_elemento(self.lista, el))
+                elif col.tipo == "largo":
+                    fila.append(math.dist(el["p1"], el["p2"]))
+                else:
+                    heredada = self._heredada(el, col)
+                    texto = self._texto(el, col)
+                    numero = col.tipo in ("num", "x", "y", "par", "empuje")
+                    if heredada is not None:
+                        fila.append(heredada)
+                    else:
+                        fila.append(_numero(texto) if numero and texto else texto)
+        return titulos, filas
 
     def _heredada(self, el: dict, col: Col) -> float | None:
         """En las losas sin carga propia, la carga del piso que toman (para mostrarla)."""
@@ -1815,7 +1942,7 @@ class TablaFisico(QAbstractTableModel):
 
     def flags(self, indice: QModelIndex):
         base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
-        if self.columnas[indice.column()].tipo == "id":
+        if self.columnas[indice.column()].tipo in ("id", *CALCULADAS):
             return base
         return base | Qt.ItemIsEditable
 
@@ -1834,7 +1961,7 @@ class TablaFisico(QAbstractTableModel):
             return empuje_del_lado(el.get(col.clave), texto)
         if col.tipo == "articulacion":
             if texto not in (EXTREMO_CONTINUO, EXTREMO_ARTICULADO):
-                raise ValueError(f"{col.titulo}: {EXTREMO_CONTINUO} o {EXTREMO_ARTICULADO}")
+                raise ValueError(f"{col.nombre}: {EXTREMO_CONTINUO} o {EXTREMO_ARTICULADO}")
             return True if texto == EXTREMO_ARTICULADO else None
         if col.tipo == "vinculo":
             valor = next((v for v, n, _ in VINCULOS if n == texto), None)
@@ -1848,11 +1975,14 @@ class TablaFisico(QAbstractTableModel):
         if not texto:
             if col.opcional:
                 return None
-            raise ValueError(f"{col.titulo}: no puede quedar vacío")
+            raise ValueError(f"{col.nombre}: no puede quedar vacío")
         if col.tipo in ("x", "y"):
             punto = list(el[col.clave])
             punto[col.indice] = _numero(texto)
             return punto
+        if col.tipo == "punto":
+            cruce = self._cruces.punto(texto) if ";" not in texto else None
+            return list(cruce) if cruce is not None else leer_punto(texto)
         if col.tipo in _REF:
             for e in self._mf.lista(_REF[col.tipo]):
                 if e["nombre"] == texto or str(e["id"]) == texto:
@@ -1877,7 +2007,7 @@ class TablaFisico(QAbstractTableModel):
             return False
         return self.estado.aplicar(
             lambda mf: mf.editar(self.lista, el["id"], **cambios_de(col, nuevo)),
-            f"Cambiar {col.titulo.lower()} de {nombre_elemento(self.lista, el)}",
+            f"Cambiar {col.nombre.lower()} de {nombre_elemento(self.lista, el)}",
         )
 
 
@@ -1908,7 +2038,9 @@ class _DelegadoOpciones(QStyledItemDelegate):
 
 
 class EditorFisico(QWidget):
-    """Tabla de una lista con *Agregar* y *Eliminar*."""
+    """Tabla de una lista con *Agregar*, *Eliminar* y *Exportar a planilla*."""
+
+    exportar = Signal()
 
     def __init__(self, estado: EstadoEdificio, lista: str) -> None:
         super().__init__()
@@ -1920,22 +2052,34 @@ class EditorFisico(QWidget):
         self.tabla.setItemDelegate(_DelegadoOpciones(self.tabla))
         self.tabla.verticalHeader().hide()
         self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tabla.setColumnHidden(0, True)  # el Id es interno: se reconoce por el nombre
         self.tabla.setSelectionBehavior(QTableView.SelectRows)
         # Varias filas con Shift o Ctrl (Idea 5, M1): son la misma elección que la planta.
         self.tabla.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tabla.clicked.connect(self._fila_elegida)
         self._sincronizando = False
         self.tabla.selectionModel().selectionChanged.connect(self._filas_elegidas)
-        agregar, eliminar = QPushButton("Agregar"), QPushButton("Eliminar")
-        agregar.clicked.connect(self.agregar)
-        eliminar.clicked.connect(self.eliminar)
         self.lbl_info = QLabel(objectName="tenue")
         botones = QHBoxLayout()
         botones.setContentsMargins(0, 0, 0, 0)
-        botones.addWidget(agregar)
-        botones.addWidget(eliminar)
+        botones.setSpacing(4)
         botones.addStretch()
         botones.addWidget(self.lbl_info)
+        botones.addSpacing(6)
+        uno = SINGULAR[lista].lower()
+        for icono, ayuda, hacer in (
+            ("agregar", f"Agregar {uno}", self.agregar),
+            ("quitar", "Eliminar las filas elegidas", self.eliminar),
+            ("exportar", "Exportar las tablas a planilla", lambda: self.exportar.emit()),
+        ):
+            b = QToolButton(objectName="boton_tabla")
+            b.setProperty("icono", icono)
+            b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
+            b.setIconSize(QSize(16, 16))
+            b.setToolTip(ayuda)
+            b.setAccessibleName(ayuda)
+            b.clicked.connect(hacer)
+            botones.addWidget(b)
         capa = QVBoxLayout(self)
         capa.setContentsMargins(10, 6, 10, 6)
         capa.setSpacing(6)
@@ -1964,11 +2108,11 @@ class EditorFisico(QWidget):
                 self.tabla.clearSelection()
                 for f in filas:
                     sel.select(
-                        self.modelo.index(f, 0),
+                        self.modelo.index(f, 1),
                         QItemSelectionModel.Select | QItemSelectionModel.Rows,
                     )
                 if filas:
-                    self.tabla.scrollTo(self.modelo.index(filas[-1], 0))
+                    self.tabla.scrollTo(self.modelo.index(filas[-1], 1))
             finally:
                 self._sincronizando = False
 
@@ -2080,27 +2224,45 @@ def nuevo_elemento(mf: ModeloFisico, lista: str, piso: int | None) -> int:
 
 
 class TablasEdificio(QTabWidget):
-    """Una pestaña por lista del modelo físico."""
+    """Una pestaña por lista del modelo físico. Las que se usan menos van en *Más ▾* y se
+    ven como pestaña mientras se las mira. La pestaña sigue a lo que se elige en el árbol
+    o en la planta."""
 
     ORDEN = (
         "pisos",
-        "ejes",
         "columnas",
         "vigas",
         "losas",
-        "huecos",
         "muros",
+        "ejes",
+        "huecos",
         "materiales",
         "secciones",
     )
+    #: Las de *Más ▾*.
+    MENOS_USADAS = ("ejes", "huecos", "materiales", "secciones")
+
+    #: Se pidió exportar las tablas.
+    exportar = Signal()
 
     def __init__(self, estado: EstadoEdificio) -> None:
+        from .etapas import MODELO, TABLAS_EDIFICIO
         from .revision import PanelRevision, titulo
 
         super().__init__()
+        self.estado = estado
+        self._visibles: tuple[str, ...] = TABLAS_EDIFICIO[MODELO]
+        self._eleccion = estado.eleccion
         self.editores = {lista: EditorFisico(estado, lista) for lista in self.ORDEN}
-        for lista in self.ORDEN:
-            self.addTab(self.editores[lista], TITULOS[lista])
+        for lista, editor in self.editores.items():
+            self.addTab(editor, TITULOS[lista])
+            editor.exportar.connect(self.exportar)
+        #: La pestaña *Más ▾* no tiene página: al tocarla abre la lista.
+        self.mas = QWidget()
+        self.addTab(self.mas, "Más ▾")
+        self.menu_mas = QMenu(self)
+        self.menu_mas.aboutToShow.connect(self._llenar_mas)
+        self.tabBar().installEventFilter(self)
         #: Revisión de geometría (M32 y M33): la última pestaña, solo en Modelo.
         self.revision = PanelRevision(estado)
         self.addTab(self.revision, titulo(None))
@@ -2110,12 +2272,66 @@ class TablasEdificio(QTabWidget):
         self.setCornerWidget(self.revision.esquina, Qt.TopRightCorner)
         self.revision.esquina.hide()
         self.currentChanged.connect(self._pagina_cambiada)
+        estado.cambiado.connect(self._seguir_eleccion)
+        self._ver_pestanas()
+
+    def eventFilter(self, objeto, evento) -> bool:
+        if evento.type() == QEvent.MouseButtonPress and objeto is self.tabBar():
+            i = self.tabBar().tabAt(evento.position().toPoint())
+            if i >= 0 and i == self.indexOf(self.mas):
+                r = self.tabBar().tabRect(i)
+                self.menu_mas.popup(self.tabBar().mapToGlobal(r.bottomLeft()))
+                return True
+        return super().eventFilter(objeto, evento)
+
+    def _llenar_mas(self) -> None:
+        self.menu_mas.clear()
+        for lista in self.MENOS_USADAS:
+            if lista in self._visibles:
+                n = self.editores[lista].modelo.rowCount()
+                a = self.menu_mas.addAction(f"{TITULOS[lista]}\t{n}")
+                a.triggered.connect(lambda _=False, x=lista: self.mostrar(x))
+
+    def _ver_pestanas(self) -> None:
+        for lista, editor in self.editores.items():
+            menos = lista in self.MENOS_USADAS and self.currentWidget() is not editor
+            self.setTabVisible(self.indexOf(editor), lista in self._visibles and not menos)
+        hay = any(lista in self._visibles for lista in self.MENOS_USADAS)
+        self.setTabVisible(self.indexOf(self.mas), hay)
+        self.setTabVisible(self.indexOf(self.revision), "revision" in self._visibles)
 
     def _pagina_cambiada(self) -> None:
+        if self.currentWidget() is self.mas:
+            # Con el teclado o la rueda se pasa por encima de *Más ▾*: no tiene página.
+            self.setCurrentWidget(self.editores[self._visibles[0]])
+            return
         self.revision.esquina.setVisible(self.currentWidget() is self.revision)
+        self._ver_pestanas()
+
+    def _seguir_eleccion(self) -> None:
+        """Al elegir un elemento se ve su tabla; en la revisión se sigue en la revisión."""
+        eleccion = self.estado.eleccion
+        if eleccion == self._eleccion:
+            return
+        self._eleccion = eleccion
+        if eleccion is not None and self.currentWidget() is not self.revision:
+            if eleccion[0] in self._visibles:
+                self.mostrar(eleccion[0])
 
     def mostrar(self, lista: str) -> None:
-        self.setCurrentWidget(self.revision if lista == "revision" else self.editores[lista])
+        pagina = self.revision if lista == "revision" else self.editores[lista]
+        self.setTabVisible(self.indexOf(pagina), True)
+        self.setCurrentWidget(pagina)
+
+    def planillas(self) -> list[Hoja]:
+        """Todas las tablas del edificio, con los elementos de todos los pisos."""
+        mf = self.estado.modelo()
+        hojas = []
+        for lista in self.ORDEN:
+            if elementos := mf.lista(lista):
+                titulos, filas = _TablaSuelta(self.estado, lista, mf).planilla(elementos)
+                hojas.append(Hoja(TITULOS[lista], titulos, filas))
+        return hojas
 
     def ver_columna(self, lista: str, clave: str) -> None:
         """Lleva la tabla ``lista`` hasta su primera columna del campo ``clave``."""
@@ -2129,22 +2345,115 @@ class TablasEdificio(QTabWidget):
         Cargas: solo Pisos y Losas, con sus cargas y lo justo para reconocer la fila."""
         from .etapas import CARGAS, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
 
-        visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
-        self.setTabVisible(self.indexOf(self.revision), "revision" in visibles)
-        for k, lista in enumerate(self.ORDEN):
-            self.setTabVisible(k, lista in visibles)
+        visibles = self._visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
+        for lista in self.ORDEN:
             vista = self.editores[lista].tabla
             for c, col in enumerate(COLUMNAS[lista]):
                 if cargas:
                     oculta = col.clave not in COLUMNAS_EN_CARGAS
                 else:
                     oculta = col.clave in COLUMNAS_CARGA
+                oculta = oculta or col.tipo == "id"
                 vista.setColumnHidden(c, oculta)
         if self.currentWidget().lista not in visibles:
             self.mostrar(visibles[-1] if cargas else visibles[0])
+        self._ver_pestanas()
 
 
 # --- Propiedades -------------------------------------------------------------------------
+
+
+class FiltroElementos(QFrame):
+    """*Elegir por filtro* (Idea 5, M2): tipo, sección, material y pisos, y un botón que
+    elige los que cumplen (*Elegir N vigas*). Se abre desde el ícono del título del árbol
+    (22/12/2026; antes ocupaba el pie de Propiedades)."""
+
+    def __init__(self, estado: EstadoEdificio, parent: QWidget | None = None) -> None:
+        super().__init__(parent, Qt.Popup)
+        self.setObjectName("emergente")
+        self.estado = estado
+        #: Lo elegido: se conserva al cerrarlo.
+        self.filtro: dict = {"lista": "vigas", "seccion": None, "material": None, "todos": False}
+        self.boton_filtro: QPushButton | None = None
+        self.combo_filtro: QComboBox | None = None
+        capa = QVBoxLayout(self)
+        capa.setContentsMargins(14, 12, 14, 12)
+        capa.addWidget(QLabel("ELEGIR POR FILTRO", objectName="seccion"))
+        self.form = QFormLayout()
+        self.form.setHorizontalSpacing(12)
+        self.form.setVerticalSpacing(6)
+        capa.addLayout(self.form)
+        self.setFixedWidth(270)
+        self.actualizar()
+
+    def abrir(self, junto_a: QWidget) -> None:
+        """Lo muestra debajo de ``junto_a``, con el teclado en el primer campo."""
+        self.actualizar()
+        self.adjustSize()
+        self.move(junto_a.mapToGlobal(junto_a.rect().bottomLeft()))
+        self.show()
+        if self.combo_filtro is not None:
+            self.combo_filtro.setFocus()
+
+    def _elegir(self, hallados: list[tuple[str, int]]) -> None:
+        self.hide()
+        self.estado.elegir_varios(hallados)
+
+    def actualizar(self) -> None:
+        from ..seleccion import PISO_DE, filtrar
+
+        # takeRow y deleteLater: el desplegable que se está usando es el que avisa.
+        while self.form.rowCount():
+            vieja = self.form.takeRow(0)
+            for item in (vieja.labelItem, vieja.fieldItem):
+                if item is not None and item.widget() is not None:
+                    item.widget().hide()
+                    item.widget().deleteLater()
+        mf, f = self.estado.modelo(), self.filtro
+
+        def combo(opciones: list[tuple[str, object]], actual, clave: str) -> QComboBox:
+            c = QComboBox()
+            for texto, dato in opciones:
+                c.addItem(texto, dato)
+            c.setCurrentIndex(max(c.findData(actual), 0))
+
+            def cambiar(i: int) -> None:
+                f[clave] = c.itemData(i)
+                if clave == "lista" and f["lista"] not in ("columnas", "vigas"):
+                    f["seccion"] = None
+                self.actualizar()
+
+            c.activated.connect(cambiar)
+            return c
+
+        tipos = [(TITULOS[lista], lista) for lista in PISO_DE]
+        self.combo_filtro = combo(tipos, f["lista"], "lista")
+        self.form.addRow("Tipo", self.combo_filtro)
+        if f["lista"] in ("columnas", "vigas"):
+            secciones = [("Todas", None)] + [(x["nombre"], x["id"]) for x in mf.lista("secciones")]
+            self.form.addRow("Sección", combo(secciones, f["seccion"], "seccion"))
+        materiales = [("Todos", None)] + [(x["nombre"], x["id"]) for x in mf.lista("materiales")]
+        self.form.addRow("Material", combo(materiales, f["material"], "material"))
+        pisos = [("Este piso", False), ("Todos", True)]
+        self.form.addRow("Pisos", combo(pisos, f["todos"], "todos"))
+        try:
+            hallados = filtrar(
+                mf,
+                f["lista"],
+                None if f["todos"] else self.estado.piso,
+                f["seccion"],
+                f["material"],
+            )
+        except (KeyError, ValueError):
+            hallados = []
+        n = len(hallados)
+        nombre = TITULOS[f["lista"]].lower()
+        boton = QPushButton(f"Elegir {n} {nombre if n != 1 else SINGULAR[f['lista']].lower()}")
+        boton.setEnabled(n > 0)
+        boton.setObjectName("primario")
+        boton.clicked.connect(lambda: self._elegir(hallados))
+        self.form.addRow(boton)
+        self.boton_filtro = boton
 
 
 class PropiedadesEdificio(QWidget):
@@ -2159,10 +2468,6 @@ class PropiedadesEdificio(QWidget):
         #: En ``"lectura"``: función ``(lista, id) -> (título, [(nombre, valor)])`` con
         #: los esfuerzos del elemento, o ``None`` si no hay resultados.
         self.esfuerzos: Callable[[str, int], tuple | None] | None = None
-        #: Lo elegido en *Elegir por filtro* (M2): se conserva al rehacer el panel.
-        self.filtro: dict = {"lista": "vigas", "seccion": None, "material": None, "todos": False}
-        self.boton_filtro: QPushButton | None = None
-        self.combo_filtro: QComboBox | None = None
         #: Elemento al que se le eligió *Elástico* y todavía no tiene resortes (U5).
         self._elastico_pendiente: tuple[str, int] | None = None
         capa = QVBoxLayout(self)
@@ -2220,8 +2525,6 @@ class PropiedadesEdificio(QWidget):
                 self._piso(mf)
             else:
                 self._varios(mf, self.estado.elegidos)
-            if self.etapa == "modelo" and self.estado.piso is not None:
-                self._filtro(mf)
             return
         lista, id = el
         datos = mf.elemento(lista, id)
@@ -2229,6 +2532,7 @@ class PropiedadesEdificio(QWidget):
         self.lbl_nombre.setText(nombre_elemento(lista, datos))
         etapa = self.etapa
         self._campos_carga: dict[str, QLineEdit] = {}
+        cruces = cruces_de(mf)
         if etapa == "cargas" and lista == "losas":
             self._titulo_seccion(f"Cargas de la losa · {self.estado.norma_cargas()}")
         for col in COLUMNAS[lista]:
@@ -2248,30 +2552,37 @@ class PropiedadesEdificio(QWidget):
                 continue
             if lista == "columnas" and col.clave == "seccion" and datos.get("tramos"):
                 # Varios tramos (Idea 6): la sección se cambia en la ventana Columna.
-                self.form.addRow(col.titulo, QLabel(texto_tramos(mf, id)))
+                self.form.addRow(col.nombre, QLabel(texto_tramos(mf, id)))
                 continue
-            if etapa == "lectura":
+            unidad = col.unidad(mf.longitud)
+            if etapa == "lectura" or col.tipo in CALCULADAS:
                 if carga:
                     continue
                 texto = _TablaSuelta(self.estado, lista, mf)._texto(datos, col)
-                self.form.addRow(col.titulo, QLabel(texto or "—"))
+                if col.tipo == "punto" and (cruce := cruces.nombre(datos[col.clave])):
+                    texto = f"{cruce} · {texto}"
+                if col.tipo != "medidas" or not datos.get("tramos"):
+                    self.form.addRow(col.nombre, QLabel(f"{texto} {unidad}" if texto else "—"))
             else:
-                self.form.addRow(col.titulo, self._control(mf, lista, datos, col))
-        if lista == "vigas":
-            self.form.addRow("Largo", QLabel(f"{mf.largo_viga(id):.3f} {mf.longitud}"))
-        elif lista == "losas":
-            self.form.addRow("Área", QLabel(f"{mf.area_losa(id):.2f} {mf.longitud}²"))
+                control = self._control(mf, lista, datos, col)
+                if col.tipo == "punto" and isinstance(control, QLineEdit):
+                    self._con_cruce(control, cruces.nombre(datos[col.clave]))
+                self.form.addRow(col.nombre, con_unidad(control, unidad))
+        if lista == "losas":
+            self.form.addRow("Área", QLabel(f"{rotulos.coma(mf.area_losa(id), 2)} {mf.longitud}²"))
             if etapa == "cargas":
                 self._cargas_losa(mf, datos)
         elif lista == "huecos":
-            self.form.addRow("Área", QLabel(f"{area_hueco(datos):.2f} {mf.longitud}²"))
+            self.form.addRow("Área", QLabel(f"{rotulos.coma(area_hueco(datos), 2)} {mf.longitud}²"))
         elif lista == "columnas":
-            self.form.addRow("Altura", QLabel(f"{mf.altura_columna(id):.3f} {mf.longitud}"))
+            self.form.addRow(
+                "Altura", QLabel(f"{rotulos.coma(mf.altura_columna(id), 2)} {mf.longitud}")
+            )
             if "pandeo" in datos:
                 kx, ky = datos["pandeo"]
-                self.form.addRow("Pandeo k (X · Y)", QLabel(f"{kx:g} · {ky:g}"))
+                self.form.addRow("Pandeo k (X · Y)", QLabel(f"{_corto(kx)} · {_corto(ky)}"))
             if "recubrimiento" in datos:
-                self.form.addRow("Recubrimiento", QLabel(f"{datos['recubrimiento']:g} mm"))
+                self.form.addRow("Recubrimiento", QLabel(f"{_corto(datos['recubrimiento'])} mm"))
             self._punto_fijo(datos, editable=etapa == "modelo")
             if etapa == "modelo":
                 # Idea 6: la definición completa va en su ventana emergente (zona 10).
@@ -2415,10 +2726,12 @@ class PropiedadesEdificio(QWidget):
             )
 
         if lista == "vigas":
+            cruces = cruces_de(mf)
+            puntas = {k: cruces.nombre(datos[f"p{k}"]) for k in (1, 2)}
             filas = [
                 (
                     f"articulada_p{k}",
-                    f"Extremo {k} · {apoyo_de_extremo(mf, datos, k)}",
+                    f"Extremo {puntas[k] or k} · {apoyo_de_extremo(mf, datos, k)}",
                     f"el extremo {k}",
                     ("extremo_continuo", "extremo_articulado"),
                 )
@@ -2526,7 +2839,8 @@ class PropiedadesEdificio(QWidget):
                 continue
             if etapa == "lectura":
                 continue
-            self.form.addRow(col.titulo, self._control_varios(mf, lista, todos, col))
+            control = self._control_varios(mf, lista, todos, col)
+            self.form.addRow(col.nombre, con_unidad(control, col.unidad(mf.longitud)))
         if etapa == "lectura":
             self.lbl_nota.setText("Solo lectura. Elegí uno para ver sus esfuerzos.")
         else:
@@ -2548,7 +2862,7 @@ class PropiedadesEdificio(QWidget):
                 return
             self.estado.aplicar(
                 lambda m: m.editar_varios(lista, ids, **cambios_de(col, nuevo)),
-                f"Cambiar {col.titulo.lower()} de {len(ids)} {TITULOS[lista].lower()}",
+                f"Cambiar {col.nombre.lower()} de {len(ids)} {TITULOS[lista].lower()}",
             )
 
         opciones = modelo.opciones(col)
@@ -2576,71 +2890,6 @@ class PropiedadesEdificio(QWidget):
 
         campo.editingFinished.connect(terminado)
         return campo
-
-    def enfocar_filtro(self) -> None:
-        """Lleva el teclado al primer campo de *Elegir por filtro*."""
-        if self.combo_filtro is not None:
-            self.combo_filtro.setFocus()
-
-    def _filtro(self, mf: ModeloFisico) -> None:
-        """*Elegir por filtro* (Idea 5, M2): tipo, sección, material y pisos, y un botón
-        que elige los que cumplen (*Elegir N vigas*)."""
-        from ..seleccion import PISO_DE, filtrar
-
-        f = self.filtro
-        titulo = QWidget()
-        fila = QHBoxLayout(titulo)
-        fila.setContentsMargins(0, 8, 0, 0)
-        fila.setSpacing(6)
-        icono = QLabel()
-        icono.setPixmap(iconos.pixmap("filtro", estilo.TEXTO_2, 14, self.devicePixelRatioF()))
-        fila.addWidget(icono)
-        fila.addWidget(QLabel("ELEGIR POR FILTRO", objectName="seccion"))
-        fila.addStretch()
-        self.form.addRow(titulo)
-
-        def combo(opciones: list[tuple[str, object]], actual, clave: str) -> QComboBox:
-            c = QComboBox()
-            for texto, dato in opciones:
-                c.addItem(texto, dato)
-            c.setCurrentIndex(max(c.findData(actual), 0))
-
-            def cambiar(i: int) -> None:
-                f[clave] = c.itemData(i)
-                if clave == "lista" and f["lista"] not in ("columnas", "vigas"):
-                    f["seccion"] = None
-                self.actualizar()
-
-            c.activated.connect(cambiar)
-            return c
-
-        tipos = [(TITULOS[lista], lista) for lista in PISO_DE]
-        self.combo_filtro = combo(tipos, f["lista"], "lista")
-        self.form.addRow("Tipo", self.combo_filtro)
-        if f["lista"] in ("columnas", "vigas"):
-            secciones = [("Todas", None)] + [(x["nombre"], x["id"]) for x in mf.lista("secciones")]
-            self.form.addRow("Sección", combo(secciones, f["seccion"], "seccion"))
-        materiales = [("Todos", None)] + [(x["nombre"], x["id"]) for x in mf.lista("materiales")]
-        self.form.addRow("Material", combo(materiales, f["material"], "material"))
-        pisos = [("Este piso", False), ("Todos", True)]
-        self.form.addRow("Pisos", combo(pisos, f["todos"], "todos"))
-        try:
-            hallados = filtrar(
-                mf,
-                f["lista"],
-                None if f["todos"] else self.estado.piso,
-                f["seccion"],
-                f["material"],
-            )
-        except (KeyError, ValueError):
-            hallados = []
-        n = len(hallados)
-        nombre = TITULOS[f["lista"]].lower()
-        boton = QPushButton(f"Elegir {n} {nombre if n != 1 else SINGULAR[f['lista']].lower()}")
-        boton.setEnabled(n > 0)
-        boton.clicked.connect(lambda: self.estado.elegir_varios(hallados))
-        self.form.addRow(boton)
-        self.boton_filtro = boton
 
     def _titulo_seccion(self, texto: str) -> None:
         etiqueta = QLabel(texto.upper(), objectName="seccion")
@@ -2695,7 +2944,7 @@ class PropiedadesEdificio(QWidget):
                 g.addWidget(etiqueta, fila, k, Qt.AlignLeft if k == 0 else Qt.AlignRight)
         self.form.addRow(tabla)
         area = r.area_tributaria(apoyo)
-        self.form.addRow("Área tributaria", QLabel(f"{area:.2f} {mf.longitud}²"))
+        self.form.addRow("Área tributaria", QLabel(f"{rotulos.coma(area, 2)} {mf.longitud}²"))
 
     def _piso(self, mf: ModeloFisico) -> None:
         piso = self.estado.piso
@@ -2708,11 +2957,11 @@ class PropiedadesEdificio(QWidget):
             return
         p = mf.elemento("pisos", piso)
         self.lbl_nombre.setText(p["nombre"])
-        self.form.addRow("Nivel", QLabel(f"{_nivel(p['nivel'])} {mf.longitud}"))
+        self.form.addRow("Nivel", QLabel(f"{rotulos.nivel(p['nivel'])} {mf.longitud}"))
         abajo = mf.piso_de_abajo(piso)
         if abajo is not None:
             h = p["nivel"] - mf.nivel(abajo)
-            self.form.addRow("Entrepiso", QLabel(f"{h:.2f} {mf.longitud}"))
+            self.form.addRow("Entrepiso", QLabel(f"{rotulos.coma(h, 2)} {mf.longitud}"))
         for lista, v in mf.en_piso(piso).items():
             self.form.addRow(TITULOS[lista], QLabel(str(len(v))))
         if self.etapa != "cargas":
@@ -2798,7 +3047,7 @@ class PropiedadesEdificio(QWidget):
         combo = self._control(mf, "muros", muro, lado)
         combo.setToolTip("Lado del suelo, mirando el muro de su punto 1 a su punto 2")
         combo.setEnabled(bool(muro.get("empuje")))
-        self.form.addRow(lado.titulo, combo)
+        self.form.addRow(lado.nombre, combo)
         empuje = muro.get("empuje")
         if empuje and any(empuje):
             self.form.addRow(
@@ -2809,6 +3058,39 @@ class PropiedadesEdificio(QWidget):
             "Presión lineal entre la cabeza y la base. Se combina con 1,6 H cuando suma y "
             f"con 0,9 H cuando se opone ({norma} {cita})."
         )
+
+    @staticmethod
+    def _con_cruce(campo: QLineEdit, cruce: str) -> None:
+        """El cruce de ejes («A-1») en gris a la izquierda del campo, como en los planos."""
+        campo.setToolTip("Escribí x ; y o el cruce de dos ejes, por ejemplo A-1")
+        if not cruce:
+            return
+        etiqueta = QLabel(cruce, campo, objectName="tenue")
+        etiqueta.setAttribute(Qt.WA_TransparentForMouseEvents)
+        ancho = etiqueta.sizeHint().width()
+        etiqueta.setGeometry(8, 0, ancho, campo.sizeHint().height())
+        campo.setTextMargins(ancho + 6, 0, 0, 0)
+
+    @staticmethod
+    def _lista(mf: ModeloFisico, col: Col, opciones: list[str]) -> Lista:
+        """Desplegable con el dato que distingue a cada opción: las medidas de la sección,
+        la resistencia del material o el nivel del piso."""
+        combo = Lista()
+        datos: dict[str, str] = {}
+        if col.tipo == "seccion":
+            datos = {s["nombre"]: f"{medidas_seccion(s)} cm" for s in mf.lista("secciones")}
+        elif col.tipo == "material":
+            for m in mf.lista("materiales"):
+                simbolo, clave = ("f'c", "fc") if m["tipo"] == "hormigon" else ("fy", "fy")
+                if m.get(clave):
+                    datos[m["nombre"]] = f"{simbolo} {_corto(m[clave])} MPa"
+        elif col.tipo == "piso":
+            datos = {
+                p["nombre"]: f"{rotulos.nivel(p['nivel'])} {mf.longitud}" for p in mf.lista("pisos")
+            }
+        for texto in opciones:
+            combo.agregar(texto, dato=datos.get(texto, ""))
+        return combo
 
     def _control(self, mf: ModeloFisico, lista: str, datos: dict, col: Col) -> QWidget:
         modelo = _TablaSuelta(self.estado, lista, mf)
@@ -2823,13 +3105,12 @@ class PropiedadesEdificio(QWidget):
             if nuevo != datos.get(col.clave):
                 self.estado.aplicar(
                     lambda m: m.editar(lista, datos["id"], **cambios_de(col, nuevo)),
-                    f"Cambiar {col.titulo.lower()} de {nombre_elemento(lista, datos)}",
+                    f"Cambiar {col.nombre.lower()} de {nombre_elemento(lista, datos)}",
                 )
 
         opciones = modelo.opciones(col)
         if opciones:
-            combo = QComboBox()
-            combo.addItems(opciones)
+            combo = self._lista(mf, col, opciones)
             combo.setCurrentText(texto)
             combo.activated.connect(lambda _k: aplicar(combo.currentText()))
             return combo
@@ -2839,6 +3120,19 @@ class PropiedadesEdificio(QWidget):
             campo.setAlignment(Qt.AlignRight)
         campo.editingFinished.connect(lambda: aplicar(campo.text()))
         return campo
+
+
+def con_unidad(control: QWidget, unidad: str) -> QWidget:
+    """``control`` con su unidad en gris a la derecha."""
+    if not unidad:
+        return control
+    caja = QWidget()
+    h = QHBoxLayout(caja)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(6)
+    h.addWidget(control, 1)
+    h.addWidget(QLabel(unidad, objectName="tenue"))
+    return caja
 
 
 def _flecha(p: QPainter, a: QPointF, b: QPointF, color: QColor, ancho: float, punta: float) -> None:
@@ -2974,7 +3268,7 @@ class _TablaSuelta(TablaFisico):
         self.lista = lista
         self.columnas = COLUMNAS[lista]
         self._filas = []
-        self._mf = mf
+        self._poner_modelo(mf)
 
 
 # --- Gestor de plantas ------------------------------------------------------------------

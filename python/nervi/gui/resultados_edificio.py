@@ -19,15 +19,13 @@ import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QButtonGroup,
-    QHBoxLayout,
     QLabel,
-    QPushButton,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from ..planilla import Hoja
 from . import estilo
 from .sesion import Sesion
 from .tablas import vista_tabla
@@ -190,36 +188,20 @@ class PanelResultadosEdificio(QTabWidget):
         self.setDocumentMode(True)
         self.lista = "vigas"
 
-        # Por elemento: Vigas · Columnas · Muros y su tabla.
-        por_elemento = QWidget()
-        capa = QVBoxLayout(por_elemento)
-        capa.setContentsMargins(0, 6, 0, 0)
-        capa.setSpacing(4)
-        fila = QHBoxLayout()
-        fila.setContentsMargins(6, 0, 6, 0)
-        grupo = QWidget(objectName="grupo")
-        g = QHBoxLayout(grupo)
-        g.setContentsMargins(2, 2, 2, 2)
-        g.setSpacing(2)
-        botones = QButtonGroup(self)
-        self.botones_lista: dict[str, QPushButton] = {}
-        for clave, texto in LISTAS_RESULTADO.items():
-            b = QPushButton(texto, objectName="segmento", checkable=True)
-            b.clicked.connect(lambda _=False, c=clave: self.elegir_lista(c))
-            botones.addButton(b)
-            self.botones_lista[clave] = b
-            g.addWidget(b)
-        self.botones_lista[self.lista].setChecked(True)
-        fila.addWidget(grupo)
-        fila.addStretch()
-        self.nota = QLabel(objectName="tenue")
-        fila.addWidget(self.nota)
-        capa.addLayout(fila)
+        # Vigas, Columnas y Muros, una pestaña cada una (22/12/2026). La tabla es una sola
+        # y pasa a la pestaña que se mira.
         self.por_elemento = TablaNumeros()
         self.tabla_elementos = vista_tabla(self.por_elemento)
         self.tabla_elementos.clicked.connect(self._fila_elegida)
-        capa.addWidget(self.tabla_elementos)
-        self.addTab(por_elemento, "Por elemento")
+        self._contenido, self.nota = _con_nota(self.tabla_elementos)
+        self.paginas: dict[str, QWidget] = {}
+        for clave, texto in LISTAS_RESULTADO.items():
+            pagina = QWidget()
+            capa = QVBoxLayout(pagina)
+            capa.setContentsMargins(0, 0, 0, 0)
+            self.paginas[clave] = pagina
+            self.addTab(pagina, texto)
+        self._poner_contenido()
         self._ids: list[int] = []
 
         self.reacciones = TablaNumeros()
@@ -232,14 +214,43 @@ class PanelResultadosEdificio(QTabWidget):
         ):
             self.addTab(vista_tabla(modelo), titulo)
 
+        self.currentChanged.connect(self._pagina_cambiada)
         sesion.resultados_cambiados.connect(self.recargar)
         sesion.fisico_cambiado.connect(self.recargar)
         self.recargar()
 
+    def _poner_contenido(self) -> None:
+        capa = self.paginas[self.lista].layout()
+        assert capa is not None
+        capa.addWidget(self._contenido)
+        self._contenido.show()  # cambiar de padre la oculta
+
+    def _pagina_cambiada(self) -> None:
+        lista = next((c for c, p in self.paginas.items() if p is self.currentWidget()), None)
+        if lista is not None and lista != self.lista:
+            self.lista = lista
+            self._poner_contenido()
+            self._recargar_elementos()
+
     def elegir_lista(self, lista: str) -> None:
-        self.lista = lista
-        self.botones_lista[lista].setChecked(True)
-        self._recargar_elementos()
+        self.setCurrentWidget(self.paginas[lista])
+
+    def planillas(self) -> list[Hoja]:
+        """Los esfuerzos por elemento de la combinación que se ve, una hoja por lista;
+        ninguna sin resultados."""
+        datos = self._datos()
+        if datos is None:
+            return []
+        hojas = []
+        for lista, titulo in LISTAS_RESULTADO.items():
+            titulos, textos, valores, _ids = self._filas(lista, datos)
+            if textos:
+                filas = [
+                    [datos[2].nombre, *t, *map(float, v)]
+                    for t, v in zip(textos, valores, strict=True)
+                ]
+                hojas.append(Hoja(f"Esfuerzos {titulo.lower()}", ["Combinación", *titulos], filas))
+        return hojas
 
     def _fila_elegida(self, indice: QModelIndex) -> None:
         if indice.isValid() and indice.row() < len(self._ids):
@@ -298,30 +309,43 @@ class PanelResultadosEdificio(QTabWidget):
 
     def _recargar_elementos(self) -> None:
         datos = self._datos()
-        viga = self.lista == "vigas"
-        nombre = {"vigas": "Viga", "columnas": "Columna", "muros": "Muro"}[self.lista]
+        titulos, filas, valores, self._ids = self._filas(self.lista, datos)
+        if datos is None:
+            self.por_elemento.poner(titulos, [])
+            self.nota.setText("Sin resultados: calculá con F5")
+            return
+        self.por_elemento.poner(titulos, filas, valores)
+        uno = TIPO_BARRA[self.lista].lower()
+        self.nota.setText(
+            f"{datos[2].nombre} · esfuerzos de las barras devueltos a cada {uno} del edificio"
+        )
+
+    def _filas(
+        self, lista: str, datos: tuple | None
+    ) -> tuple[list[str], list[list[str]], np.ndarray, list[int]]:
+        """Títulos, textos, valores e id de cada elemento de ``lista``."""
+        viga = lista == "vigas"
+        nombre = TIPO_BARRA[lista]
         if viga:
             titulos = [nombre, "Barras", "M izq [kN·m]", "M+ máx [kN·m]", "M− máx [kN·m]"]
             titulos += ["M der [kN·m]", "|V| máx [kN]"]
         else:
             titulos = [nombre, "Barras", "N base [kN]", "N mín [kN]", "|Mz| máx [kN·m]"]
             titulos += ["|My| máx [kN·m]", "|Vy| máx [kN]", "|Vz| máx [kN]", "T máx [kN·m]"]
-        self._ids = []
+        n = len(titulos) - 2
+        ids: list[int] = []
         if datos is None:
-            self.por_elemento.poner(titulos, [])
-            self.nota.setText("Sin resultados: calculá con F5")
-            return
+            return titulos, [], np.zeros((0, n)), ids
         mc, mf, res = datos
-        r = mc.resumen(res, self.lista)
+        r = mc.resumen(res, lista)
         en_r = {int(i): k for k, i in enumerate(r["id"])}
         filas, valores = [], []
-        n = len(titulos) - 2
-        for el in mf.lista(self.lista):
+        for el in mf.lista(lista):
             k = en_r.get(el["id"])
-            barras = mc.barras_de(self.lista, el["id"])
+            barras = mc.barras_de(lista, el["id"])
             texto_barras = " + ".join(f"B{b + 1}" for b in barras) if barras else "sobre muro"
-            self._ids.append(el["id"])
-            filas.append([_nombre(mf, self.lista, el["id"]), texto_barras])
+            ids.append(el["id"])
+            filas.append([_nombre(mf, lista, el["id"]), texto_barras])
             if k is None:
                 valores.append([np.nan] * n)
             elif viga:
@@ -346,10 +370,7 @@ class PanelResultadosEdificio(QTabWidget):
                         max(abs(r["T_max"][k]), abs(r["T_min"][k])),
                     ]
                 )
-        self.por_elemento.poner(titulos, filas, np.array(valores, dtype=float).reshape(-1, n))
-        self.nota.setText(
-            f"{res.nombre} · esfuerzos de las barras devueltos a cada {nombre.lower()} del edificio"
-        )
+        return titulos, filas, np.array(valores, dtype=float).reshape(-1, n), ids
 
     def _recargar_nudos(self) -> None:
         datos = self._datos()

@@ -222,7 +222,7 @@ _LISTA = (
         "Tablas y listas; ventana Combinaciones (U5)",
         True,
     ),
-    _I("quitar", "Quitar", "Archivo y edición", '<path d="M5 12h14"/>', "Tablas y listas"),
+    _I("quitar", "Quitar", "Archivo y edición", '<path d="M5 12h14"/>', "Tablas y listas", True),
     _I(
         "cerrar",
         "Cerrar",
@@ -1033,7 +1033,7 @@ _LISTA = (
         "Elegir por filtro",
         "Modelo físico",
         '<path d="M3.5 4.5h17l-6.5 8v6l-4 2v-8z"/>',
-        "Elegir por tipo, sección, material o piso (Idea 5, M2)",
+        "Título del árbol: elegir por tipo, sección, material o piso (Idea 5, M2)",
         en_uso=True,
     ),
     _I(

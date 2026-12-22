@@ -93,11 +93,11 @@ def test_ctrl_a_es_de_la_planta_y_no_de_los_campos(ventana, qtbot):  # noqa: F81
     assert not disparos
 
 
-def test_por_filtro_lleva_a_propiedades(ventana, qtbot):  # noqa: F811
+def test_por_filtro_se_abre_junto_al_arbol(ventana, qtbot):  # noqa: F811
     ventana.ir_a_etapa(CALCULO)
     ventana.a_elegir_filtro.trigger()
     assert ventana.etapas.checkedId() == MODELO
-    qtbot.waitUntil(lambda: ventana.prop_edificio.combo_filtro.isVisible())
+    qtbot.waitUntil(lambda: ventana.filtro.combo_filtro.isVisible())
 
 
 def test_menu_cargas(ventana):  # noqa: F811

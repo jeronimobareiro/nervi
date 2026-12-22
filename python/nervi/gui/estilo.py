@@ -465,6 +465,9 @@ QToolBar {{ background: {t.panel}; border: 0; padding: 0; spacing: 0; }}
 QMainWindow::separator {{ background: {t.borde}; width: 1px; height: 1px; }}
 QMainWindow::separator:hover {{ background: {t.acento}; }}
 QWidget#titulo_panel {{ background: {t.panel}; }}
+QToolButton#boton_tabla {{ border: 1px solid {t.borde}; padding: 4px; }}
+QToolButton#boton_tabla:hover {{ border-color: {t.borde_fuerte}; }}
+QFrame#emergente {{ background: {t.panel}; border: 1px solid {t.borde_fuerte}; }}
 QToolButton#boton_panel {{ border: 0; border-radius: {rc}px; padding: 3px; }}
 QToolButton#boton_panel:hover {{ background: {t.hover}; }}
 

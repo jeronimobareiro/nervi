@@ -61,6 +61,7 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
     en_uso = {c for c, ic in iconos.CATALOGO.items() if ic.en_uso}
     assert set(estilo.ICONOS_MENU) | set(arbol.ICONOS_ARBOL) | {
         "plantas",
+        "quitar",  # tablas del edificio (22/12/2026)
         "subir",
         "bajar",
         "cargas_planta",
