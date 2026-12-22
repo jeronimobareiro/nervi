@@ -74,7 +74,7 @@ from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..reparto import CASOS, RepartoCargas
 from . import arbol, avisos, estilo, iconos
-from .dibujo import DibujoEdificio
+from .dibujo import RADIO_ROTULA, DibujoEdificio, columna_en, punto_rotula
 from .etapas import COLUMNAS_CARGA
 from .navegacion import (
     METROS,
@@ -219,6 +219,12 @@ def abrir_columna(estado, id: int, parent=None) -> bool:
 def area_hueco(hueco: dict) -> float:
     """Área en planta del contorno de un hueco (#148)."""
     return abs(formato_fisico.area_poligono([tuple(q) for q in hueco["contorno"]]))
+
+
+def apoyo_de_extremo(mf: ModeloFisico, viga: dict, k: int) -> str:
+    """Nombre de la columna en el extremo ``k`` (1 o 2) de la viga, o «sin columna»."""
+    c = columna_en(mf, viga["piso"], viga[f"p{k}"])
+    return nombre_elemento("columnas", c) if c is not None else "sin columna"
 
 
 def nombre_elemento(lista: str, el: dict) -> str:
@@ -661,6 +667,9 @@ class PlantaEdificio(Navegable, QWidget):
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
+        if not self.estado.cargas_visibles:
+            self._rotulas(p, t, mf, piso, en)
+            self._vinculos(p, t, mf, piso, en)
         if lateral:
             self._laterales(p, t, mf, piso, en)
         self._tiradores(p, t, mf, piso)
@@ -1030,6 +1039,50 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawRect(QRectF(-bx / 2, -hy / 2, bx, hy))
             p.restore()
 
+    def _rotulas(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+        """Articulaciones (U5) con el símbolo de los planos: círculo hueco. En las
+        vigas, junto a la cara de la columna donde apoya la punta articulada; en las
+        columnas, al lado de la sección (cabeza arriba a la derecha en el piso donde
+        termina, base abajo a la izquierda en el primero donde aparece)."""
+        p.setPen(QPen(QColor(estilo.TEXTO), 1.5))
+        p.setBrush(QColor(estilo.PANEL))
+        for v in en["vigas"]:
+            for k in (1, 2):
+                if v.get(f"articulada_p{k}"):
+                    q = t.a_pantalla(*punto_rotula(mf, piso, v, k, RADIO_ROTULA / t.escala))
+                    p.drawEllipse(q, RADIO_ROTULA, RADIO_ROTULA)
+        pisos = [q["id"] for q in mf.pisos_ordenados()]
+        for c in en["columnas"]:
+            centro = t.a_pantalla(*mf.centro_columna(c["id"], piso))
+            primero = (
+                pisos.index(c["desde"]) + 1 < len(pisos)
+                and pisos[pisos.index(c["desde"]) + 1] == piso
+            )
+            if c.get("articulada_cabeza") and c["hasta"] == piso:
+                p.drawEllipse(centro + QPointF(16, -16), RADIO_ROTULA, RADIO_ROTULA)
+            if c.get("articulada_base") and primero:
+                p.drawEllipse(centro + QPointF(-16, 16), RADIO_ROTULA, RADIO_ROTULA)
+
+    def _vinculos(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+        """Vínculo con la fundación que no es empotramiento (U5), con su símbolo (variante
+        A del catálogo), en la primera planta sobre la base."""
+        pisos = mf.pisos_ordenados()
+        if len(pisos) < 2 or pisos[1]["id"] != piso:
+            return
+        dpr = self.devicePixelRatioF()
+        for lista in ("columnas", "muros"):
+            for el in en[lista]:
+                tipo = el.get("apoyo", "empotrado")
+                if tipo == "empotrado" or not en_base(mf, el):
+                    continue
+                if lista == "columnas":
+                    q = t.a_pantalla(*mf.centro_columna(el["id"], piso)) + QPointF(-38, 8)
+                else:
+                    medio = [(a + b) / 2 for a, b in zip(el["p1"], el["p2"], strict=True)]
+                    q = t.a_pantalla(*medio) + QPointF(-34, -10)
+                icono = dict((v, i) for v, _, i in VINCULOS)[tipo]
+                p.drawPixmap(q, iconos.pixmap(icono, estilo.TEXTO, 20, dpr))
+
     def tiradores(self) -> list[tuple[str, QPointF]]:
         """Los nueve tiradores del punto fijo (#144) de la columna elegida, en píxeles:
         centro, centros de las caras y esquinas de la sección del tramo de esta planta.
@@ -1329,6 +1382,10 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Sección", "seccion", "seccion"),
         Col("Material", "material", "material"),
         Col("Giro [°]", "angulo", opcional=True),
+        # Vínculo con la fundación y extremos (U5).
+        Col("Vínculo", "apoyo", "vinculo", opcional=True),
+        Col("Art. base", "articulada_base", "articulacion", opcional=True),
+        Col("Art. cabeza", "articulada_cabeza", "articulacion", opcional=True),
     ),
     "vigas": (
         Col("Id", "id", "id"),
@@ -1339,6 +1396,9 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("y₂", "p2", "y", 1),
         Col("Sección", "seccion", "seccion"),
         Col("Material", "material", "material"),
+        # Extremos (U5): continuo o articulado en cada punta.
+        Col("Art. 1", "articulada_p1", "articulacion", opcional=True),
+        Col("Art. 2", "articulada_p2", "articulacion", opcional=True),
     ),
     "losas": (
         Col("Id", "id", "id"),
@@ -1362,6 +1422,7 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Hasta", "hasta", "piso"),
         Col("Espesor [mm]", "espesor"),
         Col("Material", "material", "material"),
+        Col("Vínculo", "apoyo", "vinculo", opcional=True),
         # Empuje de suelo H (etapa Cargas): presión sin signo y el lado del suelo.
         Col("H cabeza [kN/m²]", "empuje", "empuje", 0, opcional=True),
         Col("H base [kN/m²]", "empuje", "empuje", 1, opcional=True),
@@ -1382,7 +1443,94 @@ TIPOS_NUMERO = ("num", "x", "y", "par", "empuje")
 COMPARTIDAS_NO = ("id", "x", "y", "contorno", "par", "empuje", "lado")
 
 OPCIONES = {"tipo": formato_fisico.TIPOS_MATERIAL, "forma": formato_fisico.FORMAS_SECCION}
+#: Vínculo con la fundación (U5): valor de ``apoyo`` en el ``.nrv``, nombre e ícono del
+#: catálogo (variante A, aprobada el 22/12/2026). Sin la clave vale ``empotrado``.
+VINCULOS = (
+    ("empotrado", "Empotrado", "vinculo_empotrado"),
+    ("articulado", "Articulado", "vinculo_articulado"),
+    ("elastico", "Elástico", "vinculo_elastico"),
+)
+NOMBRE_VINCULO = {v: n for v, n, _ in VINCULOS}
+#: Íconos del catálogo de vínculos y extremos que usa Propiedades (U5).
+ICONOS_VINCULOS = (
+    *(i for _, _, i in VINCULOS),
+    "extremo_continuo",
+    "extremo_articulado",
+    "base_continua",
+    "base_articulada",
+    "cabeza_continua",
+    "cabeza_articulada",
+)
+#: Estado de un extremo de viga o columna (U5): continuo o articulado.
+EXTREMO_CONTINUO, EXTREMO_ARTICULADO = "Continuo", "Articulado"
+#: Resortes del vínculo elástico, en el orden de ``fisico.json``, con su unidad.
+RESORTES = (
+    ("kx", "kN/m"),
+    ("ky", "kN/m"),
+    ("kz", "kN/m"),
+    ("krx", "kN·m/rad"),
+    ("kry", "kN·m/rad"),
+    ("krz", "kN·m/rad"),
+)
+
+
+def en_base(mf: ModeloFisico, el: dict) -> bool:
+    """Si la columna o el muro arranca en el piso más bajo (tiene vínculo con la
+    fundación)."""
+    pisos = mf.pisos_ordenados()
+    return bool(pisos) and el.get("desde") == pisos[0]["id"]
+
+
+def cambios_de(col: Col, nuevo) -> dict:
+    """Las claves que cambian al poner ``nuevo`` en la columna ``col``. El vínculo que
+    no es elástico se queda sin resortes (van solo con ``elastico``)."""
+    cambios = {col.clave: nuevo}
+    if col.tipo == "vinculo" and nuevo != "elastico":
+        cambios["resortes"] = None
+    return cambios
+
+
 _REF = {"piso": "pisos", "seccion": "secciones", "material": "materiales"}
+
+
+def texto_exacto(v: float) -> str:
+    """Número con coma decimal que al leerse con :func:`_numero` vuelve a dar
+    exactamente ``v`` (sin redondear: un campo que no se tocó no cambia el modelo)."""
+    t = repr(float(v))
+    if t.endswith(".0"):
+        t = t[:-2]
+    return t.replace(".", ",")
+
+
+class Segmentado(QWidget):
+    """Botones segmentados con ícono y nombre. Si no entran a lo ancho del panel quedan
+    solo con su ícono (el nombre sigue en la ayuda y en el nombre accesible)."""
+
+    def __init__(self, botones: list[QPushButton]) -> None:
+        super().__init__()
+        self.setObjectName("grupo")
+        g = QHBoxLayout(self)
+        g.setContentsMargins(2, 2, 2, 2)
+        g.setSpacing(2)
+        self.botones = botones
+        self.textos = [b.text() for b in botones]
+        for b in botones:
+            b.ensurePolished()
+            g.addWidget(b)
+        extra = 4 + 2 * len(botones)
+        self.ancho_completo = sum(b.sizeHint().width() for b in botones) + extra
+        for b in botones:
+            b.setText("")
+        # El mínimo es el de los íconos solos, para que el panel pueda ser angosto.
+        self.setMinimumWidth(sum(b.sizeHint().width() for b in botones) + extra)
+        for b, texto in zip(botones, self.textos, strict=True):
+            b.setText(texto)
+
+    def resizeEvent(self, evento) -> None:
+        compacto = self.width() < self.ancho_completo
+        for b, texto in zip(self.botones, self.textos, strict=True):
+            b.setText("" if compacto else texto)
+        super().resizeEvent(evento)
 
 
 def _numero(texto) -> float:
@@ -1519,11 +1667,22 @@ class TablaFisico(QAbstractTableModel):
             return list(OPCIONES[col.clave])
         if col.tipo == "lado":
             return list(LADOS_SUELO)
+        if col.tipo == "articulacion":
+            return [EXTREMO_CONTINUO, EXTREMO_ARTICULADO]
+        if col.tipo == "vinculo":
+            return [n for _, n, _ in VINCULOS]
         if col.tipo in _REF:
             return [e["nombre"] for e in self._mf.lista(_REF[col.tipo])]
         return []
 
     def _texto(self, el: dict, col: Col) -> str:
+        if col.tipo == "articulacion":
+            return EXTREMO_ARTICULADO if el.get(col.clave) else EXTREMO_CONTINUO
+        if col.tipo == "vinculo":
+            # Solo lo que arranca en la base tiene vínculo con la fundación.
+            if not en_base(self._mf, el):
+                return ""
+            return NOMBRE_VINCULO[el.get(col.clave, "empotrado")]
         if col.clave not in el:
             return ""
         v = el[col.clave]
@@ -1593,6 +1752,19 @@ class TablaFisico(QAbstractTableModel):
             return empuje_con_presion(el.get(col.clave), col.indice, presion)
         if col.tipo == "lado":
             return empuje_del_lado(el.get(col.clave), texto)
+        if col.tipo == "articulacion":
+            if texto not in (EXTREMO_CONTINUO, EXTREMO_ARTICULADO):
+                raise ValueError(f"{col.titulo}: {EXTREMO_CONTINUO} o {EXTREMO_ARTICULADO}")
+            return True if texto == EXTREMO_ARTICULADO else None
+        if col.tipo == "vinculo":
+            valor = next((v for v, n, _ in VINCULOS if n == texto), None)
+            if valor is None:
+                raise ValueError(f"Vínculo: {', '.join(NOMBRE_VINCULO.values())}")
+            if valor == "elastico" and not el.get("resortes"):
+                raise ValueError(
+                    "Vínculo elástico: elegí el elemento y escribí sus resortes en Propiedades"
+                )
+            return None if valor == "empotrado" else valor
         if not texto:
             if col.opcional:
                 return None
@@ -1624,7 +1796,7 @@ class TablaFisico(QAbstractTableModel):
         if nuevo == el.get(col.clave):
             return False
         return self.estado.aplicar(
-            lambda mf: mf.editar(self.lista, el["id"], **{col.clave: nuevo}),
+            lambda mf: mf.editar(self.lista, el["id"], **cambios_de(col, nuevo)),
             f"Cambiar {col.titulo.lower()} de {nombre_elemento(self.lista, el)}",
         )
 
@@ -1903,6 +2075,8 @@ class PropiedadesEdificio(QWidget):
         #: Lo elegido en *Elegir por filtro* (M2): se conserva al rehacer el panel.
         self.filtro: dict = {"lista": "vigas", "seccion": None, "material": None, "todos": False}
         self.boton_filtro: QPushButton | None = None
+        #: Elemento al que se le eligió *Elástico* y todavía no tiene resortes (U5).
+        self._elastico_pendiente: tuple[str, int] | None = None
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
@@ -1980,6 +2154,10 @@ class PropiedadesEdificio(QWidget):
                 if lista != "muros":
                     self._fila_carga(mf, lista, datos, col)
                 continue
+            if col.tipo in ("articulacion", "vinculo") and etapa == "modelo":
+                continue  # van en sus secciones, con íconos (U5)
+            if col.tipo == "vinculo" and not en_base(mf, datos):
+                continue
             if lista == "columnas" and col.clave == "seccion" and datos.get("tramos"):
                 # Varios tramos (Idea 6): la sección se cambia en la ventana Columna.
                 self.form.addRow(col.titulo, QLabel(texto_tramos(mf, id)))
@@ -2017,6 +2195,10 @@ class PropiedadesEdificio(QWidget):
                 )
                 boton.clicked.connect(lambda _=False, i=id: abrir_columna(self.estado, i, self))
                 self.form.addRow(boton)
+        if etapa == "modelo" and lista in ("columnas", "muros") and en_base(mf, datos):
+            self._vinculo(mf, lista, datos)
+        if etapa == "modelo" and lista in ("vigas", "columnas"):
+            self._extremos(mf, lista, datos)
         if etapa == "cargas" and lista == "muros":
             self._empuje(mf, datos)
         if etapa == "cargas" and lista in ("vigas", "muros"):
@@ -2039,6 +2221,146 @@ class PropiedadesEdificio(QWidget):
             )
         else:
             self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
+
+    # -- vínculos y extremos (U5) ---------------------------------------------------
+    def _segmentado(self, opciones, actual, al_elegir) -> QWidget:
+        """Botones segmentados con ícono y nombre (como el vínculo de la ventana
+        Columna): ``opciones`` es ``[(valor, nombre, ícono)]``."""
+        botones = []
+        for valor, nombre, icono in opciones:
+            b = QPushButton(nombre, objectName="segmento", checkable=True)
+            b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
+            b.setToolTip(nombre)
+            b.setAccessibleName(nombre)
+            b.setChecked(valor == actual)
+            b.clicked.connect(lambda _=False, v=valor: al_elegir(v))
+            botones.append(b)
+        return Segmentado(botones)
+
+    def _vinculo(self, mf: ModeloFisico, lista: str, datos: dict) -> None:
+        """*Vínculo con la fundación* de una columna o un muro que arranca en la base:
+        empotrado, articulado o elástico con sus seis resortes."""
+        clave = (lista, datos["id"])
+        pendiente = self._elastico_pendiente == clave and datos.get("apoyo") != "elastico"
+        actual = "elastico" if pendiente else datos.get("apoyo", "empotrado")
+        nombre = nombre_elemento(lista, datos)
+
+        def elegir(valor: str) -> None:
+            self._elastico_pendiente = None
+            if valor == "elastico":
+                if datos.get("apoyo") != "elastico":
+                    # Los resortes se escriben antes de que el vínculo cambie.
+                    self._elastico_pendiente = clave
+                    self.actualizar()
+                return
+            nuevo = None if valor == "empotrado" else valor
+            if nuevo == datos.get("apoyo"):
+                return
+            self.estado.aplicar(
+                lambda m: m.editar(lista, datos["id"], apoyo=nuevo, resortes=None),
+                f"Cambiar el vínculo de {nombre}",
+            )
+
+        self._titulo_seccion("Vínculo con la fundación")
+        self.form.addRow(self._segmentado(VINCULOS, actual, elegir))
+        if actual != "elastico":
+            return
+        resortes = list(datos.get("resortes") or [])
+        caja = QWidget()
+        g = QGridLayout(caja)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(6)
+        g.setVerticalSpacing(4)
+        campos: list[QLineEdit] = []
+
+        def aplicar() -> None:
+            try:
+                valores = [_numero(c.text()) if c.text().strip() else 0.0 for c in campos]
+            except ValueError:
+                self.mostrar_error("Resortes: escribí números")
+                return
+            if any(v < 0 for v in valores):
+                self.mostrar_error("Resortes: no pueden ser negativos")
+                return
+            if not any(valores):
+                self.mostrar_error("Resortes: al menos uno tiene que ser mayor que cero")
+                return
+            if datos.get("apoyo") == "elastico" and valores == resortes:
+                return
+            self._elastico_pendiente = None
+            self.estado.aplicar(
+                lambda m: m.editar(lista, datos["id"], apoyo="elastico", resortes=valores),
+                f"Cambiar los resortes de {nombre}",
+            )
+
+        for k, (simbolo, unidad) in enumerate(RESORTES):
+            campo = QLineEdit(texto_exacto(resortes[k]) if resortes else "")
+            campo.setPlaceholderText("0")
+            campo.setAlignment(Qt.AlignRight)
+            campo.setAccessibleName(f"Resorte {simbolo} [{unidad}]")
+            campo.setToolTip(f"Rigidez {simbolo} en ejes globales, en {unidad}")
+            campo.editingFinished.connect(aplicar)
+            campos.append(campo)
+            g.addWidget(QLabel(simbolo), k, 0)
+            g.addWidget(campo, k, 1)
+            g.addWidget(QLabel(unidad, objectName="tenue"), k, 2)
+        g.setColumnStretch(1, 1)
+        self.form.addRow(caja)
+        self._nota(
+            "Resortes en ejes globales: traslaciones en kN/m y giros en kN·m/rad."
+            + (" Escribí al menos uno para que el vínculo sea elástico." if pendiente else "")
+        )
+
+    def _extremos(self, mf: ModeloFisico, lista: str, datos: dict) -> None:
+        """*Extremos* de una viga (con la columna donde apoya cada punta) o de una
+        columna (base y cabeza): continuo o articulado."""
+        nombre = nombre_elemento(lista, datos)
+        self._titulo_seccion("Extremos")
+
+        def poner(clave: str, articulado: bool, texto: str) -> None:
+            nuevo = True if articulado else None
+            if nuevo == datos.get(clave):
+                return
+            self.estado.aplicar(
+                lambda m: m.editar(lista, datos["id"], **{clave: nuevo}),
+                f"{'Articular' if articulado else 'Hacer continuo'} {texto} de {nombre}",
+            )
+
+        if lista == "vigas":
+            filas = [
+                (
+                    f"articulada_p{k}",
+                    f"Extremo {k} · {apoyo_de_extremo(mf, datos, k)}",
+                    f"el extremo {k}",
+                    ("extremo_continuo", "extremo_articulado"),
+                )
+                for k in (1, 2)
+            ]
+        else:
+            filas = [
+                ("articulada_base", "Base", "la base", ("base_continua", "base_articulada")),
+                (
+                    "articulada_cabeza",
+                    "Cabeza",
+                    "la cabeza",
+                    ("cabeza_continua", "cabeza_articulada"),
+                ),
+            ]
+        for clave, etiqueta, texto, (ic_continuo, ic_articulado) in filas:
+            opciones = (
+                (False, EXTREMO_CONTINUO, ic_continuo),
+                (True, EXTREMO_ARTICULADO, ic_articulado),
+            )
+            control = self._segmentado(
+                opciones,
+                bool(datos.get(clave)),
+                lambda a, c=clave, t=texto: poner(c, a, t),
+            )
+            self.form.addRow(QLabel(etiqueta))
+            self.form.addRow(control)
+        self._nota("Articulado libera la flexión en la cara del apoyo; el torsor se transmite.")
+        if lista == "vigas":
+            self._nota("También con la herramienta Articulación de la barra de dibujo.")
 
     def _punto_fijo(self, datos: dict, editable: bool) -> None:
         """*Punto fijo* de la columna (#144) y, si tiene varios tramos, *Alinear
@@ -2137,7 +2459,7 @@ class PropiedadesEdificio(QWidget):
             if all(d.get(col.clave) == nuevo for d in todos):
                 return
             self.estado.aplicar(
-                lambda m: m.editar_varios(lista, ids, **{col.clave: nuevo}),
+                lambda m: m.editar_varios(lista, ids, **cambios_de(col, nuevo)),
                 f"Cambiar {col.titulo.lower()} de {len(ids)} {TITULOS[lista].lower()}",
             )
 
@@ -2406,7 +2728,7 @@ class PropiedadesEdificio(QWidget):
                 return
             if nuevo != datos.get(col.clave):
                 self.estado.aplicar(
-                    lambda m: m.editar(lista, datos["id"], **{col.clave: nuevo}),
+                    lambda m: m.editar(lista, datos["id"], **cambios_de(col, nuevo)),
                     f"Cambiar {col.titulo.lower()} de {nombre_elemento(lista, datos)}",
                 )
 

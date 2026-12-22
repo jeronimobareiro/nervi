@@ -63,6 +63,7 @@ from .arbol import ArbolModelo
 from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
 from .canal import CanalVentana
+from .combinaciones import DialogoCombinaciones
 from .consola import Consola
 from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
@@ -530,6 +531,9 @@ class Ventana(QMainWindow):
             "Restablecer distribución", self.restablecer_distribucion
         )
         self.a_plantas = self._accion("Plantas", self.gestionar_plantas)
+        self.a_combinaciones = self._accion(
+            "Combinaciones del edificio", lambda: self.editar_combinaciones()
+        )
         self.a_subir = self._accion("Subir una planta", lambda: self.subir_planta(1), "PgUp")
         self.a_bajar = self._accion("Bajar una planta", lambda: self.subir_planta(-1), "PgDown")
         # Re Pág y Av Pág solo en el modo Edificio (fuera del menú: en Cálculo están
@@ -977,7 +981,17 @@ class Ventana(QMainWindow):
             lambda i: self.edificio.mostrar_cargas(True, self.combo_caso.itemData(i))
         )
         self.combo_caso.setToolTip("Caso de carga que se ve en la planta")
+        # Que el botón Combinaciones (U5) entre en la ventana más chica: con poco ancho
+        # la lista se achica (al abrirse muestra los nombres enteros).
+        self.combo_caso.setMinimumWidth(96)
         e.addWidget(self.combo_caso)
+        # Combinaciones del edificio (U5): ventana emergente de la etapa Cargas.
+        self.b_combinaciones = QPushButton(objectName="segmento")
+        _solo_icono(self.b_combinaciones, "combinaciones", "Combinaciones del edificio")
+        self.b_combinaciones.setAccessibleName("Combinaciones del edificio")
+        self.b_combinaciones.clicked.connect(lambda: self.editar_combinaciones())
+        self.b_combinaciones.hide()
+        e.addWidget(self.b_combinaciones)
         self.ctx_edificio.hide()
         capa.addWidget(self.ctx_edificio)
         # Etapa Memoria (U10): abrir el PDF en el visor del sistema y exportarlo.
@@ -1793,6 +1807,7 @@ class Ventana(QMainWindow):
         self.combo_caso.setVisible(en_cargas)
         self._actualizar_calco(nombre)
         controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
+        self.b_combinaciones.setVisible(edificio and "combinaciones" in controles)
         self.ctx_norma.setVisible("norma" in controles)
         # En el pórtico se diseña con el botón del panel Diseño.
         self.b_dimensionar.setVisible(edificio)
@@ -2102,6 +2117,7 @@ class Ventana(QMainWindow):
                     est.piso,
                     self.sesion.combinaciones_edificio(),
                     normas.activas(self.sesion.diseno)["cargas"].id,
+                    propias=self.sesion.edificio.get("combinaciones") is not None,
                 )
             )
             if est.eleccion is not None and est.eleccion[0] == "losas":
@@ -2469,6 +2485,21 @@ class Ventana(QMainWindow):
         d = DialogoResolver(self.sesion, self)
         d.ver_en_planta.connect(lambda l, i: self.edificio.elegir(l, i))
         d.ver_en_modelo.connect(self._ver_en_modelo)
+        d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
+        d.open()
+        return d
+
+    def editar_combinaciones(self) -> DialogoCombinaciones | None:
+        """Ventana emergente *Combinaciones del edificio* (U5). Pasa a la etapa Cargas,
+        donde vive; en una estructura de barras no hace nada."""
+        if not self.sesion.es_edificio:
+            self.statusBar().showMessage(
+                "✕ Las combinaciones de una estructura de barras se editan en su tabla", 6000
+            )
+            return None
+        if self.etapas.checkedId() != CARGAS:
+            self.ir_a_etapa(CARGAS)
+        d = DialogoCombinaciones(self.sesion, self)
         d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
         d.open()
         return d

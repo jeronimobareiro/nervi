@@ -127,8 +127,8 @@ def test_propiedades_de_varios_y_un_ctrl_z(ventana):
     prop = v.prop_edificio
     assert prop.lbl_tipo.text() == "2 VIGAS ELEGIDAS"
     combos = dict(_filas(prop))
-    # Solo lo que comparten: sin coordenadas ni nombre.
-    assert set(combos) == {"Sección", "Material"}
+    # Solo lo que comparten: sin coordenadas ni nombre (y los extremos, U5).
+    assert set(combos) == {"Sección", "Material", "Art. 1", "Art. 2"}
     material = combos["Material"]
     assert isinstance(material, QComboBox) and material.currentText() == "H-25"
     material.setCurrentText("H-30")

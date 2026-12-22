@@ -211,10 +211,16 @@ _LISTA = (
         "Archivo y edición",
         '<path d="M4 6.5h16"/><path d="M9.5 6.5V4h5v2.5"/><path d="M6 6.5L7 20h10l1-13.5"/>'
         '<path d="M10 10.5v6M14 10.5v6"/>',
-        "Tablas y edición gráfica (#31)",
+        "Tablas y edición gráfica (#31); ventana Combinaciones (U5)",
+        True,
     ),
     _I(
-        "agregar", "Agregar", "Archivo y edición", '<path d="M12 5v14M5 12h14"/>', "Tablas y listas"
+        "agregar",
+        "Agregar",
+        "Archivo y edición",
+        '<path d="M12 5v14M5 12h14"/>',
+        "Tablas y listas; ventana Combinaciones (U5)",
+        True,
     ),
     _I("quitar", "Quitar", "Archivo y edición", '<path d="M5 12h14"/>', "Tablas y listas"),
     _I(
@@ -580,8 +586,7 @@ _LISTA = (
         "Empotramiento",
         "Modelo de cálculo",
         '<path d="M7 4v16"/><path d="M7 12h13"/><path d="M7 6.5l-3 3M7 11l-3 3M7 15.5l-3 3"/>',
-        "Edición de apoyos (#31); vínculo en la base de la ventana Columna (Idea 6)",
-        True,
+        "Edición de apoyos del pórtico (#31); en el edificio lo reemplaza vinculo_empotrado (U5)",
     ),
     _I(
         "apoyo_articulado",
@@ -589,8 +594,7 @@ _LISTA = (
         "Modelo de cálculo",
         '<path d="M12 4v8"/><circle cx="12" cy="13.5" r="1.5"/><path d="M12 15l-5 5h10z"/>'
         '<path d="M5 21h14"/>',
-        "Vínculo en la base de la ventana Columna (Idea 6)",
-        True,
+        "Edición de apoyos del pórtico (#31); en el edificio lo reemplaza vinculo_articulado (U5)",
     ),
     _I(
         "apoyo_movil",
@@ -606,15 +610,131 @@ _LISTA = (
         "Apoyo elástico",
         "Modelo de cálculo",
         '<path d="M12 3v3l4 1.5-8 3 8 3-8 3 4 1.5v2"/><path d="M6 20h12"/>',
-        "Apoyos elásticos y suelo (#88); vínculo en la base de la ventana Columna (Idea 6)",
-        True,
+        "Apoyos elásticos y suelo (#88); en el edificio lo reemplaza vinculo_elastico (U5)",
     ),
     _I(
         "articulacion",
         "Articulación",
         "Modelo de cálculo",
         '<path d="M3 12h6.2M14.8 12H21"/><circle cx="12" cy="12" r="2.8"/>',
-        "Liberaciones en extremos de barra (#31)",
+        "Herramienta Articulación de la planta del edificio (U5); variante B del extremo "
+        "articulado, a 16 px",
+        True,
+    ),
+    # --- Estados de vínculos y extremos del edificio (U5, aprobados el 22/12/2026) ---
+    # Variante A (rayado, convención de planos): botones, Propiedades y la planta.
+    # Variante B (maciza, legible a 16 px): reservada para el árbol. Los rellenos se
+    # hacen con trazos (la familia es solo trazo).
+    _I(
+        "vinculo_empotrado",
+        "Empotrado",
+        "Modelo de cálculo",
+        '<path d="M12 3v13"/><path d="M5 16h14"/>'
+        '<path d="M7.5 16l-2.2 2.6M11 16l-2.2 2.6M14.5 16l-2.2 2.6M18 16l-2.2 2.6"/>',
+        "Vínculo con la fundación de columnas y muros (U5) y ventana Columna",
+        True,
+    ),
+    _I(
+        "vinculo_articulado",
+        "Articulado",
+        "Modelo de cálculo",
+        '<path d="M12 3v8.2"/><circle cx="12" cy="12.9" r="1.7"/>'
+        '<path d="M12 14.6L7.8 19h8.4z"/><path d="M5.5 19h13"/>',
+        "Vínculo con la fundación de columnas y muros (U5) y ventana Columna",
+        True,
+    ),
+    _I(
+        "vinculo_elastico",
+        "Elástico",
+        "Modelo de cálculo",
+        '<path d="M12 3v3.6l3.6 1.3-7.2 2.5 7.2 2.5-7.2 2.5L12 16.6"/>'
+        '<path d="M6 16.6h12"/>'
+        '<path d="M8.5 16.6l-2.2 2.6M12 16.6l-2.2 2.6M15.5 16.6l-2.2 2.6"/>',
+        "Vínculo con la fundación de columnas y muros (U5) y ventana Columna",
+        True,
+    ),
+    _I(
+        "vinculo_empotrado_macizo",
+        "Empotrado (macizo)",
+        "Modelo de cálculo",
+        '<path d="M12 3v12"/><rect x="5.85" y="15.85" width="12.3" height="2.8"/>'
+        '<path d="M6.7 17.25h10.6"/>',
+        "Árbol del edificio a 16 px (U5, variante B)",
+    ),
+    _I(
+        "vinculo_articulado_macizo",
+        "Articulado (macizo)",
+        "Modelo de cálculo",
+        '<path d="M12 3v8.2"/><circle cx="12" cy="12.9" r="1.7"/>'
+        '<path d="M12 14.6L7.8 19.5h8.4z"/><path d="M12 16.6l-2 2.2h4z"/>',
+        "Árbol del edificio a 16 px (U5, variante B)",
+    ),
+    _I(
+        "vinculo_elastico_macizo",
+        "Elástico (macizo)",
+        "Modelo de cálculo",
+        '<path d="M12 3v3.6l3.6 1.3-7.2 2.5 7.2 2.5-7.2 2.5L12 16.6"/>'
+        '<rect x="6.85" y="17.45" width="10.3" height="1.7"/>',
+        "Árbol del edificio a 16 px (U5, variante B)",
+    ),
+    _I(
+        "extremo_continuo",
+        "Continuo",
+        "Modelo de cálculo",
+        '<path d="M3 12h18"/><path d="M15 4v16"/>'
+        '<rect x="13.65" y="10.65" width="2.7" height="2.7"/>',
+        "Extremos de las vigas del edificio (U5)",
+        True,
+    ),
+    _I(
+        "extremo_articulado",
+        "Articulado",
+        "Modelo de cálculo",
+        '<path d="M3 12h9.4"/><circle cx="14.6" cy="12" r="2.2"/><path d="M18.6 4v16"/>',
+        "Extremos de las vigas del edificio (U5)",
+        True,
+    ),
+    _I(
+        "extremo_continuo_macizo",
+        "Continuo (macizo)",
+        "Modelo de cálculo",
+        '<path d="M3 12h13"/><path d="M16 4v16"/>'
+        '<path d="M12.2 12L16 8.2V15.8z"/><path d="M14.4 12l1-1v2z"/>',
+        "Árbol del edificio a 16 px (U5, variante B)",
+    ),
+    _I(
+        "base_continua",
+        "Base continua",
+        "Modelo de cálculo",
+        '<path d="M12 3v14"/><path d="M4 17h16"/>'
+        '<rect x="10.65" y="15.65" width="2.7" height="2.7"/>',
+        "Extremos de las columnas del edificio (U5)",
+        True,
+    ),
+    _I(
+        "base_articulada",
+        "Base articulada",
+        "Modelo de cálculo",
+        '<path d="M12 3v10"/><circle cx="12" cy="15" r="2"/><path d="M4 17h16"/>',
+        "Extremos de las columnas del edificio (U5)",
+        True,
+    ),
+    _I(
+        "cabeza_continua",
+        "Cabeza continua",
+        "Modelo de cálculo",
+        '<path d="M4 7h16"/><path d="M12 7v14"/>'
+        '<rect x="10.65" y="5.65" width="2.7" height="2.7"/>',
+        "Extremos de las columnas del edificio (U5)",
+        True,
+    ),
+    _I(
+        "cabeza_articulada",
+        "Cabeza articulada",
+        "Modelo de cálculo",
+        '<path d="M4 7h16"/><circle cx="12" cy="9" r="2"/><path d="M12 11v10"/>',
+        "Extremos de las columnas del edificio (U5)",
+        True,
     ),
     _I(
         "brazo_rigido",
@@ -1132,7 +1252,8 @@ _LISTA = (
         "Tabla",
         "Análisis y resultados",
         '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M3 14.5h18M9 4v16"/>',
-        "Tablas del modelo y resultados",
+        "Tablas del modelo y resultados; origen *Propias* de la ventana Combinaciones (U5)",
+        True,
     ),
     _I(
         "grafico",

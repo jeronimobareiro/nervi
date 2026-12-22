@@ -70,6 +70,8 @@ HERRAMIENTAS = {
     # Editar lo elegido (Idea 5, M4 y M5): punto base y destino.
     "mover": ("mover", "Mover"),
     "copiar": ("copiar", "Copiar"),
+    # Articular o volver continuo el extremo de una viga (U5): clic cerca de la punta.
+    "articular": ("articulacion", "Articulación"),
 }
 #: Herramientas que dibujan un contorno cerrado: con un clic dentro de un paño o
 #: vértice por vértice.
@@ -103,6 +105,8 @@ PASO_POLAR = 90.0
 RADIO_PX = 10.0
 #: Paso de la grilla de enganche en metros.
 PASO_GRILLA_M = 0.5
+#: Radio en píxeles del círculo de una articulación en la planta (U5).
+RADIO_ROTULA = 5.0
 #: Píxeles que hay que arrastrar con la herramienta Columna para que sea una ventana.
 ARRASTRE_PX = 6.0
 #: Secciones, material y espesores que se crean si el modelo no tiene.
@@ -673,8 +677,50 @@ class DibujoEdificio(Dibujo):
         self._pano = None
         super().salir()
 
+    # -- articulaciones (U5) -----------------------------------------------------------
+    def extremo_en(self, pos: QPointF) -> tuple[dict, int] | None:
+        """La viga de la planta bajo ``pos`` (a menos de :data:`RADIO_PX` o dentro de su
+        ancho) y su punta más cercana (1 o 2)."""
+        t = self.planta.transformacion()
+        if t is None or self.estado.piso is None:
+            return None
+        mf = self.estado.modelo()
+        x, y = t.a_modelo(pos)
+        mejor: tuple[float, dict, int] | None = None
+        for v in mf.en_piso(self.estado.piso)["vigas"]:
+            (x1, y1), (x2, y2) = v["p1"], v["p2"]
+            dx, dy = x2 - x1, y2 - y1
+            largo2 = dx * dx + dy * dy
+            if largo2 == 0:
+                continue
+            s = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / largo2))
+            d = math.hypot(x - x1 - s * dx, y - y1 - s * dy)
+            if d * t.escala > RADIO_PX + 6 or (mejor is not None and d >= mejor[0]):
+                continue
+            mejor = (d, v, 1 if s < 0.5 else 2)
+        return None if mejor is None else (mejor[1], mejor[2])
+
+    def articular(self, viga: dict, k: int) -> bool:
+        """Articula el extremo ``k`` de la viga o lo vuelve continuo (un Ctrl+Z)."""
+        clave = f"articulada_p{k}"
+        nuevo = None if viga.get(clave) else True
+        accion = "Articular" if nuevo else "Hacer continuo"
+        nombre = _nombre(self.estado.modelo(), "vigas", viga["id"])
+        return self.estado.aplicar(
+            lambda mf: mf.editar("vigas", viga["id"], **{clave: nuevo}),
+            f"{accion} el extremo {k} de {nombre}",
+        )
+
     def presionar(self, pos: QPointF) -> None:
         if self.automatica:
+            return
+        if self.herramienta == "articular":
+            extremo = self.extremo_en(pos)
+            if extremo is None:
+                self.estado.mensaje.emit("Hacé clic sobre una viga, cerca de la punta")
+            else:
+                self.articular(*extremo)
+            self.planta.update()
             return
         if self.herramienta == "columnas":
             self.fijar_camara()
@@ -703,6 +749,14 @@ class DibujoEdificio(Dibujo):
 
     def _pintar_debajo(self, p: QPainter, t) -> None:
         acento = QColor(estilo.ACENTO)
+        if self.herramienta == "articular" and self.cursor is not None:
+            extremo = self.extremo_en(self.cursor)
+            if extremo is not None:
+                mf = self.estado.modelo()
+                q = punto_rotula(mf, self.estado.piso, *extremo, RADIO_ROTULA / t.escala)
+                p.setPen(QPen(acento, 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(t.a_pantalla(*q), RADIO_ROTULA + 2, RADIO_ROTULA + 2)
         self._pintar_previa(p, t, acento)
         self._pintar_transformar(p, t, acento)
         self._pintar_columna_nueva(p, t, acento)
@@ -1029,6 +1083,40 @@ class DibujoEdificio(Dibujo):
         return self.estado.aplicar(cambio, "Dibujar losa")
 
 
+def columna_en(mf: ModeloFisico, piso: int, punto) -> dict | None:
+    """La columna que pasa por ``punto`` en la planta del piso ``piso`` (llega a él,
+    arranca en él o lo atraviesa), o ``None``."""
+    nivel = mf.nivel(piso)
+    tol = 1e-9 * max(1.0, math.hypot(*punto))
+    for c in mf.lista("columnas"):
+        if mf.nivel(c["desde"]) <= nivel <= mf.nivel(c["hasta"]) and (
+            math.dist(c["punto"], punto) <= tol
+        ):
+            return c
+    return None
+
+
+def punto_rotula(mf: ModeloFisico, piso: int, viga: dict, k: int, radio: float) -> Punto:
+    """Dónde va el círculo de la articulación del extremo ``k`` (1 o 2) de la viga, en
+    unidades del modelo: junto a la cara de la columna donde apoya esa punta (o en la
+    punta si no hay columna), a ``radio`` de la cara, sin pasar de la mitad de la viga."""
+    (x1, y1), (x2, y2) = viga["p1"], viga["p2"]
+    largo = math.hypot(x2 - x1, y2 - y1)
+    x, y = (x1, y1) if k == 1 else (x2, y2)
+    if largo == 0:
+        return (x, y)
+    signo = 1.0 if k == 1 else -1.0
+    ux, uy = signo * (x2 - x1) / largo, signo * (y2 - y1) / largo
+    cara = 0.0
+    c = columna_en(mf, piso, (x, y))
+    if c is not None:
+        sec = mf.elemento("secciones", mf.seccion_columna(c["id"], piso))
+        mayor = max(sec.get("b", 0.0), sec.get("h", 0.0), sec.get("d", 0.0))
+        cara = mayor / {"mm": 1.0, "cm": 10.0, "m": 1000.0}[mf.longitud] / 2
+    d = min(cara + radio, largo / 2)
+    return (x + ux * d, y + uy * d)
+
+
 def _etiqueta(p: QPainter, izq: QPointF, texto: str) -> None:
     fm = p.fontMetrics()
     r = QRectF(izq.x(), izq.y(), fm.horizontalAdvance(texto) + 14, 20)
@@ -1128,6 +1216,7 @@ TITULOS_NUEVO = {
     "losas_auto": "LOSAS AUTOMÁTICAS",
     "mover": "MOVER",
     "copiar": "COPIAR",
+    "articular": "ARTICULACIÓN",
 }
 AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
@@ -1156,6 +1245,9 @@ AYUDAS = {
     "distancia y Enter. Engancha como al dibujar; un solo Ctrl+Z. Esc cancela.",
     "copiar": "Copia lo elegido: clic en el punto base y en cada destino (una copia por "
     "clic, desde el mismo punto base). Cada copia se deshace con Ctrl+Z; Esc termina.",
+    "articular": "Clic sobre una viga, cerca de la punta: la articula o la vuelve "
+    "continua. La rótula se marca con un círculo hueco en la cara de la columna. Cada "
+    "clic se deshace con Ctrl+Z; Esc termina.",
 }
 
 
@@ -1251,7 +1343,7 @@ class PanelHerramienta(QWidget):
         self.espesor.blockSignals(False)
         self.form.setRowVisible(self.seccion, lista in ("vigas", "columnas"))
         self.form.setRowVisible(
-            self.material, h not in ("ejes", "grilla_ejes", "huecos", *TRANSFORMAR)
+            self.material, h not in ("ejes", "grilla_ejes", "huecos", "articular", *TRANSFORMAR)
         )
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
         self.form.setRowVisible(self.fijo, lista == "columnas")

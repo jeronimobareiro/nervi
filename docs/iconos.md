@@ -37,6 +37,7 @@ Son las de la barra lateral, aprobadas el 19/11/2026 junto con la [línea de dis
 - **Trazo de 1,7 unidades**, que se ve de 1,7 px a 24 px y de 1,4 px a 20 px. A 16 px o menos se engrosa a 2,1 unidades para que la línea siga midiendo 1,4 px, como en el árbol.
 - **Tamaños:** 24 px en la barra lateral, 20 px en botones de herramientas, 18 px en botones agrupados (`segmento`), 16 px en árboles, tablas y menús.
 - **Color siempre del tema** de [`estilo.py`](../python/nervi/gui/estilo.py): `texto_2` en reposo, `acento` activo o marcado, `deshabilitado` inactivo. Los estados usan sus colores (`ok`, `negativo`, `aviso_texto`). Nunca un color fijo dentro del cuerpo del ícono.
+- **Vínculos y extremos (U5, aprobado el 22/12/2026):** dos variantes. La **A** (en uso) sigue la convención de los planos de estructura (P10): terreno rayado bajo el empotramiento y el apoyo articulado, resorte para el elástico, y círculo hueco para el extremo articulado; va en botones, Propiedades, la planta y los dibujos. La **B** (`*_macizo`, reservada) es maciza para leerse a 16 px en el árbol. Como la familia es solo trazo, lo macizo se logra con trazos superpuestos, nunca con `fill`.
 - **Dibujos propios.** No se copian íconos ni capturas de otros programas ([`AGENTS.md`](../AGENTS.md) §4).
 
 ## Cómo se agrega o se cambia un ícono
@@ -88,8 +89,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73); *Copiar de…* e *Igual en todos* de la ventana Columna (Idea 6) |
-| `borrar` | Borrar | reservado | Tablas y edición gráfica (#31) |
-| `agregar` | Agregar | reservado | Tablas y listas |
+| `borrar` | Borrar | en uso | Tablas y edición gráfica (#31); ventana Combinaciones (U5) |
+| `agregar` | Agregar | en uso | Tablas y listas; ventana Combinaciones (U5) |
 | `quitar` | Quitar | reservado | Tablas y listas |
 | `cerrar` | Cerrar | en uso | Título de los paneles acoplables; barra de título de la ventana; diálogos |
 | `minimizar` | Minimizar | en uso | Barra de título propia de la ventana |
@@ -144,11 +145,24 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `barras` | Barras | en uso | Árbol del modelo |
 | `apoyos` | Apoyos | en uso | Árbol del modelo |
 | `secciones` | Secciones | en uso | Árbol del modelo |
-| `empotramiento` | Empotramiento | en uso | Edición de apoyos (#31); vínculo en la base de la ventana Columna (Idea 6) |
-| `apoyo_articulado` | Apoyo articulado | en uso | Vínculo en la base de la ventana Columna (Idea 6) |
+| `empotramiento` | Empotramiento | reservado | Edición de apoyos del pórtico (#31); en el edificio lo reemplaza vinculo_empotrado (U5) |
+| `apoyo_articulado` | Apoyo articulado | reservado | Edición de apoyos del pórtico (#31); en el edificio lo reemplaza vinculo_articulado (U5) |
 | `apoyo_movil` | Apoyo móvil | reservado | Edición de apoyos (#31) |
-| `resorte` | Apoyo elástico | en uso | Apoyos elásticos y suelo (#88); vínculo en la base de la ventana Columna (Idea 6) |
-| `articulacion` | Articulación | reservado | Liberaciones en extremos de barra (#31) |
+| `resorte` | Apoyo elástico | reservado | Apoyos elásticos y suelo (#88); en el edificio lo reemplaza vinculo_elastico (U5) |
+| `articulacion` | Articulación | en uso | Herramienta Articulación de la planta del edificio (U5); variante B del extremo articulado, a 16 px |
+| `vinculo_empotrado` | Empotrado | en uso | Vínculo con la fundación de columnas y muros (U5) y ventana Columna |
+| `vinculo_articulado` | Articulado | en uso | Vínculo con la fundación de columnas y muros (U5) y ventana Columna |
+| `vinculo_elastico` | Elástico | en uso | Vínculo con la fundación de columnas y muros (U5) y ventana Columna |
+| `extremo_continuo` | Continuo | en uso | Extremos de las vigas del edificio (U5) |
+| `extremo_articulado` | Articulado | en uso | Extremos de las vigas del edificio (U5) |
+| `base_continua` | Base continua | en uso | Extremos de las columnas del edificio (U5) |
+| `base_articulada` | Base articulada | en uso | Extremos de las columnas del edificio (U5) |
+| `cabeza_continua` | Cabeza continua | en uso | Extremos de las columnas del edificio (U5) |
+| `cabeza_articulada` | Cabeza articulada | en uso | Extremos de las columnas del edificio (U5) |
+| `vinculo_empotrado_macizo` | Empotrado (macizo) | reservado | Árbol del edificio a 16 px (U5, variante B) |
+| `vinculo_articulado_macizo` | Articulado (macizo) | reservado | Árbol del edificio a 16 px (U5, variante B) |
+| `vinculo_elastico_macizo` | Elástico (macizo) | reservado | Árbol del edificio a 16 px (U5, variante B) |
+| `extremo_continuo_macizo` | Continuo (macizo) | reservado | Árbol del edificio a 16 px (U5, variante B) |
 | `brazo_rigido` | Brazo rígido | reservado | Brazos rígidos (#13) |
 | `diafragma` | Diafragma rígido | reservado | Diafragma por piso (#14) |
 | `masa` | Masa | reservado | Masas para dinámica (#16) |
@@ -226,7 +240,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `modal` | Modos de vibración | reservado | Análisis modal (#17) |
 | `espectro` | Espectro de respuesta | reservado | Espectro de respuesta (#18, #81) |
 | `p_delta` | P-Δ | reservado | Segundo orden P-Δ (#19) |
-| `tabla` | Tabla | reservado | Tablas del modelo y resultados |
+| `tabla` | Tabla | en uso | Tablas del modelo y resultados; origen *Propias* de la ventana Combinaciones (U5) |
 | `grafico` | Gráfico | reservado | Curvas y gráficos de resultados |
 | `valores` | Valores en el diagrama | en uso | Etapa Cálculo: números sobre los diagramas |
 
