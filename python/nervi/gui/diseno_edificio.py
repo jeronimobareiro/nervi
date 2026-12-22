@@ -5,10 +5,7 @@
   viga y columna de la planta que se ve con su sección, su armadura resumida y su
   relación. Doble clic abre las verificaciones del elemento
   (:class:`DialogoVerificaciones`).
-- :class:`DialogoResolver`: la ventana emergente *Resolver no cumplimientos*: lo que
-  no cumple, por qué (las verificaciones que fallan con su artículo) y secciones más
-  grandes calculadas con el motor (:mod:`nervi.design.soluciones`); *Aplicar y
-  dimensionar* cambia la sección en un solo Ctrl+Z (excepción de la regla P6).
+- La ventana emergente *Resolver no cumplimientos* está en :mod:`nervi.gui.resolver`.
 - Funciones para la planta, el 3D, el árbol y Propiedades: :func:`estado_en`,
   :func:`color_estado`, :func:`filas_arbol` y :func:`propiedades`.
 
@@ -26,16 +23,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
-    QCheckBox,
     QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
-    QRadioButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -43,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..design.proyecto import AVISO_EXPERIMENTAL, Verificacion
-from . import arbol, estilo, iconos
+from . import arbol, estilo
 
 if TYPE_CHECKING:
     from ..design.edificio import (
@@ -53,7 +45,6 @@ if TYPE_CHECKING:
         SeccionFlexion,
         TramoColumnaDiseno,
     )
-    from ..design.soluciones import Solucion
     from ..fisico import ModeloFisico
     from .sesion import Sesion
 
@@ -77,12 +68,6 @@ def _boton(texto: str, nombre: str) -> QPushButton:
     b = QPushButton(texto)
     b.setObjectName(nombre)
     return b
-
-
-def _marco(nombre: str) -> QWidget:
-    w = QWidget()
-    w.setObjectName(nombre)
-    return w
 
 
 # --- Textos y colores ---------------------------------------------------------------
@@ -131,7 +116,7 @@ def resumen_viga(v: DisenoVigaFisica) -> str:
     return texto
 
 
-def _seccion(dim: dict[str, float]) -> str:
+def texto_seccion(dim: dict[str, float]) -> str:
     if "d" in dim:
         return f"Ø{dim['d'] / 10:g}"
     return f"{dim['b'] / 10:g}×{dim['h'] / 10:g}"
@@ -192,7 +177,7 @@ def filas_arbol(
     filas.append(F("dim_vigas", f"Vigas · {pisos[piso]}", grupo=True, cantidad=len(vigas)))
     for v in vigas:
         seccion = mf.elemento("secciones", mf.elemento("vigas", v.id)["seccion"])
-        detalle = _seccion(seccion) if seccion["forma"] != "circular" else ""
+        detalle = texto_seccion(seccion) if seccion["forma"] != "circular" else ""
         filas.append(F("vigas", v.nombre, detalle, texto_estado(v.estado, v.relacion), ref=v.id))
     columnas = [(c, t) for c in r.columnas if (t := tramo_en(c, piso)) is not None]
     filas.append(F("dim_columnas", f"Columnas · {pisos[piso]}", grupo=True, cantidad=len(columnas)))
@@ -201,7 +186,7 @@ def filas_arbol(
             F(
                 "columnas",
                 c.nombre,
-                _seccion(t.dimensiones),
+                texto_seccion(t.dimensiones),
                 texto_estado(t.estado, t.relacion),
                 ref=c.id,
             )
@@ -295,7 +280,8 @@ def llenar_verificaciones(t: QTableWidget, verificaciones: list[Verificacion]) -
             if v.resistencia <= 0
             else f"{abs(v.solicitacion):.4g} / {v.resistencia:.4g} {v.unidad}"
         )
-        textos = (v.nombre, sol, f"{'✓' if r <= 1 else '✕'} {relacion(r)}", v.articulo)
+        rel = "✕ sin solución" if math.isinf(r) else f"{'✓' if r <= 1 else '✕'} {relacion(r)}"
+        textos = (v.nombre, sol, rel, v.articulo)
         for col, texto in enumerate(textos):
             item = QTableWidgetItem(texto)
             if col in (1, 2):
@@ -395,7 +381,7 @@ class PanelDisenoEdificio(QWidget):
                         (
                             v.nombre,
                             pisos[piso],
-                            _seccion(seccion) if seccion["forma"] != "circular" else "",
+                            texto_seccion(seccion) if seccion["forma"] != "circular" else "",
                             resumen_viga(v),
                             texto_estado(v.estado, v.relacion),
                         ),
@@ -413,7 +399,7 @@ class PanelDisenoEdificio(QWidget):
                         (
                             c.nombre,
                             f"{pisos[t.desde]} → {pisos[t.hasta]}",
-                            _seccion(t.dimensiones),
+                            texto_seccion(t.dimensiones),
                             arm,
                             texto_estado(t.estado, t.relacion),
                         ),
@@ -470,296 +456,3 @@ class PanelDisenoEdificio(QWidget):
         d = DialogoVerificaciones(titulo, verifs, mensajes, self)
         d.open()
         return d
-
-
-# --- Resolver no cumplimientos ------------------------------------------------------
-class DialogoResolver(QDialog):
-    """Ventana emergente *Resolver no cumplimientos* (U7, paso 5)."""
-
-    #: Pide abrir el elemento en la etapa Modelo para cambiarlo a mano.
-    ver_en_modelo = Signal(str, int)
-    #: Pide elegir el elemento en la planta.
-    ver_en_planta = Signal(str, int)
-    #: Se aplicó una solución; lleva el texto para la barra de estado.
-    aplicada = Signal(str)
-
-    def __init__(self, sesion: Sesion, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.sesion = sesion
-        self.soluciones: list[Solucion] = []
-        self._juntos: list[int] = []
-        self.setWindowTitle("Resolver no cumplimientos")
-        self.resize(980, 580)
-        capa = QVBoxLayout(self)
-        capa.setContentsMargins(0, 0, 0, 0)
-        capa.setSpacing(0)
-        cab = _marco("barra")
-        hc = QHBoxLayout(cab)
-        hc.setContentsMargins(14, 10, 14, 10)
-        icono = QLabel()
-        escala = self.devicePixelRatioF()
-        icono.setPixmap(iconos.pixmap("aviso", estilo.actual.negativo, 18, escala))
-        hc.addWidget(icono)
-        hc.addWidget(_etiqueta("Resolver no cumplimientos", "titulo"))
-        self.lbl_cuantos = _etiqueta("", "tenue")
-        hc.addWidget(self.lbl_cuantos)
-        hc.addStretch()
-        capa.addWidget(cab)
-
-        cuerpo = QHBoxLayout()
-        cuerpo.setContentsMargins(14, 12, 14, 12)
-        cuerpo.setSpacing(14)
-        izq = QVBoxLayout()
-        izq.addWidget(_etiqueta("NO CUMPLEN", "seccion"))
-        self.lista = QListWidget()
-        self.lista.setFixedWidth(240)
-        self.lista.currentRowChanged.connect(self._elegido)
-        izq.addWidget(self.lista, 1)
-        cuerpo.addLayout(izq)
-        der = QVBoxLayout()
-        der.setSpacing(8)
-        self.lbl_por_que = _etiqueta("", "seccion")
-        der.addWidget(self.lbl_por_que)
-        self.lbl_causa = QLabel()
-        self.lbl_causa.setWordWrap(True)
-        der.addWidget(self.lbl_causa)
-        self.verif = _tabla(COLUMNAS_VERIF)
-        self.verif.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        der.addWidget(self.verif)
-        der.addWidget(_etiqueta("SOLUCIONES PROPUESTAS · calculadas con el motor", "seccion"))
-        self.capa_soluciones = QVBoxLayout()
-        self.capa_soluciones.setSpacing(4)
-        der.addLayout(self.capa_soluciones)
-        self.opciones: list[QRadioButton] = []
-        self.a_mano = QRadioButton(
-            "Cambiar la sección o el material a mano (abre el elemento en Modelo)"
-        )
-        der.addWidget(self.a_mano)
-        self.juntos = QCheckBox()
-        self.juntos.setChecked(True)
-        self.juntos.toggled.connect(lambda _v: self._buscar())
-        der.addWidget(self.juntos)
-        nota = _etiqueta(
-            "Aplicar cambia la sección en el modelo (un solo Ctrl+Z), calcula y dimensiona "
-            "de nuevo. Lo que deje de cumplir aparece en esta lista.",
-            "tenue",
-        )
-        nota.setWordWrap(True)
-        der.addWidget(nota)
-        der.addStretch()
-        cuerpo.addLayout(der, 1)
-        capa.addLayout(cuerpo, 1)
-
-        pie = _marco("pie_ajustes")
-        hp = QHBoxLayout(pie)
-        hp.setContentsMargins(14, 10, 14, 10)
-        hp.addWidget(_etiqueta("Enter aplica · Esc cierra", "tenue"))
-        self.lbl_error = _etiqueta("", "aviso")
-        self.lbl_error.hide()
-        hp.addWidget(self.lbl_error)
-        hp.addStretch()
-        self.b_planta = _boton("Ver en la planta", "fantasma")
-        self.b_planta.clicked.connect(self._ver_en_planta)
-        hp.addWidget(self.b_planta)
-        cerrar = _boton("Cerrar", "fantasma")
-        cerrar.clicked.connect(self.reject)
-        hp.addWidget(cerrar)
-        self.b_aplicar = _boton("Aplicar y dimensionar", "primario")
-        self.b_aplicar.setDefault(True)
-        self.b_aplicar.clicked.connect(self.aplicar)
-        hp.addWidget(self.b_aplicar)
-        capa.addWidget(pie)
-        self.actualizar()
-
-    # -- datos ------------------------------------------------------------------------
-    def _mf(self) -> ModeloFisico:
-        from ..fisico import ModeloFisico
-
-        return ModeloFisico.desde_json(self.sesion.fisico or {})
-
-    def actualizar(self) -> None:
-        """Vuelve a llenar la lista con lo que no cumple."""
-        r = self.sesion.diseno_edificio
-        al_dia = r is not None and self.sesion.diseno_edificio_al_dia
-        no: list[tuple[str, int]] = list(r.no_cumplen) if r is not None and al_dia else []
-        self._no: list[tuple[str, int]] = no
-        cuantos = "1 elemento" if len(no) == 1 else f"{len(no)} elementos"
-        self.lbl_cuantos.setText(f"{cuantos} · {self._norma()}")
-        self.lista.blockSignals(True)
-        self.lista.clear()
-        for lista, i in no:
-            d = r.elemento(lista, i) if r is not None else None
-            tipo = "Viga" if lista == "vigas" else "Columna"
-            causa = self._causa_corta(lista, i)
-            item = QListWidgetItem(f"✕  {d.nombre if d else '?'} · {tipo}\n     {causa}")
-            item.setForeground(QColor(estilo.actual.negativo))
-            self.lista.addItem(item)
-        self.lista.blockSignals(False)
-        if no:
-            self.lista.setCurrentRow(0)
-            self._elegido(0)
-        else:
-            self._vacio()
-
-    def _norma(self) -> str:
-        from ..design import proyecto
-
-        # Solo la sigla ("ACI 318-19"): el título completo no entra en la cabecera.
-        return proyecto.norma_hormigon(self.sesion.diseno).titulo.split(" · ")[0]
-
-    def _causa_corta(self, lista: str, i: int) -> str:
-        r = self.sesion.diseno_edificio
-        if r is None:
-            return ""
-        _t, verifs, _m = verificaciones_de(r, lista, i, None)
-        malas = [v.nombre.split(" apoyo")[0].split(" tramo")[0] for v in verifs if v.relacion > 1]
-        return ", ".join(dict.fromkeys(malas)) or "sin armadura que alcance"
-
-    def _vacio(self) -> None:
-        self.lbl_por_que.setText("TODO CUMPLE")
-        self.lbl_causa.setText("No queda nada que resolver.")
-        self.lbl_causa.setStyleSheet(f"color: {estilo.actual.ok};")
-        self.verif.setRowCount(0)
-        self._poner_soluciones([])
-        self.juntos.hide()
-        self.b_aplicar.setEnabled(False)
-        self.b_planta.setEnabled(False)
-
-    def elegido(self) -> tuple[str, int] | None:
-        k = self.lista.currentRow()
-        return self._no[k] if 0 <= k < len(self._no) else None
-
-    def _elegido(self, _fila: int) -> None:
-        el = self.elegido()
-        r = self.sesion.diseno_edificio
-        if el is None or r is None:
-            return
-        lista, i = el
-        nombre, verifs, mensajes = verificaciones_de(r, lista, i, None)
-        self.lbl_por_que.setText(f"POR QUÉ NO CUMPLE · {nombre}")
-        causas = [m for m in mensajes if not m.startswith("Supuestos")]
-        self.lbl_causa.setText("\n".join(causas[:2]))
-        self.lbl_causa.setStyleSheet(f"color: {estilo.actual.negativo};")
-        malas = [v for v in verifs if v.relacion > 1]
-        llenar_verificaciones(self.verif, malas)
-        self.verif.setFixedHeight(30 + 26 * max(len(malas), 1))
-        from ..design import soluciones
-
-        self._juntos = soluciones.parecidos(self._mf(), r, lista, i)
-        if self._juntos:
-            nombres = ", ".join(
-                d.nombre for j in self._juntos if (d := r.elemento(lista, j)) is not None
-            )
-            self.juntos.setText(f"Aplicar también a {nombres} (misma sección y mismo problema)")
-            self.juntos.show()
-        else:
-            self.juntos.hide()
-        self.b_planta.setEnabled(True)
-        self._buscar()
-
-    def _buscar(self) -> None:
-        """Pide al motor las soluciones del elemento elegido."""
-        el = self.elegido()
-        if el is None:
-            return
-        from ..design import soluciones
-
-        juntos = self._juntos if not self.juntos.isHidden() and self.juntos.isChecked() else []
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            self.soluciones = soluciones.proponer(self.sesion, *el, juntos)
-            self.lbl_error.hide()
-        except (ValueError, KeyError) as e:
-            self.soluciones = []
-            self.lbl_error.setText(f"No se pudieron calcular soluciones: {e}")
-            self.lbl_error.show()
-        finally:
-            QApplication.restoreOverrideCursor()
-        self._poner_soluciones(self.soluciones)
-
-    def _poner_soluciones(self, sols: list[Solucion]) -> None:
-        for b in self.opciones:
-            self.capa_soluciones.removeWidget(b)
-            b.hide()
-            b.deleteLater()
-        self.opciones = []
-        primera = True
-        for s in sols:
-            lista, i = s.elementos[0]
-            arm = ""
-            if lista == "vigas" and (v := s.diseno.viga(i)) is not None:
-                arm = resumen_viga(v)
-            elif (c := s.diseno.columna(i)) is not None:
-                t = next((x for x in c.tramos if x.diseno is not None), None)
-                arm = t.diseno.seccion.descripcion if t is not None and t.diseno else ""
-            if s.cumple:
-                texto = (
-                    f"Agrandar la sección a {s.b / 10:g}×{s.h / 10:g}  ·  "
-                    f"cumple con relación {relacion(s.relacion)}"
-                )
-            elif s.nuevas_fallas:
-                texto = (
-                    f"Agrandar la sección a {s.b / 10:g}×{s.h / 10:g}  ·  cumple, pero deja de "
-                    f"cumplir {self._nombres(s.nuevas_fallas, s)}"
-                    if all(x.estado == "cumple" for x in s.disenos)
-                    else f"Agrandar la sección a {s.b / 10:g}×{s.h / 10:g}  ·  no alcanza"
-                )
-            else:
-                texto = f"Agrandar la sección a {s.b / 10:g}×{s.h / 10:g}  ·  no alcanza"
-            if arm and s.cumple:
-                texto += f"  ·  {arm}"
-            rb = QRadioButton(texto)
-            rb.setEnabled(s.cumple or bool(s.nuevas_fallas))
-            if s.cumple and primera:
-                rb.setChecked(True)
-                primera = False
-            self.capa_soluciones.addWidget(rb)
-            self.opciones.append(rb)
-        if primera:
-            self.a_mano.setChecked(True)
-        self.b_aplicar.setEnabled(self.elegido() is not None)
-        self.b_aplicar.setText("Aplicar y dimensionar")
-
-    @staticmethod
-    def _nombres(elementos: list[tuple[str, int]], s: Solucion) -> str:
-        return ", ".join(
-            d.nombre for lista, i in elementos if (d := s.diseno.elemento(lista, i)) is not None
-        )
-
-    # -- acciones ---------------------------------------------------------------------
-    def aplicar(self) -> bool:
-        """Aplica la solución elegida (un Ctrl+Z) y dimensiona de nuevo; *a mano*
-        abre el elemento en Modelo."""
-        el = self.elegido()
-        if el is None:
-            return False
-        if self.a_mano.isChecked():
-            self.ver_en_modelo.emit(*el)
-            self.accept()
-            return True
-        k = next((k for k, b in enumerate(self.opciones) if b.isChecked()), None)
-        if k is None:
-            return False
-        sol = self.soluciones[k]
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            self.sesion.aplicar_solucion(sol)
-        except (ValueError, KeyError) as e:
-            self.lbl_error.setText(f"No se pudo aplicar: {e}")
-            self.lbl_error.show()
-            return False
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.actualizar()
-        r = self.sesion.diseno_edificio
-        quedan = len(r.no_cumplen) if r is not None else 0
-        self.aplicada.emit(
-            f"Sección {sol.b / 10:g}×{sol.h / 10:g} en {self._nombres(sol.elementos, sol)} · "
-            + ("todo cumple" if quedan == 0 else f"{quedan} no cumplen")
-        )
-        return True
-
-    def _ver_en_planta(self) -> None:
-        el = self.elegido()
-        if el is not None:
-            self.ver_en_planta.emit(*el)

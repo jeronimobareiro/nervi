@@ -899,6 +899,20 @@ class Proyecto:
         self.editar_fisico(nuevo, f"Sección {solucion.b / 10:g}x{solucion.h / 10:g} en {nombres}")
         self.disenar_edificio()
 
+    def aplicar_resolver_todo(self, resultado) -> None:
+        """Aplica el :class:`nervi.design.soluciones.ResultadoTodo` de *Resolver todo*
+        en un solo paso de deshacer y dimensiona de nuevo (misma excepción de P6
+        que :meth:`aplicar_solucion`). No hace nada si no cambió ninguna sección."""
+        if not resultado.cambios:
+            return
+        if self.diseno_edificio is None:
+            raise ValueError("dimensioná el edificio antes de aplicar una solución")
+        n = len(resultado.cambios)
+        self.editar_fisico(
+            resultado.fisico, f"Resolver todo: {n} cambio{'s' if n > 1 else ''} de sección"
+        )
+        self.disenar_edificio()
+
     def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
         """Combinaciones del edificio: las propias de ``edificio.json`` si las tiene
         (las de resistencia y de servicio, en su orden) o, si no, las generadas con la

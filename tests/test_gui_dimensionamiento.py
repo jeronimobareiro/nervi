@@ -140,16 +140,28 @@ def test_resolver_aplica_y_se_deshace(ventana):
     assert ventana.disenar()
     antes = s.fisico
     d = ventana.resolver_no_cumplimientos()
-    assert d.lista.count() == 2
+    # Un solo problema: V102 y V104, misma sección y mismo problema.
+    assert d.grupos == [("vigas", [2, 4])]
     assert d.elegido() == ("vigas", 2)
-    assert not d.juntos.isHidden() and d.juntos.isChecked()
-    assert "V104" in d.juntos.text()
-    assert d.opciones and d.opciones[0].isChecked()
-    assert all(sol.cumple for sol in d.soluciones)
-    assert d.soluciones[0].elementos == [("vigas", 2), ("vigas", 4)]
+    assert "V102 y V104" in d.lbl_que.text() and "momento" in d.lbl_que.text()
+    assert "falta más altura" in d.lbl_falta.text()
+    d.esperar()
+    assert all(sol is not None for sol in d.soluciones)
+    recomendadas = [t for t in d.tarjetas if t.recomendada]
+    assert len(recomendadas) == 1 and recomendadas[0] is d.elegida
+    rec = recomendadas[0].solucion
+    assert rec.cumple and rec.elementos == [("vigas", 2), ("vigas", 4)]
+    # La recomendada es la de menor sección que cumple.
+    assert rec.b * rec.h == min(x.b * x.h for x in d.soluciones if x.cumple)
+    assert d.b_aplicar.text() == f"Aplicar {rec.b / 10:g}\u00d7{rec.h / 10:g} a V102 y V104"
+    # El detalle técnico está cerrado y se abre.
+    assert d.tabla.isHidden() and d.tabla.rowCount() > 0
+    d._detalle()
+    assert not d.tabla.isHidden()
     assert d.aplicar()
     assert s.diseno_edificio_al_dia and s.diseno_edificio.no_cumplen == []
-    assert d.lista.count() == 0 and not d.b_aplicar.isEnabled()
+    assert d.paginas.currentIndex() == d.PAGINA_LISTO
+    assert d.lbl_avance.text() == "Resueltos 2 de 2"
     assert not ventana.b_resolver.isVisible()
     assert "todo cumple" in ventana.statusBar().currentMessage()
     d.close()
@@ -159,15 +171,71 @@ def test_resolver_aplica_y_se_deshace(ventana):
     assert not s.diseno_edificio_al_dia
 
 
+def test_resolver_pasa_al_siguiente_y_deshace(qtbot):
+    v = _ventana(qtbot, _edificio(55.0))
+    s = v.sesion
+    assert v.disenar()
+    antes = s.fisico
+    d = v.resolver_no_cumplimientos()
+    assert [g[0] for g in d.grupos] == ["vigas", "columnas"]
+    # Elegir otro problema cancela la búsqueda en curso y busca el nuevo.
+    d.lista.setCurrentRow(1)
+    assert d.elegido()[0] == "columnas"
+    assert "Las columnas" in d.lbl_que.text()
+    d.esperar()
+    assert d.elegida is not None and d.elegida.recomendada
+    assert d.elegida.solucion.elementos[0][0] == "columnas"
+    assert d.aplicar()
+    # Queda la viga; la fila resuelta queda arriba y el aviso permite deshacer.
+    assert d.resueltos and d.resueltos[0][1].startswith("Resuelto")
+    assert not d.aviso_deshacer.isHidden()
+    if d.grupos:
+        assert d.elegido()[0] == "vigas"
+    d.esperar()
+    d.deshacer()
+    assert s.fisico == antes and s.diseno_edificio_al_dia
+    assert len(d.grupos) == 2 and not d.resueltos
+    d.close()
+    s.modificado = False
+    v.close()
+
+
+def test_resolver_todo(qtbot):
+    v = _ventana(qtbot, _edificio(65.0))
+    s = v.sesion
+    assert v.disenar()
+    antes = s.fisico
+    pendientes = len(set(s.diseno_edificio.no_cumplen))
+    d = v.resolver_no_cumplimientos()
+    assert not d.b_todo.isHidden()
+    d.resolver_todo()
+    assert d.paginas.currentIndex() == d.PAGINA_TODO
+    d.esperar()
+    quedan = len(set(s.diseno_edificio.no_cumplen))
+    assert s.diseno_edificio_al_dia and quedan < pendientes
+    assert d.lbl_todo.text() == f"Se resolvieron {pendientes - quedan} de {pendientes}"
+    assert d.b_aplicar.text() == f"Revisar los {quedan} que quedan"
+    assert d.capa_pasos.count() == 2
+    # Todo en un solo Ctrl+Z.
+    s.deshacer()
+    assert s.fisico == antes
+    s.disenar_edificio()
+    d.aplicar()
+    assert d.paginas.currentIndex() == d.PAGINA_PROBLEMAS
+    d.close()
+    s.modificado = False
+    v.close()
+
+
 def test_resolver_a_mano_abre_el_elemento_en_modelo(ventana):
     assert ventana.disenar()
     d = ventana.resolver_no_cumplimientos()
-    d.lista.setCurrentRow(1)
-    assert d.elegido() == ("vigas", 4)
-    d.a_mano.setChecked(True)
+    d.esperar()
+    d._elegir_tarjeta(len(d.tarjetas) - 1)
+    assert d.b_aplicar.text() == "Abrir en Modelo"
     assert d.aplicar()
     assert ventana.etapas.checkedId() == etapas.MODELO
-    assert ventana.edificio.eleccion == ("vigas", 4)
+    assert ventana.edificio.eleccion == ("vigas", 2)
 
 
 def test_sin_no_cumplimientos_no_hay_boton(qtbot):

@@ -11,19 +11,22 @@ cumplir. :func:`aplicar` devuelve el modelo físico con la solución, para
 :meth:`~nervi.proyecto.Proyecto.editar_fisico` (un solo Ctrl+Z).
 
 El cálculo y el diseño de cada prueba van en Rust (los de C5); acá solo se arman
-las copias del modelo. La ventana *Resolver no cumplimientos* calcula las
-soluciones del elemento elegido cuando se las pide.
+las copias del modelo. La ventana *Resolver no cumplimientos* prepara una
+:class:`Prueba` y llama a :func:`probar` con cada candidata en un hilo aparte, para
+mostrar las soluciones a medida que salen sin bloquear la ventana.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ..fisico import ModeloFisico
 
 if TYPE_CHECKING:
+    from ..formato import Documento
     from ..proyecto import Proyecto
     from .edificio import DisenoColumnaFisica, DisenoEdificio, DisenoVigaFisica
 
@@ -145,12 +148,59 @@ def aplicar(
     return ModeloFisico.desde_json(datos).a_json()
 
 
-def _probar(proyecto: Proyecto, fisico: dict) -> DisenoEdificio:
+@dataclass
+class Prueba:
+    """Lo que hace falta para probar secciones de unos ``elementos`` sin tocar el
+    proyecto: una copia de su documento y el diseño al día. :func:`probar` solo
+    lee estos datos, así que se puede llamar fuera del hilo de la ventana."""
+
+    doc: Documento
+    diseno: DisenoEdificio
+    elementos: list[tuple[str, int]]
+    #: La sección actual (la de la viga o la del tramo de columna que no cumple).
+    seccion: dict
+    #: Lo que no cumplía antes de cambiar nada.
+    antes: set[tuple[str, int]] = field(default_factory=set)
+
+    @property
+    def lista(self) -> str:
+        return self.elementos[0][0]
+
+    def candidatas(self) -> list[tuple[float, float]]:
+        """Las secciones ``(b, h)`` en mm que se prueban, de menor a mayor
+        aumento. Ninguna si la sección no es rectangular (se cambia a mano)."""
+        if self.seccion["forma"] != "rectangular":
+            return []
+        b, h = float(self.seccion["b"]), float(self.seccion["h"])
+        return [(b + db, h + dh) for db, dh in AUMENTOS[self.lista]]
+
+
+def preparar(proyecto: Proyecto, lista: str, id: int, juntos: list[int] | None = None) -> Prueba:
+    """La :class:`Prueba` del elemento ``id`` de ``lista`` y los ``juntos`` de la
+    misma lista. ``proyecto`` tiene que tener el dimensionamiento al día."""
+    diseno = proyecto.diseno_edificio
+    if diseno is None or not proyecto.diseno_edificio_al_dia:
+        raise ValueError("dimensioná el edificio antes de buscar soluciones")
+    mf = ModeloFisico.desde_json(proyecto.fisico or {})
+    return Prueba(
+        doc=copy.deepcopy(proyecto.doc),
+        diseno=diseno,
+        elementos=[(lista, id)] + [(lista, i) for i in juntos or []],
+        seccion=seccion_de(mf, diseno, lista, id),
+        antes=set(diseno.no_cumplen),
+    )
+
+
+def probar(prueba: Prueba, b: float, h: float) -> Solucion:
+    """La sección ``b x h`` en los elementos de ``prueba``, con el edificio
+    calculado y dimensionado de nuevo sobre una copia."""
     from ..proyecto import Proyecto
 
-    doc = copy.deepcopy(proyecto.doc)
-    doc.fisico = fisico
-    return Proyecto(doc).disenar_edificio()
+    doc = copy.deepcopy(prueba.doc)
+    doc.fisico = aplicar(prueba.doc.fisico or {}, prueba.diseno, prueba.elementos, b, h)
+    nuevo = Proyecto(doc).disenar_edificio()
+    fallas = [x for x in nuevo.no_cumplen if x not in prueba.antes and x not in prueba.elementos]
+    return Solucion(b, h, prueba.elementos, nuevo, fallas)
 
 
 def proponer(
@@ -160,20 +210,133 @@ def proponer(
     de la misma lista), cada una con el edificio dimensionado de nuevo. Solo
     secciones rectangulares: una circular se cambia a mano. ``proyecto`` tiene que
     tener el dimensionamiento al día; no cambia."""
-    diseno = proyecto.diseno_edificio
-    if diseno is None or not proyecto.diseno_edificio_al_dia:
-        raise ValueError("dimensioná el edificio antes de buscar soluciones")
-    fisico = proyecto.fisico or {}
-    mf = ModeloFisico.desde_json(fisico)
-    s = seccion_de(mf, diseno, lista, id)
-    if s["forma"] != "rectangular":
-        return []
-    elementos = [(lista, id)] + [(lista, i) for i in juntos or []]
-    antes = set(diseno.no_cumplen)
-    salida = []
-    for db, dh in AUMENTOS[lista]:
-        b, h = float(s["b"]) + db, float(s["h"]) + dh
-        nuevo = _probar(proyecto, aplicar(fisico, diseno, elementos, b, h))
-        fallas = [x for x in nuevo.no_cumplen if x not in antes and x not in elementos]
-        salida.append(Solucion(b, h, elementos, nuevo, fallas))
+    prueba = preparar(proyecto, lista, id, juntos)
+    return [probar(prueba, b, h) for b, h in prueba.candidatas()]
+
+
+def recomendada(soluciones: list[Solucion]) -> Solucion | None:
+    """La de menor sección (menos hormigón) entre las que cumplen; a igual área, la
+    primera que se probó."""
+    return min((s for s in soluciones if s.cumple), key=lambda s: s.b * s.h, default=None)
+
+
+def grupos(mf: ModeloFisico, diseno: DisenoEdificio) -> list[tuple[str, list[int]]]:
+    """Lo que no cumple agrupado por problema: cada grupo, los elementos de una
+    lista con la misma sección (:func:`parecidos`), en el orden de
+    ``diseno.no_cumplen``."""
+    hechos: set[tuple[str, int]] = set()
+    salida: list[tuple[str, list[int]]] = []
+    for lista, i in diseno.no_cumplen:
+        if (lista, i) in hechos:
+            continue
+        ids = [i] + [j for j in parecidos(mf, diseno, lista, i) if (lista, j) not in hechos]
+        hechos.update((lista, j) for j in ids)
+        salida.append((lista, ids))
     return salida
+
+
+# --- Resolver todo -------------------------------------------------------------------
+#: Rondas como máximo de :func:`resolver_todo`.
+RONDAS = 5
+
+
+@dataclass
+class PasoTodo:
+    """Lo que :func:`resolver_todo` hizo con un grupo: la sección que puso
+    (``despues``) o ``None`` si ninguna de las ``probadas`` alcanzó."""
+
+    elementos: list[tuple[str, int]]
+    antes: tuple[float, float] | None
+    despues: tuple[float, float] | None
+    relacion: float | None
+    probadas: list[tuple[float, float]]
+    ronda: int
+
+
+@dataclass
+class Avance:
+    """Dónde va :func:`resolver_todo`: ronda, grupo y candidata que se prueba."""
+
+    ronda: int
+    elementos: list[tuple[str, int]]
+    candidata: int
+    candidatas: int
+    pasos: list[PasoTodo]
+
+
+@dataclass
+class ResultadoTodo:
+    """El modelo físico con todo lo resuelto, el edificio dimensionado con él y lo
+    que se hizo con cada grupo. ``detenido`` si se paró antes de terminar (lo
+    aplicado hasta ahí queda)."""
+
+    fisico: dict
+    diseno: DisenoEdificio
+    pasos: list[PasoTodo]
+    detenido: bool = False
+
+    @property
+    def cambios(self) -> list[PasoTodo]:
+        return [p for p in self.pasos if p.despues is not None]
+
+
+def resolver_todo(
+    doc: Documento,
+    avisar: Callable[[Avance], None] | None = None,
+    detener: Callable[[], bool] | None = None,
+) -> ResultadoTodo:
+    """Aplica la :func:`recomendada` a cada grupo de lo que no cumple (:func:`grupos`)
+    y dimensiona de nuevo el edificio después de cada cambio; repite por rondas
+    mientras algo cambie (un cambio puede hacer fallar otro elemento). Un grupo sin
+    solución entre las secciones probadas se saltea. Trabaja sobre una copia de
+    ``doc``: no cambia nada y se puede llamar fuera del hilo de la ventana.
+    ``detener()`` se consulta antes de cada prueba."""
+    from ..proyecto import Proyecto
+
+    p = Proyecto(copy.deepcopy(doc))
+    p.disenar_edificio()
+    pasos: list[PasoTodo] = []
+    sin_solucion: set[tuple[str, int]] = set()
+    parado = False
+    for ronda in range(1, RONDAS + 1):
+        cambio = False
+        for lista, ids in grupos(ModeloFisico.desde_json(p.fisico or {}), _diseno(p)):
+            diseno = _diseno(p)
+            ids = [i for i in ids if (lista, i) in diseno.no_cumplen]
+            if not ids or (lista, ids[0]) in sin_solucion:
+                continue
+            prueba = preparar(p, lista, ids[0], ids[1:])
+            candidatas = prueba.candidatas()
+            sols: list[Solucion] = []
+            for k, (b, h) in enumerate(candidatas):
+                if detener is not None and detener():
+                    parado = True
+                    break
+                if avisar is not None:
+                    avisar(Avance(ronda, prueba.elementos, k, len(candidatas), list(pasos)))
+                sols.append(probar(prueba, b, h))
+            if parado:
+                break
+            sec = prueba.seccion
+            antes = (float(sec["b"]), float(sec["h"])) if sec["forma"] == "rectangular" else None
+            mejor = recomendada(sols)
+            if mejor is None:
+                sin_solucion.update(prueba.elementos)
+                pasos.append(PasoTodo(prueba.elementos, antes, None, None, candidatas, ronda))
+                continue
+            p.aplicar_solucion(mejor)
+            cambio = True
+            pasos.append(
+                PasoTodo(
+                    prueba.elementos, antes, (mejor.b, mejor.h), mejor.relacion, candidatas, ronda
+                )
+            )
+        if parado or not cambio:
+            break
+    return ResultadoTodo(p.fisico or {}, _diseno(p), pasos, parado)
+
+
+def _diseno(p: Proyecto) -> DisenoEdificio:
+    if p.diseno_edificio is None:
+        raise ValueError("el edificio no se pudo dimensionar")
+    return p.diseno_edificio
