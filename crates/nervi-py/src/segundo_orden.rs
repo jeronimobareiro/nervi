@@ -221,3 +221,69 @@ pub(crate) fn estabilidad_pisos_3d<'py>(
     )?;
     Ok(out)
 }
+
+/// Envolvente de las `barras (k,)` con los casos `laterales (n_casos,)` (0 o 1)
+/// multiplicados, en cada combinación y barra, por `amplificacion (n_comb, k)`
+/// (`Resultados3d::envolventes_amplificadas`). Devuelve las columnas de la
+/// `envolvente` del contrato 3D, con `barra` como posición en `barras`.
+#[pyfunction]
+#[pyo3(signature = (
+    version, modelo, combinaciones, laterales, barras, amplificacion, n_estaciones = 11
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn envolvente_amplificada_3d<'py>(
+    py: Python<'py>,
+    version: u32,
+    modelo: &Bound<'py, PyDict>,
+    combinaciones: PyReadonlyArray2<'py, f64>,
+    laterales: PyReadonlyArray1<'py, bool>,
+    barras: PyReadonlyArray1<'py, i64>,
+    amplificacion: PyReadonlyArray2<'py, f64>,
+    n_estaciones: usize,
+) -> PyResult<Bound<'py, PyDict>> {
+    verificar_version(version)?;
+    let modelo = modelo_desde_dict(modelo)?;
+    let nc = modelo.casos.len();
+    let factores = leer_factores(&combinaciones, nc)?;
+    verificar_forma("laterales", laterales.as_array().shape(), &[nc])?;
+    let laterales = laterales.as_array().to_vec();
+    let barras = barras
+        .as_array()
+        .iter()
+        .map(|&b| {
+            usize::try_from(b)
+                .ok()
+                .filter(|&b| b < modelo.barras.len())
+                .ok_or_else(|| PyValueError::new_err(format!("barra {b} inválida")))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let amplificacion = amplificacion.as_array();
+    verificar_forma(
+        "amplificacion",
+        amplificacion.shape(),
+        &[factores.len(), barras.len()],
+    )?;
+    if amplificacion.iter().any(|v| !v.is_finite()) {
+        return Err(PyValueError::new_err(
+            "'amplificacion' tiene valores que no son finitos",
+        ));
+    }
+    let amplificacion: Vec<Vec<f64>> = amplificacion
+        .rows()
+        .into_iter()
+        .map(|f| f.to_vec())
+        .collect();
+    let env = py
+        .detach(|| -> Result<_, ErrorNervi> {
+            let res = analizar_3d(&modelo)?;
+            Ok(res.envolventes_amplificadas(
+                &factores,
+                &laterales,
+                &barras,
+                &amplificacion,
+                n_estaciones,
+            ))
+        })
+        .map_err(|e| error_a_python(py, e))?;
+    envolvente_a_python(py, &env)
+}
