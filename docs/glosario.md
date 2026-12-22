@@ -207,6 +207,14 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | gancho normal (`gancho_normal`, `ldh`) | standard hook | gancho padrão | стандартный крюк |
 | empalme por yuxtaposición (`empalme_traccion`) | lap splice | emenda por traspasse | нахлёсточное соединение |
 | armadura de piel | skin reinforcement | armadura de pele | поверхностная арматура |
+| armado de una viga (`armados`, `editar_armado`): todas sus barras y estribos, barra por barra | reinforcement layout, bar detailing | detalhamento da armadura | армирование балки (раскладка стержней) |
+| armadura positiva / negativa (`positiva`, `negativa`): inferior de los tramos / superior en los apoyos | bottom (positive) / top (negative) reinforcement | armadura positiva / negativa | нижняя (пролётная) / верхняя (опорная) арматура |
+| armadura de montaje (`montaje`): barras de esquina que sostienen los estribos | hanger bars, top erection bars | armadura de montagem, porta-estribos | монтажная арматура |
+| refuerzo (`refuerzo_inferior`, `refuerzo_superior`): barras que se suman en un tramo | additional bars | armadura de reforço | дополнительная арматура |
+| marca de una barra (`marca`) | bar mark | posição (número da barra) | марка стержня |
+| capa (`capa`) | layer | camada | ряд арматуры |
+| envolvente desplazada (decalaje, §9.7.3.3) | shifted moment envelope (bar extension past cutoff) | decalagem do diagrama | сдвинутая огибающая моментов |
+| corte de una barra / sección de control (`cortar`) | bar cutoff / section cut | corte da barra / seção de controle | обрыв стержня / контрольное сечение |
 | flexocompresión biaxial | biaxial bending with axial load | flexo-compressão oblíqua | косое внецентренное сжатие |
 | diagrama de interacción (`diagrama_interaccion`) | interaction diagram | diagrama de interação | диаграмма взаимодействия |
 | cuantía (`cuantia`, `ρ`) | reinforcement ratio | taxa de armadura | коэффициент армирования |

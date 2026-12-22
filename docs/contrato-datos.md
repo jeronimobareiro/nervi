@@ -209,6 +209,17 @@ Argumentos comunes (mm, mm² y MPa; momentos en kN·m): `b`, `d`, `fc`, `fy`. La
 | `viga_separacion_maxima(version, Vs, b, d, fc)` | `Vs` en kN | separación máxima en mm |
 | `vigas_continuas(version, b, h, fc, barras_de_viga, estaciones_de_barra, cara_i, cara_j, x, mz_max, mz_min, vy_max, vy_min, recubrimiento, d_estribo, d_agregado, fy, fyt, lam, eps_t_min, diametros, max_capas, max_barras, diametros_estribo, ramas, s_min, paso, seccion_critica_a_d)` | por viga `b, h, fc (n_vigas,)`; `barras_de_viga (n_vigas + 1,)` y `estaciones_de_barra (n_barras + 1,)` int64, desplazamientos crecientes desde 0; `cara_i, cara_j (n_barras,)` bool (extremo en la cara de una columna o un muro); envolvente `(n_estaciones,)` con `x` en m desde la parte flexible de su barra, `Mz` en kN·m y `Vy` en kN | lista por viga de `(apoyos, inferior, cortante)`: `apoyos` (un nudo más que barras) e `inferior` (uno por barra) como `(Mu, estacion, requerida, disposicion)` con `disposicion` como en `viga_elegir_barras`; `cortante` como `(Vu, x, estacion, de_maximo, d, rho_w, (tipo, estribos, extra))` con `tipo` `"estribos"`, `"ninguno"` (`extra` la verificación sin estribos), `"seccion"` (`extra[2]` el tope), `"fyt"` o `"sin_estribo"` |
 
+### Armado de vigas barra por barra (Idea 12)
+
+`nervi.design.armado` (`verificar_armado` y `optimizar_armado`) llama a `nervi_core::diseno::armado`. Datos de la viga `viga (10,)` float64: `[b, h, recubrimiento, d_estribo, d_agregado, fc, fy, fyt, λ, εt_min]` (mm y MPa). `anclajes (k, 4)`: por diámetro, `[db, ld recto inferior, ld recto superior, ldh con gancho]` en m (los da Python con `aci318.detalle`). `caras`: lista de `(abscisa, el tramo sigue hacia +s)` de las caras de columnas y muros. Barras en dos arreglos con una fila por barra: `enteros (n, 8)` int64 `[cara (0 abajo, 1 arriba), cantidad, capa, extremo_i, extremo_j (0 recto, 1 gancho), cantidad mínima, acortable_i, acortable_j]` y `reales (n, 3)` `[diámetro (mm), desde, hasta (m)]`; `extra (n,)` el largo de más por ganchos (m). Estribos `(m, 4)` `[desde, hasta (m), diámetro, s (mm)]` y `ramas (m,)`. Envolvente `(s, Mz_max, Mz_min, Vy_max, Vy_min)` con `s` creciente en m.
+
+| Función | Entrada propia | Salida |
+|---|---|---|
+| `armado_verificar(version, viga, anclajes, caras, seccion_critica_a_d, enteros, reales, extra, estribos, ramas, envolvente)` | la de arriba | diccionario con arreglos por estación (`phi_mn_pos`, `phi_mn_neg`, `mn_*`, `phi_*`, `c_*`, `eps_t_*`, `as_*`, `d_*`, `av_s`, `phi_vn`, `vu_max_seccion`, `d_cortante`; la capacidad a flexión contando de cada barra lo que desarrolla), `verificaciones` (por clave, `None` o `(relación, estación, solicitación, resistencia)`), `peso_barras` y `peso_estribos` en kg |
+| `armado_optimizar(version, …, envolvente, diametros, paso)` | lo mismo más `diametros (k,)` y `paso` (m) para acortar | `(enteros, reales, peso_antes, peso_despues)` con las barras del armado más liviano que cumple |
+
+Los errores de datos son `ValueError` con el motivo.
+
 Los errores de cortante son `ValueError((tipo, a, b))` con `tipo` `"fyt"`, `"seccion"` (`a = Vu`, `b = φVn` máximo de la sección, kN) o `"sin_estribo"`; el mensaje lo arma Python.
 
 ### Norma
@@ -224,6 +235,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 2 (ampliación compatible) | Cortante de vigas: `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima` (antes en Python, mismos resultados bit a bit; entrada 2026-12-10-02). Son funciones nuevas y las demás no cambian, así que no sube la versión. |
 | 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
 | 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-05). |
+| 2 (ampliación compatible) | `armado_verificar` y `armado_optimizar`: armado de vigas barra por barra (Idea 12, entrada 2026-12-22-04). |
 
 # Reparto de losas (`repartir_losas`)
 

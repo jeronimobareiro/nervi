@@ -20,6 +20,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
+mod armado;
 mod diseno;
 mod enganche;
 mod idealizacion;
@@ -1130,6 +1131,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diseno::viga_resistencia, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_armadura_simple, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_elegir_barras, m)?)?;
+    m.add_function(wrap_pyfunction!(armado::armado_verificar, m)?)?;
+    m.add_function(wrap_pyfunction!(armado::armado_optimizar, m)?)?;
     m.add("VERSION_CONTRATO_LOSAS", losas::VERSION_CONTRATO_LOSAS)?;
     m.add_function(wrap_pyfunction!(losas::repartir_losas, m)?)?;
     m.add_class::<enganche::IndiceEnganche>()?;

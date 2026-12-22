@@ -17,6 +17,7 @@ from PySide6.QtGui import QIcon
 from nervi.gui import (
     ajustes,
     arbol,
+    armado,
     avisos,
     brujula,
     columna,
@@ -102,6 +103,8 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         # Punto fijo de las columnas (#144): herramienta Columna y Propiedades.
         "fijo_auto",
         *(icono for icono, _ in dibujo.NOMBRES_FIJO.values()),
+        # Editor de armados (Idea 12): botón Editar armado y ventana Armado de viga.
+        *armado.ICONOS,
     } == (en_uso)
 
 
