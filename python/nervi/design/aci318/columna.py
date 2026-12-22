@@ -41,8 +41,7 @@ Método (ACI 318-19; se implementa el método y se cita el artículo)
 - Cuantía ``0.01 ≤ ρ ≤ 0.08`` (§10.6.1.1), cantidad mínima de barras (§10.7.3.1)
   y separación libre mínima entre barras longitudinales de columnas (§25.2.3).
 
-Esbeltez por magnificación de momentos (§6.6.4), porque Nervi todavía no tiene
-análisis P-Δ:
+Esbeltez por magnificación de momentos (§6.6.4):
 
 - Se desprecia si ``k·lu/r ≤ 34 + 12·M1/M2`` y ``≤ 40`` en pórticos no
   desplazables, o ``k·lu/r ≤ 22`` en desplazables (§6.2.5.1), con ``M1/M2``
@@ -53,9 +52,13 @@ análisis P-Δ:
   (§6.6.4.4.4a), ``Ec = 4700 √f'c`` (§19.2.2.1b), ``Cm = 0.6 − 0.4 M1/M2`` sin
   cargas transversales y 1.0 con ellas (§6.6.4.5.3), y momento mínimo
   ``M2,min = Pu (15 + 0.03 h)`` en mm (§6.6.4.5.4), con ``Cm = 1`` si manda.
-- Desplazables (§6.6.4.6): Nervi no calcula ``δs`` (hace falta el índice de
-  estabilidad del piso o un análisis P-Δ); quien diseña lo da con ``delta_s`` y
-  se aplica, del lado seguro, a todo el momento de la barra en ese eje.
+- Desplazables (§6.6.4.6): ``δs = 1/(1 − Q) ≥ 1`` (:func:`factor_desplazable`) con
+  el índice de estabilidad del piso ``Q`` (§6.6.4.4.1), que da
+  :meth:`nervi.Modelo3D.estabilidad`; el piso es no desplazable si ``Q ≤ 0.05``
+  (§6.6.4.3, :func:`es_desplazable`). Quien diseña lo pasa con ``delta_s`` y se
+  aplica, del lado seguro, a todo el momento de la barra en ese eje. Si supera
+  1.5 hace falta otro método, por ejemplo el análisis elástico de segundo orden
+  (``Modelo3D.resolver(..., segundo_orden=True)``, §6.6.4.6.2).
 - Se avisa si el momento de segundo orden supera 1.4 veces el de primer orden
   (§6.2.5.3).
 """
@@ -76,6 +79,10 @@ from .materiales import ES, Materiales, area_barra, avisar
 LADOS_CIRCULO = 96
 #: Diámetros de barra longitudinal que prueba :func:`elegir_armadura_columna`, mm.
 DIAMETROS_COLUMNA: tuple[int, ...] = (12, 16, 20, 25, 32)
+#: Índice de estabilidad ``Q`` hasta el que un piso es no desplazable (§6.6.4.3).
+LIMITE_NO_DESPLAZABLE = 0.05
+#: Mayor ``δs`` que se admite calculado como ``1/(1 - Q)`` (§6.6.4.6.2).
+LIMITE_DELTA_S = 1.5
 #: Cuantías mínima y máxima de armadura longitudinal (§10.6.1.1).
 CUANTIA_MIN = 0.01
 CUANTIA_MAX = 0.08
@@ -582,6 +589,28 @@ def factor_magnificacion(Pu: float, Pc: float, Cm: float) -> float:
     return max(1.0, Cm / (1.0 - Pu / (0.75 * Pc)))
 
 
+def es_desplazable(q: float) -> bool:
+    """Si el piso con índice de estabilidad ``Q`` es desplazable: ``Q > 0.05``
+    (§6.6.4.3)."""
+    return q > LIMITE_NO_DESPLAZABLE
+
+
+def factor_desplazable(q: float) -> float:
+    """``δs = 1 / (1 − Q) ≥ 1`` (§6.6.4.6.2) con el índice de estabilidad ``Q`` del
+    piso (§6.6.4.4.1); infinito si ``Q ≥ 1`` (el piso es inestable).
+
+    Por encima de :data:`LIMITE_DELTA_S` la norma no admite este método.
+
+    >>> factor_desplazable(0.2)
+    1.25
+    """
+    if math.isnan(q):
+        raise ValueError("el índice de estabilidad Q no es un número")
+    if q >= 1.0:
+        return math.inf
+    return max(1.0, 1.0 / (1.0 - q))
+
+
 @dataclass(frozen=True)
 class MagnificacionEje:
     """Esbeltez de la columna en un eje para una combinación (kN, kN·m, mm)."""
@@ -737,8 +766,8 @@ def _magnificar(
         if delta_s is None:
             raise ValueError(
                 f"la columna es esbelta en el eje {eje} (k·lu/r = {esb:.1f} > 22) y el pórtico "
-                "es desplazable: Nervi todavía no calcula δs (§6.6.4.6) ni hace análisis P-Δ; "
-                "pasá delta_s"
+                "es desplazable: pasá delta_s (§6.6.4.6), que sale del índice de estabilidad "
+                "del piso (Modelo3D.estabilidad y factor_desplazable)"
             )
         if delta_s < 1.0:
             raise ValueError("δs no puede ser menor que 1")

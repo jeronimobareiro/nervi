@@ -427,6 +427,7 @@ class Modelo3D:
         n_estaciones: int = 11,
         combinaciones: dict[str, dict[str, float]] | None = None,
         envolvente: bool = False,
+        segundo_orden: bool = False,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -442,11 +443,49 @@ class Modelo3D:
         envolvente de esfuerzos de cada barra sobre las ``combinaciones``
         (:meth:`Resultados3D.envolvente`): en la unión de las estaciones de todas
         ellas, cada combinación evaluada exacta.
+
+        Con ``segundo_orden=True`` cada combinación se resuelve con un análisis
+        P-Δ (matriz geométrica con los axiles de esa combinación, iterado hasta
+        que no cambian; ``docs/convenciones.md`` §Segundo orden) en vez de por
+        superposición. Los casos sueltos siguen siendo lineales. Lanza
+        :class:`nervi.InestabilidadError` si las cargas de una combinación superan
+        la crítica de pandeo.
         """
         if not self._casos:
             raise ValueError("el modelo no tiene casos de carga")
         nombres = [c.nombre for c in self._casos]
         combinaciones = combinaciones or {}
+        matriz = self._matriz_combinaciones(combinaciones)
+        if envolvente and not combinaciones:
+            raise ValueError("la envolvente necesita al menos una combinación")
+        if segundo_orden and not combinaciones:
+            raise ValueError("el análisis de segundo orden necesita al menos una combinación")
+        arreglos = self.arreglos()
+        superponer = bool(combinaciones) and not segundo_orden
+        extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if superponer else {}
+        crudo = _core.resolver_portico_3d(
+            _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
+        )
+        iteraciones = None
+        if segundo_orden:
+            pdelta = _core.pdelta_3d(
+                _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
+                arreglos,
+                matriz,
+                n_estaciones=n_estaciones,
+                envolvente=bool(envolvente),
+            )
+            for k in ("desplazamientos", "reacciones", "fuerzas_extremo"):
+                crudo[k] = np.concatenate([crudo[k], pdelta[k]])
+            crudo["diagramas"] = [*crudo["diagramas"], *pdelta["diagramas"]]
+            if envolvente:
+                crudo["envolvente"] = pdelta["envolvente"]
+            iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
+        return Resultados3D(nombres, crudo, _pisos(arreglos), combinaciones, iteraciones)
+
+    def _matriz_combinaciones(self, combinaciones: dict[str, dict[str, float]]) -> np.ndarray:
+        """Factores ``(n_combinaciones, n_casos)``, con los nombres validados."""
+        nombres = [c.nombre for c in self._casos]
         matriz = np.zeros((len(combinaciones), len(nombres)), dtype=np.float64)
         for k, (nombre, factores) in enumerate(combinaciones.items()):
             if nombre in nombres:
@@ -457,14 +496,94 @@ class Modelo3D:
                 if caso not in nombres:
                     raise ValueError(f"la combinación {nombre!r} usa el caso inexistente {caso!r}")
                 matriz[k, nombres.index(caso)] += float(f)
-        if envolvente and not combinaciones:
-            raise ValueError("la envolvente necesita al menos una combinación")
-        extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if combinaciones else {}
-        arreglos = self.arreglos()
-        crudo = _core.resolver_portico_3d(
-            _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
+        return matriz
+
+    def pandeo(
+        self, factores: dict[str, float], n_modos: int = 1, matriz: str = "consistente"
+    ) -> ResultadosPandeo3D:
+        """Carga crítica elástica de la combinación ``factores`` (``{caso: factor}``):
+        los ``n_modos`` menores factores ``λ`` por los que hay que multiplicarla para
+        que la estructura pandee, ``([K] + λ[Kg]) {Δ} = 0`` con los axiles del
+        análisis lineal, y sus formas de pandeo.
+
+        ``matriz`` es ``"consistente"`` (con la curvatura de cada barra; converge a
+        la carga de Euler al dividir las barras) o ``"p-delta"`` (la del análisis
+        de :meth:`resolver` con ``segundo_orden=True``: solo el giro de la cuerda).
+        Si nada pandea (todo en tracción) no hay factores.
+        """
+        opciones = {"p-delta": 0, "consistente": 1}
+        if matriz not in opciones:
+            raise ValueError(f"matriz geométrica {matriz!r} desconocida; válidas {tuple(opciones)}")
+        fila = self._matriz_combinaciones({"referencia de pandeo": factores})[0]
+        crudo = _core.pandeo_3d(
+            _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
+            self.arreglos(),
+            fila,
+            int(n_modos),
+            opciones[matriz],
         )
-        return Resultados3D(nombres, crudo, _pisos(arreglos), combinaciones)
+        return ResultadosPandeo3D(crudo["factores"], crudo["modos"], crudo["axiles"])
+
+    def estabilidad(
+        self,
+        combinaciones: dict[str, dict[str, float]],
+        laterales: dict[str, str] | None = None,
+    ) -> EstabilidadPisos:
+        """Índice de estabilidad de cada piso con diafragma, en cada combinación y en
+        las dos direcciones: ``Q = ΣPu·Δo / (Vus·lc)``, con ``ΣPu`` la carga vertical
+        que baja por el piso en la combinación y ``Δo/Vus`` la flexibilidad lateral
+        del piso (deriva entre maestros sobre cortante, análisis lineal).
+
+        ``laterales`` es ``{"x": caso, "y": caso}``, los casos de carga lateral de
+        los que sale ``Δo/Vus``. En la dirección que falte se usa una fuerza igual en
+        el maestro de cada piso (``Δo/Vus`` no depende del valor de las cargas,
+        solo de su reparto en la altura). Las inercias son las del modelo: si la
+        norma pide secciones fisuradas, el modelo tiene que tenerlas.
+        """
+        arreglos = self.arreglos()
+        pisos = _pisos(arreglos)
+        n = pisos["maestro"].size
+        if n == 0:
+            raise ValueError("el modelo no tiene diafragmas: no hay pisos para la estabilidad")
+        laterales = dict(laterales or {})
+        nombres = [c.nombre for c in self._casos]
+        for eje, caso in laterales.items():
+            if eje not in ("x", "y"):
+                raise ValueError(f"dirección {eje!r} desconocida; válidas 'x' e 'y'")
+            if caso not in nombres:
+                raise ValueError(f"el caso lateral {caso!r} no existe")
+        if not combinaciones:
+            raise ValueError("la estabilidad necesita al menos una combinación")
+        nc = len(nombres)
+        # Dos casos de referencia: una fuerza unitaria por piso en X y en Y.
+        extra = np.zeros((2, *arreglos["cargas_nodales"].shape[1:]))
+        extra[0, pisos["maestro"], 0] = 1.0
+        extra[1, pisos["maestro"], 1] = 1.0
+        ampliado = dict(arreglos)
+        ampliado["cargas_nodales"] = np.concatenate([arreglos["cargas_nodales"], extra])
+        impuestos = arreglos["despl_impuestos"]
+        ampliado["despl_impuestos"] = np.concatenate(
+            [impuestos, np.zeros((2, *impuestos.shape[1:]))]
+        )
+        factores = np.zeros((len(combinaciones) + 2, nc + 2))
+        factores[:-2, :nc] = self._matriz_combinaciones(combinaciones)
+        columnas = [
+            nombres.index(laterales[e]) if e in laterales else nc + d for d, e in enumerate("xy")
+        ]
+        factores[-2, columnas[0]] = 1.0
+        factores[-1, columnas[1]] = 1.0
+        crudo = _core.estabilidad_pisos_3d(
+            _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
+            ampliado,
+            factores,
+            pisos["maestro"],
+            pisos["z"],
+            pisos["h"],
+        )
+        return EstabilidadPisos(
+            list(combinaciones), pisos["maestro"], pisos["z"], pisos["h"],
+            crudo["carga_vertical"], crudo["flexibilidad"], crudo["indice"],
+        )  # fmt: skip
 
     def modal(
         self,
@@ -523,6 +642,36 @@ class Modelo3D:
         return ResultadosModal3D(arreglos, crudo)
 
 
+@dataclass(frozen=True)
+class ResultadosPandeo3D:
+    """Carga crítica elástica (:meth:`Modelo3D.pandeo`)."""
+
+    #: ``(k,)`` factores de carga crítica ``λ``, de menor a mayor.
+    factores: np.ndarray
+    #: ``(k, n_nudos, 6)`` formas de pandeo, con la mayor traslación igual a 1.
+    modos: np.ndarray
+    #: ``(n_barras,)`` axiles de la combinación de referencia, positivos en tracción.
+    axiles: np.ndarray
+
+
+@dataclass(frozen=True)
+class EstabilidadPisos:
+    """Índice de estabilidad de cada piso (:meth:`Modelo3D.estabilidad`), de abajo
+    hacia arriba, en las direcciones globales X e Y."""
+
+    combinaciones: list[str]
+    #: ``(n_pisos,)`` maestro del diafragma de arriba, su cota y la altura ``lc``.
+    maestro: np.ndarray
+    z: np.ndarray
+    h: np.ndarray
+    #: ``(n_comb, n_pisos)`` carga vertical ``ΣPu`` que baja por el piso.
+    carga_vertical: np.ndarray
+    #: ``(n_pisos, 2)`` flexibilidad lateral ``Δo/Vus`` en X y en Y.
+    flexibilidad: np.ndarray
+    #: ``(n_comb, n_pisos, 2)`` índice ``Q`` en X y en Y.
+    indice: np.ndarray
+
+
 class ResultadoCaso3D:
     """Resultados de un caso de carga (o de una combinación) del pórtico espacial."""
 
@@ -570,8 +719,12 @@ class Resultados3D:
         crudo: dict,
         pisos: dict | None = None,
         combinaciones: dict[str, dict[str, float]] | None = None,
+        iteraciones_pdelta: dict[str, int] | None = None,
     ) -> None:
         self._pisos = pisos
+        #: Pasos del análisis P-Δ de cada combinación (contando el lineal), o
+        #: ``None`` si las combinaciones se resolvieron por superposición.
+        self.iteraciones_pdelta: dict[str, int] | None = iteraciones_pdelta
         self._factores = {k: dict(v) for k, v in (combinaciones or {}).items()}
         self.gdl_sin_rigidez: list[tuple[int, str]] = list(crudo["gdl_sin_rigidez"])
         #: Número de condición estimado de la matriz de rigidez escalada por su
@@ -613,6 +766,11 @@ class Resultados3D:
     def combinaciones(self) -> list[str]:
         """Nombres de las combinaciones resueltas junto con el modelo."""
         return list(self._combinaciones)
+
+    @property
+    def segundo_orden(self) -> bool:
+        """Si las combinaciones se resolvieron con análisis P-Δ."""
+        return self.iteraciones_pdelta is not None
 
     @property
     def tiene_envolvente(self) -> bool:
@@ -692,10 +850,11 @@ class Resultados3D:
         modelos grandes, pasarlas a :meth:`Modelo3D.resolver` (se resuelven en
         Rust).
 
-        Válida por superposición. Desplazamientos, reacciones y fuerzas de
-        extremo son exactos; los diagramas también si todos los casos tienen
-        las mismas estaciones, y si no se interpolan linealmente en la unión de
-        estaciones (aproximado cerca de los saltos).
+        Válida por superposición (siempre lineal, sin efecto P-Δ).
+        Desplazamientos, reacciones y fuerzas de extremo son exactos; los diagramas
+        también si todos los casos tienen las mismas estaciones, y si no se
+        interpolan linealmente en la unión de estaciones (aproximado cerca de los
+        saltos).
         """
         if not factores:
             raise ValueError("la combinación no tiene casos")

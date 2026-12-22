@@ -11,7 +11,9 @@ comprueba el equilibrio: las reacciones verticales suman el peso de las losas y 
 las barras. También mide la envolvente 3D de las combinaciones (C5, tanda 1):
 resolver con ``envolvente=True`` y armarla por elemento físico para todas las vigas
 y columnas, el diseño de todas las vigas como vigas continuas (C5, tanda 2b) y el
-de todos los tramos de columna a flexocompresión biaxial (C5, tanda 3).
+de todos los tramos de columna a flexocompresión biaxial (C5, tanda 3). Con
+``--resolver`` también el análisis de segundo orden (C6): P-Δ de las combinaciones,
+índice de estabilidad de los pisos y carga crítica.
 
     python scripts/medir_modelo_calculo.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_modelo_calculo.py --vanos 4 --pisos 3 --resolver
@@ -90,6 +92,21 @@ def main() -> None:
         print(
             f"resolver D, L y {len(combs)} combinaciones: {t1 - t0:.3f} s; "
             f"modal (12 modos): {t2 - t1:.3f} s, T1 = {md.periodos[0]:.4f} s"
+        )
+        # Segundo orden (C6): P-Δ de cada combinación, estabilidad y carga crítica.
+        ultima = {list(combs)[-1]: combs[list(combs)[-1]]}
+        t0 = time.perf_counter()
+        rp = mc.modelo.resolver(combinaciones=combs, segundo_orden=True)
+        t1 = time.perf_counter()
+        est = mc.modelo.estabilidad(combs)
+        t2 = time.perf_counter()
+        critica = mc.modelo.pandeo(*ultima.values())
+        t3 = time.perf_counter()
+        print(
+            f"P-Δ de {len(combs)} combinaciones: {t1 - t0:.3f} s "
+            f"(pasos: {list((rp.iteraciones_pdelta or {}).values())}); estabilidad: "
+            f"{t2 - t1:.3f} s, Q máximo = {est.indice.max():.4f}; "
+            f"carga crítica: {t3 - t2:.3f} s, λ = {critica.factores[0]:.3f}"
         )
         rep = mf.repartir_cargas()
         peso = 25.0 * (

@@ -115,6 +115,99 @@ pub fn rigidez_local_3d(e: f64, g: f64, a: f64, iy: f64, iz: f64, j: f64, l: f64
     k
 }
 
+/// Matriz geométrica P-Δ de la barra en ejes locales (12×12), para el axil `n`
+/// (positivo en tracción) y la longitud `l`.
+///
+/// Es la matriz del elemento con axil (McGuire, Gallagher y Ziemian, op. cit.,
+/// §9.1.1, ec. 9.9) llevada a los dos planos de flexión y restringida a los
+/// desplazamientos transversales `v` y `w`: `n/l·[[1, -1], [-1, 1]]` entre los
+/// dos extremos. Representa el giro de la cuerda (efecto P-Δ); no tiene
+/// términos de giro, así que no cambia los momentos de extremo ni la
+/// condensación de las articulaciones, y el término axil de la ec. 9.9 (el
+/// cambio de largo) se deja fuera, como es habitual en el análisis P-Δ. La
+/// curvatura de la barra entre sus extremos (efecto P-δ) no entra: la cubre la
+/// magnificación de momentos de la norma (`δns`) o la división de la barra.
+pub fn geometrica_pdelta_local(n: f64, l: f64) -> Mat12 {
+    let mut k = [[0.0; 12]; 12];
+    let c = n / l;
+    for d in [1, 2] {
+        k[d][d] = c;
+        k[d + 6][d + 6] = c;
+        k[d][d + 6] = -c;
+        k[d + 6][d] = -c;
+    }
+    k
+}
+
+/// Matriz geométrica consistente de la barra espacial en ejes locales
+/// (McGuire, Gallagher y Ziemian, op. cit., §9.3, ec. 9.18), para el axil `n`
+/// (positivo en tracción), la longitud `l`, el área `a` y el momento polar
+/// `ip = Iy + Iz`.
+///
+/// Sale de las funciones de forma cúbicas de la flexión (ec. 9.14 en cada
+/// plano), lineales del axil (ec. 9.9) y de la torsión (ec. 9.17). Incluye la
+/// curvatura de la barra (P-δ) y converge a la carga de Euler al dividir la
+/// barra. En el plano `x`–`z` los términos que acoplan `w` con `θy` cambian de
+/// signo, como en la rigidez elástica ([`rigidez_local_3d`]).
+pub fn geometrica_consistente_local(n: f64, l: f64, a: f64, ip: f64) -> Mat12 {
+    let mut k = [[0.0; 12]; 12];
+    let c = n / l;
+    // Axil (ec. 9.9) y torsión con Ip/A (ec. 9.17).
+    for (p, q, s) in [(0, 0, 1.0), (0, 6, -1.0), (6, 0, -1.0), (6, 6, 1.0)] {
+        k[p][q] = s * c;
+        k[p + 3][q + 3] = s * c * ip / a;
+    }
+    // Flexión (ec. 9.14) en orden (v1, θ1, v2, θ2).
+    let kb = [
+        [6.0 / 5.0, l / 10.0, -6.0 / 5.0, l / 10.0],
+        [l / 10.0, 2.0 * l * l / 15.0, -l / 10.0, -l * l / 30.0],
+        [-6.0 / 5.0, -l / 10.0, 6.0 / 5.0, -l / 10.0],
+        [l / 10.0, -l * l / 30.0, -l / 10.0, 2.0 * l * l / 15.0],
+    ];
+    let gdl_xy = [1, 5, 7, 11];
+    let gdl_xz = [2, 4, 8, 10];
+    let signo_xz = [1.0, -1.0, 1.0, -1.0];
+    for p in 0..4 {
+        for q in 0..4 {
+            k[gdl_xy[p]][gdl_xy[q]] = c * kb[p][q];
+            k[gdl_xz[p]][gdl_xz[q]] = signo_xz[p] * signo_xz[q] * c * kb[p][q];
+        }
+    }
+    k
+}
+
+/// Suma a `k` (nudos, ejes globales) la parte geométrica de los brazos rígidos
+/// para el axil `n` de la barra (positivo en tracción).
+///
+/// El momento que un brazo `r` pasa al nudo es `r × F`; al girar el nudo un `θ`,
+/// el brazo pasa a `r + θ × r` y aparece `(θ × r) × F`. Con la componente del
+/// brazo sobre el eje `e` de la barra (`a`, hacia el otro extremo) y `F` el axil,
+/// queda `n·a·(I - e eᵀ) θ` en cada extremo: el P-Δ del brazo, que hace que una
+/// columna con zonas rígidas cumpla el equilibrio deformado en toda su altura.
+/// La componente transversal del brazo no aporta (con el axil solo cambia el
+/// momento por el giro alrededor del eje, que se desprecia).
+pub fn sumar_geometrica_brazos(k: &mut Mat12, brazos: &[[f64; 3]; 2], ejes: &Rot, n: f64) {
+    let e = ejes[0];
+    for (extremo, r) in brazos.iter().enumerate() {
+        let proyeccion: f64 = r.iter().zip(&e).map(|(x, y)| x * y).sum();
+        let a = if extremo == 0 {
+            proyeccion
+        } else {
+            -proyeccion
+        };
+        if a == 0.0 {
+            continue;
+        }
+        let o = 6 * extremo + 3;
+        for p in 0..3 {
+            for q in 0..3 {
+                let identidad = if p == q { 1.0 } else { 0.0 };
+                k[o + p][o + q] += n * a * (identidad - e[p] * e[q]);
+            }
+        }
+    }
+}
+
 /// `{v_local} = [T]{v_global}` con `[T] = diag(λ, λ, λ, λ)`.
 pub fn a_local_3d(r: &Rot, g: &Vec12) -> Vec12 {
     let mut out = [0.0; 12];
@@ -339,6 +432,9 @@ pub struct BarraAnalisis3d {
     pub brazos: [[f64; 3]; 2],
     pub liberados: Vec<usize>,
     pub retenidos: Vec<usize>,
+    /// Axil (positivo en tracción) de la matriz geométrica P-Δ sumada a `k`
+    /// ([`geometrica_pdelta_local`]); cero en el análisis lineal.
+    pub axil_geometrico: f64,
     krr_inv: Vec<Vec<f64>>,
 }
 
@@ -352,7 +448,22 @@ impl BarraAnalisis3d {
     /// Ziemian, op. cit., cap. 5; la misma que la barra plana con 12 GDL):
     /// `k_c = k_cc - k_cr k_rr⁻¹ k_rc`.
     pub fn new(barra: &Barra3d, l: f64, ejes: Rot) -> Resultado<Self> {
-        let k = rigidez_local_3d(barra.e, barra.g, barra.a, barra.iy, barra.iz, barra.j, l);
+        Self::con_axil_geometrico(barra, l, ejes, 0.0)
+    }
+
+    /// Como [`Self::new`], con la matriz geométrica P-Δ del axil `n`
+    /// ([`geometrica_pdelta_local`]) sumada a la rigidez elástica antes de
+    /// condensar. Con `n = 0` es exactamente [`Self::new`].
+    pub fn con_axil_geometrico(barra: &Barra3d, l: f64, ejes: Rot, n: f64) -> Resultado<Self> {
+        let mut k = rigidez_local_3d(barra.e, barra.g, barra.a, barra.iy, barra.iz, barra.j, l);
+        if n != 0.0 {
+            let kg = geometrica_pdelta_local(n, l);
+            for p in 0..12 {
+                for q in 0..12 {
+                    k[p][q] += kg[p][q];
+                }
+            }
+        }
         let liberados: Vec<usize> = (0..12).filter(|&d| barra.liberaciones[d]).collect();
         let retenidos: Vec<usize> = (0..12).filter(|&d| !barra.liberaciones[d]).collect();
         let krr: Vec<Vec<f64>> = liberados
@@ -397,7 +508,10 @@ impl BarraAnalisis3d {
             }
         }
         let brazos = [barra.brazo_i, barra.brazo_j];
-        let k_global = matriz_a_nudos(&brazos, &rigidez_a_global_3d(&ejes, &k_cond));
+        let mut k_global = matriz_a_nudos(&brazos, &rigidez_a_global_3d(&ejes, &k_cond));
+        if n != 0.0 {
+            sumar_geometrica_brazos(&mut k_global, &brazos, &ejes, n);
+        }
         Ok(BarraAnalisis3d {
             l,
             ejes,
@@ -411,6 +525,7 @@ impl BarraAnalisis3d {
             brazos,
             liberados,
             retenidos,
+            axil_geometrico: n,
             krr_inv,
         })
     }
@@ -424,6 +539,21 @@ impl BarraAnalisis3d {
     /// Fuerzas de extremo en ejes locales llevadas a los nudos, en globales.
     pub fn local_a_nudos(&self, f: &Vec12) -> Vec12 {
         a_nudos(&self.brazos, &a_global_3d(&self.ejes, f))
+    }
+
+    /// Fuerzas en los nudos (globales) de la barra con fuerzas de extremo `f`
+    /// (locales) y desplazamientos de nudos `ug`: [`Self::local_a_nudos`] más, en
+    /// segundo orden, el momento P-Δ de los brazos ([`sumar_geometrica_brazos`]).
+    pub fn equilibrio_en_nudos(&self, f: &Vec12, ug: &Vec12) -> Vec12 {
+        let mut fg = self.local_a_nudos(f);
+        if self.axil_geometrico != 0.0 {
+            let mut kb = [[0.0; 12]; 12];
+            sumar_geometrica_brazos(&mut kb, &self.brazos, &self.ejes, self.axil_geometrico);
+            for (p, fila) in kb.iter().enumerate() {
+                fg[p] += fila.iter().zip(ug).map(|(k, u)| k * u).sum::<f64>();
+            }
+        }
+        fg
     }
 
     /// Cargas equivalentes condensadas (ejes locales): `F_c - k_cr k_rr⁻¹ F_r`.

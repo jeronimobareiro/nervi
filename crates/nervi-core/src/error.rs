@@ -38,6 +38,19 @@ impl Gdl {
         }
     }
 
+    /// Posición del GDL en el orden `[ux, uy, uz, rx, ry, rz]` del pórtico
+    /// espacial: la inversa de [`Gdl::desde_indice_3d`].
+    pub fn indice_3d(self) -> usize {
+        match self {
+            Gdl::Ux => 0,
+            Gdl::Uy => 1,
+            Gdl::Uz => 2,
+            Gdl::Rx => 3,
+            Gdl::Ry => 4,
+            Gdl::Rz => 5,
+        }
+    }
+
     /// `true` si es una traslación.
     pub fn es_traslacion(self) -> bool {
         matches!(self, Gdl::Ux | Gdl::Uy | Gdl::Uz)
@@ -109,6 +122,10 @@ pub enum ErrorNervi {
     MalCondicionada { condicion: f64 },
     /// Error numérico inesperado al resolver.
     Numerico(String),
+    /// En el análisis de segundo orden, la estructura pierde la estabilidad con
+    /// las cargas de una combinación: la rigidez con la matriz geométrica deja de
+    /// ser definida positiva (la carga supera la crítica de pandeo).
+    Inestabilidad(String),
 }
 
 impl fmt::Display for ErrorNervi {
@@ -145,6 +162,7 @@ impl fmt::Display for ErrorNervi {
                  y revisar unidades y secciones"
             ),
             ErrorNervi::Numerico(m) => write!(f, "error numérico: {m}"),
+            ErrorNervi::Inestabilidad(m) => write!(f, "inestabilidad de segundo orden: {m}"),
         }
     }
 }

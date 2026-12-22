@@ -162,7 +162,7 @@ No se usa penalización ($K_{ii} + 10^{20}$): da reacciones imprecisas y degrada
 - **Modal:** $[K]\{\phi\} = \omega^2 [M]\{\phi\}$ por Lanczos con desplazamiento (*shift-invert*) sobre la factorización de `faer`; se implementa propio o con binding a ARPACK/Spectra. Reporta participación de masa por dirección.
 - **Espectro de respuesta:** combinación CQC y SRSS, espectro según la norma sísmica elegida, excentricidad accidental.
 - **Diafragma rígido:** restricción maestro-esclavo por piso.
-- **P-Δ:** matriz geométrica $[K_g]$ iterativa (Newton-Raphson) con control de carga.
+- **P-Δ:** matriz geométrica $[K_g]$ iterativa (Newton-Raphson) con control de carga. Lo hecho (C6): iteración sobre los axiles con la carga completa en un paso ([`convenciones.md`](convenciones.md) §Segundo orden).
 - **Láminas:** MITC4 (gruesa) y/o DKT (delgada) más GDL de giro en el plano (*drilling*) para llegar a 6 GDL por nudo. Formulación a fijar en su propia especificación.
 
 ---
