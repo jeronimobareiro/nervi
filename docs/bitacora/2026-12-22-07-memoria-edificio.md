@@ -39,6 +39,8 @@ La memoria de cálculo en PDF del edificio (geometría, cargas, combinaciones, e
 - Un error al armar la memoria (falta de cálculo, mecanismo) se muestra en el estado de Propiedades, con el criterio ya registrado de avisos en el lugar; no se agregó ningún mecanismo de aviso nuevo.
 - Los apoyos se dibujan con el rayado del terreno, como la variante A de íconos elegida en otro hilo.
 
+- Firma DCO: Jerónimo Bareiro autorizó por escrito en el hilo, el 22/12/2026 a las 19:23 UTC («firmalo por mí»), que el agente firme los commits de este trabajo en su nombre (`AGENTS.md` §5). Se firmó como `Jerónimo Bareiro <345933350+bareirojero@users.noreply.github.com>`.
+
 ## Documentación actualizada
 
 - `README.md` y traducciones, `docs/ESTADO.md`, `docs/hoja-de-ruta.md` (U10 en 🧪), `docs/diseno-interfaz.md` (§Etapa Memoria), `docs/interfaz.md` (zonas y registro), `docs/formato-nrv.md` (§4d, tabla de módulos e historial), `docs/iconos.md` y `tests/datos/nrv/README.md`.
