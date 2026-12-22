@@ -62,18 +62,27 @@ from .edificio import EstadoEdificio, _caja, _medida, _nivel, _nombre_libre, _se
 #: Íconos del catálogo que usa la ventana (``docs/iconos.md``).
 ICONOS = (
     "columnas",
-    "empotramiento",
-    "apoyo_articulado",
-    "resorte",
+    "vinculo_empotrado",
+    "vinculo_articulado",
+    "vinculo_elastico",
+    "base_continua",
+    "base_articulada",
+    "cabeza_continua",
+    "cabeza_articulada",
     "seccion_rectangular",
     "seccion_circular",
     "copiar",
 )
 #: Vínculos en la base, en el orden de los botones: (valor del .nrv, nombre, ícono).
 VINCULOS = (
-    ("empotrado", "Empotrada", "empotramiento"),
-    ("articulado", "Articulada", "apoyo_articulado"),
-    ("elastico", "Elástica", "resorte"),
+    ("empotrado", "Empotrada", "vinculo_empotrado"),
+    ("articulado", "Articulada", "vinculo_articulado"),
+    ("elastico", "Elástica", "vinculo_elastico"),
+)
+#: Extremos de la columna (U5): clave del ``.nrv``, nombre e íconos (continua, articulada).
+EXTREMOS_COLUMNA = (
+    ("articulada_base", "Base", ("base_continua", "base_articulada")),
+    ("articulada_cabeza", "Cabeza", ("cabeza_continua", "cabeza_articulada")),
 )
 #: Resortes del apoyo elástico, en el orden de ``fisico.json`` (kN/m y kN·m/rad).
 RESORTES = ("kx", "ky", "kz", "krx", "kry", "krz")
@@ -163,7 +172,16 @@ class DatosColumna:
         """Toma de la columna ``otra`` el ángulo, el material, el vínculo, los datos
         para el diseño y la sección de cada entrepiso que las dos tienen."""
         o = DatosColumna(self.mf, otra)
-        for clave in ("angulo", "material", "apoyo", "resortes", "pandeo", "recubrimiento"):
+        for clave in (
+            "angulo",
+            "material",
+            "apoyo",
+            "resortes",
+            "articulada_base",
+            "articulada_cabeza",
+            "pandeo",
+            "recubrimiento",
+        ):
             if clave in o.columna:
                 self.columna[clave] = copy.deepcopy(o.columna[clave])
             elif clave != "material":
@@ -198,6 +216,8 @@ class DatosColumna:
                 "material",
                 "apoyo",
                 "resortes",
+                "articulada_base",
+                "articulada_cabeza",
                 "pandeo",
                 "recubrimiento",
                 "fijo",
@@ -346,6 +366,13 @@ class Alzado(QWidget):
             p.drawText(QRectF(-40, -8, 80, 16), Qt.AlignCenter, f"{h:.2f}")
             p.restore()
         self._apoyo(p, cx, y_de(z0))
+        # Articulaciones (U5): rótula hueca dentro de la columna, junto al extremo.
+        p.setPen(QPen(QColor(estilo.TEXTO), 1.5))
+        p.setBrush(QColor(estilo.PANEL))
+        if d.columna.get("articulada_base"):
+            p.drawEllipse(QPointF(cx, y_de(niveles[0]) - 7), 5, 5)
+        if d.columna.get("articulada_cabeza"):
+            p.drawEllipse(QPointF(cx, y_de(niveles[-1]) + 7), 5, 5)
         self._planta(p, QRectF(12, self.height() - alto_planta, self.width() - 24, alto_planta))
         p.end()
 
@@ -544,6 +571,31 @@ class DialogoColumna(QDialog):
         f.addWidget(self.lbl_vinculo)
         capa.addWidget(_caja("Vínculo en la base", f))
 
+        # Extremos (U5): continuo o articulado en la base y en la cabeza.
+        f = QFormLayout()
+        f.setHorizontalSpacing(14)
+        f.setVerticalSpacing(8)
+        self.extremos: dict[str, dict[bool, QPushButton]] = {}
+        for clave, nombre, iconos_ in EXTREMOS_COLUMNA:
+            grupo = QWidget(objectName="grupo")
+            g = QHBoxLayout(grupo)
+            g.setContentsMargins(2, 2, 2, 2)
+            g.setSpacing(2)
+            botones: dict[bool, QPushButton] = {}
+            for articulada, texto, icono in (
+                (False, "Continua", iconos_[0]),
+                (True, "Articulada", iconos_[1]),
+            ):
+                b = QPushButton(texto, objectName="segmento", checkable=True)
+                b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
+                b.setAutoExclusive(True)
+                b.clicked.connect(lambda _=False, c=clave, a=articulada: self._extremo(c, a))
+                g.addWidget(b)
+                botones[articulada] = b
+            self.extremos[clave] = botones
+            f.addRow(nombre, grupo)
+        capa.addWidget(_caja("Extremos", f))
+
         f = QFormLayout()
         f.setHorizontalSpacing(14)
         f.setVerticalSpacing(8)
@@ -694,6 +746,8 @@ class DialogoColumna(QDialog):
         self.vinculos[apoyo].setChecked(True)
         for s, k in zip(self.resortes, c.get("resortes") or [0.0] * 6, strict=True):
             s.setValue(k)
+        for clave, botones in self.extremos.items():
+            botones[bool(c.get(clave))].setChecked(True)
         pandeo = c.get("pandeo")
         for w, k in zip(self.pandeo, pandeo or ("", ""), strict=True):
             w.setText("" if k == "" else f"{k:g}")
@@ -807,6 +861,13 @@ class DialogoColumna(QDialog):
         if valor == "elastico" and not c.get("resortes"):
             c["resortes"] = [s.value() for s in self.resortes]
         self._vinculo_visible()
+
+    def _extremo(self, clave: str, articulada: bool) -> None:
+        if articulada:
+            self.datos.columna[clave] = True
+        else:
+            self.datos.columna.pop(clave, None)
+        self.alzado.update()
 
     def _resortes(self) -> None:
         if not self._llenando and self.datos.columna.get("apoyo") == "elastico":
