@@ -1013,6 +1013,11 @@ class Proyecto:
         propias = self.edificio.get("combinaciones")
         if propias is not None:
             return {c["nombre"]: dict(c["factores"]) for c in propias}
+        return self.combinaciones_norma_edificio()
+
+    def combinaciones_norma_edificio(self) -> dict[str, dict[str, float]]:
+        """Las combinaciones que genera la norma de cargas del proyecto para los casos
+        del edificio, aunque el edificio tenga las suyas (para partir de ellas)."""
         from . import normas
         from .idealizacion import combinaciones
 

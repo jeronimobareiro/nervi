@@ -29,7 +29,7 @@ Mostrar en la etapa Cálculo los esfuerzos del segundo plano local de cada barra
 
 ## Documentación actualizada
 
-- `docs/ESTADO.md` (visor 3D y cantidad de íconos: 178, 110 en uso), `docs/interfaz.md` (zona 2 y zona 6 en Cálculo), `docs/diseno-interfaz.md` (columnas de *Por elemento*), `docs/iconos.md` y su lámina, `docs/hoja-de-ruta.md` (U6 en curso). README y sitio no cambian: no dicen nada de los planos locales.
+- `docs/ESTADO.md` (visor 3D y cantidad de íconos: 191, 120 en uso), `docs/interfaz.md` (zona 2 y zona 6 en Cálculo), `docs/diseno-interfaz.md` (columnas de *Por elemento*), `docs/iconos.md` y su lámina, `docs/hoja-de-ruta.md` (U6 en curso). README y sitio no cambian: no dicen nada de los planos locales.
 
 - Firma DCO: el 22/12/2026 a las 19:42 UTC, Jerónimo Bareiro autorizó por escrito en el hilo («firmalo por mí») que el agente firme en su nombre los commits de este trabajo (`AGENTS.md` §3.5). Se firmó como `Jerónimo Bareiro <345933350+bareirojero@users.noreply.github.com>`.
 

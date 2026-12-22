@@ -50,6 +50,8 @@ SECCIONES_PORTICO = {
 CONTROLES_BARRA = {
     # Calco (Idea 5, M30): el DXF detrás de la planta se ve y engancha donde se dibuja.
     MODELO: ("calco",),
+    # Combinaciones del edificio (U5): botón que abre su ventana emergente.
+    CARGAS: ("combinaciones",),
     DIMENSIONAMIENTO: ("norma",),
 }
 #: Tablas del edificio en cada etapa que se edita.
@@ -71,7 +73,7 @@ TABLAS_EDIFICIO = {
 #: Ventanas emergentes de cada etapa que se abren desde un elemento (zona 10 de
 #: ``docs/interfaz.md``). ``"columna"``: la ventana *Columna* de la Idea 6, con doble
 #: clic sobre una columna de la planta o *Columna completa…* de Propiedades.
-EMERGENTES = {MODELO: ("columna",)}
+EMERGENTES = {MODELO: ("columna",), CARGAS: ("combinaciones",)}
 #: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas. Las de
 #: superficie de pisos y losas (D, L, Lr, S), el viento de cada piso (Wx, Wy) y el
 #: empuje de suelo de los muros (H y el lado del suelo), issue #150.
@@ -97,9 +99,12 @@ def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[
     return [f for clave in claves for f in filas if f.clave == clave]
 
 
-def filas_cargas(mf, piso: int | None, combinaciones=None, norma: str = "") -> list[arbol.Fila]:
+def filas_cargas(
+    mf, piso: int | None, combinaciones=None, norma: str = "", propias: bool = False
+) -> list[arbol.Fila]:
     """Panel *Cargas* de un edificio: casos, cargas por piso, losas del piso que se ve,
-    combinaciones (las de la norma de cargas ``norma``) y variables del proyecto."""
+    combinaciones (las de la norma de cargas ``norma`` o, con ``propias``, las del
+    proyecto) y variables del proyecto."""
     from .. import normas
     from ..idealizacion import casos_de
     from ..idealizacion import combinaciones as generar
@@ -140,11 +145,11 @@ def filas_cargas(mf, piso: int | None, combinaciones=None, norma: str = "") -> l
     losas = mf.en_piso(piso)["losas"] if piso is not None else []
     s.append(F("losas", "Losas del piso", grupo=True, cantidad=len(losas)))
     for losa in losas:
-        propias = [k for k in COLUMNAS_CARGA if losa.get(k) is not None]
+        con_cargas = any(losa.get(k) is not None for k in COLUMNAS_CARGA)
         nombre = losa.get("nombre") or f"L{losa['id']}"
-        s.append(F("losas", nombre, "propias" if propias else "del piso", ref=losa["id"]))
+        s.append(F("losas", nombre, "propias" if con_cargas else "del piso", ref=losa["id"]))
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
-    s += [F("combinaciones", nombre, norma) for nombre in combinaciones]
+    s += [F("combinaciones", nombre, "propia" if propias else norma) for nombre in combinaciones]
     s.append(F("preferencias", "Variables del proyecto", grupo=True, cantidad=2))
     s += [
         F("preferencias", "Unidades", f"{mf.longitud} · kN · MPa"),
