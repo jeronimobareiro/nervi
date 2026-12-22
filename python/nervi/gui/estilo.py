@@ -484,6 +484,7 @@ QLabel#mal {{ color: {t.negativo}; }}
 QListWidget#apartados {{ background: {t.panel}; border: 0; border-right: 1px solid {t.borde}; padding: 8px; }}
 QListWidget#apartados::item {{ padding: 6px 10px; border-radius: {rc}px; }}
 QWidget#pagina_ajustes {{ background: {t.fondo}; }}
+QScrollArea#paginas, QWidget#paginas {{ background: {t.fondo}; border: none; }}
 QWidget#caja_ajustes {{ background: {t.panel}; border: 1px solid {t.borde}; border-radius: {r}px; }}
 QWidget#pie_ajustes {{ background: {t.panel}; border-top: 1px solid {t.borde}; }}
 

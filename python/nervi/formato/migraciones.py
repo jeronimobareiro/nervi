@@ -108,12 +108,19 @@ def historial_1_a_2(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def proyecto_1_a_2(datos: Datos) -> Datos:
+    """``proyecto`` 1 → 2: la versión 2 solo suma la clave opcional ``memoria``
+    (capítulos quitados de la memoria, U10). Un ``proyecto.json`` 1 ya es válido como 2
+    y no cambia."""
+    return dict(datos)
+
+
 #: módulo -> versión de origen -> función que lleva a la versión siguiente.
 MIGRACIONES: dict[str, dict[int, Migracion]] = {
     "modelo": {},
     "diseno": {1: diseno_1_a_2, 2: diseno_2_a_3},
     "dinamica": {},
-    "proyecto": {},
+    "proyecto": {1: proyecto_1_a_2},
     "historial": {1: historial_1_a_2},
     "fisico": {
         1: fisico_1_a_2,

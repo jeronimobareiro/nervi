@@ -166,7 +166,8 @@ _LISTA = (
         "Exportar",
         "Archivo y edición",
         '<path d="M12 14V3"/><path d="M8 7l4-4 4 4"/>' + _BANDEJA,
-        "Menú Archivo: IFC, DXF, PDF (#29, #95, #98)",
+        "Etapa Memoria: exportar el PDF (U10); más adelante IFC y DXF (#29, #95, #98)",
+        en_uso=True,
     ),
     _I(
         "imprimir",
@@ -174,7 +175,8 @@ _LISTA = (
         "Archivo y edición",
         '<path d="M7 9V3h10v6"/><path d="M7 17H4.5A1.5 1.5 0 0 1 3 15.5v-5A1.5 1.5 0 0 1 4.5 9h15'
         'a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17"/><path d="M7 14h10v7H7z"/>',
-        "Memoria y láminas (#28, #95)",
+        "Etapa Memoria: abrir el PDF para imprimirlo (U10); láminas (#95)",
+        en_uso=True,
     ),
     _I(
         "deshacer",
@@ -1382,7 +1384,7 @@ _LISTA = (
         "Memoria de cálculo",
         "Documentos e intercambio",
         _HOJA + '<path d="M8.5 12.5h7M8.5 16h7M8.5 9h2.5"/>',
-        "Etapa Memoria (apagada hasta la Fase 4); memoria PDF (#28)",
+        "Etapa Memoria (U10, 22/12/2026); memoria PDF (#28)",
         en_uso=True,
     ),
     _I(

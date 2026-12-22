@@ -190,7 +190,7 @@ Decidido el 28/11/2026 con muestras en los dos temas (entrada [2026-11-28-11](bi
 
 Decidido el 01/12/2026 con el esquema de la arquitectura y una maqueta en los dos temas (entrada [2026-12-01-01](bitacora/2026-12-01-01-etapas-de-trabajo.md)): la pantalla se ordena por la instancia del trabajo, no por el tipo de panel.
 
-- **Cuatro etapas** (`gui.etapas`, sin Qt; la ventana las aplica en `Ventana._aplicar_etapa`): *Modelo › Cargas › Cálculo › Dimensionamiento*, con *Memoria* apagada hasta la Fase 4. Ctrl+1 a Ctrl+4 (también en el buscador, *Ir a …*). Las antiguas *Geometría*, *Análisis*, *Resultados* y *Diseño* pasan a *Modelo*, *Cálculo* (análisis y resultados juntos) y *Dimensionamiento*. Una etapa con datos al día lleva ✓ en su nombre.
+- **Cinco etapas** (`gui.etapas`, sin Qt; la ventana las aplica en `Ventana._aplicar_etapa`): *Modelo › Cargas › Cálculo › Dimensionamiento › Memoria*. *Memoria* se encendió el 22/12/2026 (U10, ver [Etapa Memoria](#etapa-memoria)). Ctrl+1 a Ctrl+5 (también en el buscador, *Ir a …*). Las antiguas *Geometría*, *Análisis*, *Resultados* y *Diseño* pasan a *Modelo*, *Cálculo* (análisis y resultados juntos) y *Dimensionamiento*. Una etapa con datos al día lleva ✓ en su nombre.
 - **Se edita en dos.** *Modelo* y *Cargas* editan; en *Cálculo* y *Dimensionamiento* un clic solo elige: la planta y la vista 2D no borran con Supr, las propiedades son texto y la barra de dibujo no se ve.
 - **Qué cambia con la etapa:**
 
@@ -206,6 +206,17 @@ Decidido el 01/12/2026 con el esquema de la arquitectura y una maqueta en los do
 - **Solo íconos** (pedido del 01/12/2026, con la maqueta aprobada el mismo día): los botones de la fila superior y de las barras contextual y de dibujo no llevan palabras. El nombre va en la ayuda emergente y en el nombre accesible (`ventana._solo_icono`); las etiquetas tenues (*Vista*, *Planta*, *Diagrama*, *Combinación*, *Caso*, *Dibujar*, *Enganche*) se quitan y los desplegables dicen lo suyo al pasar el mouse. En la fila de etapas, cada una es su ícono (`etapas.ICONOS`: `modelo`, `cargas_planta`, `momento_flector`, `armadura`, `memoria`), separadas por `·`; la activa suma su nombre y las que están al día, un ✓. Buscar es la lupa y Calcular el triángulo en `sobre_primario` sobre el botón `primario`. Íconos nuevos del catálogo: los cinco enganches (`enganche_grilla`, `enganche_ejes`, `enganche_extremos`, `enganche_medio`, `enganche_cruces`), `orto`, `proyeccion_paralela`, `proyeccion_perspectiva`, `valores` y `dimensionar` (reservado para el dimensionamiento del edificio).
 - **Cada etapa recuerda su vista** (planta, frente o 3D) mientras el proyecto no cambie de tipo; la primera vez, el edificio entra a *Cálculo* en 3D isométrica.
 - Calcular (F5) pasa a *Cálculo*, Diseñar a *Dimensionamiento*, y elegir una herramienta de dibujo pasa a la etapa que la tiene. *Revisión* y *Dinámica* son pestañas de *Cálculo*.
+
+### Etapa Memoria
+
+Encendida el 22/12/2026 (U10, muestra aprobada «con vista previa»; entrada [2026-12-22-07](bitacora/2026-12-22-07-memoria-edificio.md)). Es la última etapa y no edita el modelo: muestra la memoria de cálculo tal como sale en el PDF.
+
+- **Lienzo:** las páginas del PDF, una debajo de otra, dibujadas con pypdfium2 (`gui.memoria.VistaPaginas`, objeto `paginas`) sobre el fondo del tema; cada página es blanca con sombra de borde y la que se eligió en el árbol lleva el borde en el acento. No hay barra de dibujo, selector de vista ni panel inferior: al salir de la etapa la ventana los repone como estaban.
+- **Árbol (*Capítulos*):** los capítulos y subcapítulos del índice del PDF. Un clic lleva a su página; la casilla de cada capítulo lo incluye o lo excluye y se guarda en el módulo `proyecto` del `.nrv` (`memoria.excluir`, versión 2); como la carátula, no suma un paso de Ctrl+Z.
+- **Propiedades:** la carátula (nombre, autor, fecha, revisión; se guardan al salir del campo) y el estado: páginas, normas, elementos que no cumplen y el aviso de módulo experimental del dimensionamiento.
+- **Barra contextual:** *Abrir PDF* (ícono `imprimir`, abre el PDF de la vista previa en el visor del sistema) y *Exportar memoria* (ícono `exportar`, botón `primario`, guarda el PDF donde se elija; Ctrl+P sigue funcionando desde cualquier etapa).
+- **Cuándo se rehace:** al entrar en la etapa y, mientras se está en ella, 400 ms después de que cambien el modelo, los resultados, el diseño, la dinámica o los datos de la memoria. Si falta calcular, la memoria del edificio calcula con la envolvente y diseña (salvo que se excluya *Dimensionamiento*); un error del cálculo se muestra en el estado, sin ventana emergente.
+- **Contenido del edificio** (`memoria.edificio.memoria_edificio`): alcance, geometría (pisos, una planta por cada planta distinta con ejes, losas, huecos, muros, vigas y columnas, y las que no cumplen en rojo; axonometría; tablas de elementos), materiales, cargas (con el control de equilibrio ΣR = Σcargas por caso), combinaciones, modelo de cálculo, resultados (derivas, reacciones por combinación, pórticos por eje con la envolvente y esfuerzos por elemento) y dimensionamiento (resumen, vigas, columnas y verificaciones detalladas de los elementos que no cumplen más un ejemplo de cada tipo).
 
 ### Paneles acoplables
 

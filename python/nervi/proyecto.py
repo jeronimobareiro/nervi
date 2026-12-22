@@ -299,7 +299,8 @@ class Proyecto:
 
     #: Eventos que puede avisar un proyecto, en el orden de :meth:`_reiniciar`.
     #: ``"historial"`` avisa que cambió lo que se puede deshacer o rehacer, o las
-    #: propuestas pendientes.
+    #: propuestas pendientes; ``"memoria"``, que cambiaron los datos de la carátula o
+    #: los capítulos que lleva la memoria.
     EVENTOS = (
         "archivo",
         "modelo",
@@ -311,6 +312,7 @@ class Proyecto:
         "fisico",
         "calco",
         "armados",
+        "memoria",
     )
 
     def __init__(self, doc: formato.Documento | None = None, **kwargs) -> None:
@@ -427,6 +429,7 @@ class Proyecto:
         self._avisar("fisico")
         self._avisar("calco")
         self._avisar("armados")
+        self._avisar("memoria")
 
     # --- Edición -----------------------------------------------------------------
     @property
@@ -653,10 +656,30 @@ class Proyecto:
         """Reemplaza los datos del proyecto. Lanza ``FormatoError`` si no son válidos.
         Sin ningún dato el módulo deja de guardarse."""
         formato.proyecto.validar(nuevo)
-        vacio = not nuevo["datos"] and not nuevo.get("extensiones")
+        vacio = not nuevo["datos"] and not nuevo.get("extensiones") and not nuevo.get("memoria")
         self.doc.proyecto = None if vacio else nuevo
         self.modificado = True
         self._avisar("archivo")
+        self._avisar("memoria")
+
+    @property
+    def capitulos_excluidos(self) -> list[str]:
+        """Capítulos que se quitan de la memoria (``proyecto.json`` → ``memoria.excluir``,
+        claves de :data:`nervi.formato.proyecto.CAPITULOS`)."""
+        return formato.proyecto.excluidos(self.doc.proyecto)
+
+    def excluir_capitulos(self, excluir: list[str]) -> None:
+        """Cambia los capítulos que se quitan de la memoria. Lanza ``FormatoError`` si
+        alguno no es un capítulo."""
+        nuevo = formato.proyecto.con_excluidos(self.doc.proyecto, list(excluir))
+        if nuevo is not None:
+            formato.proyecto.validar(nuevo)
+        if nuevo == self.doc.proyecto:
+            return
+        self.doc.proyecto = nuevo
+        self.modificado = True
+        self._avisar("archivo")
+        self._avisar("memoria")
 
     # --- Modelo físico ------------------------------------------------------------------
     @property
@@ -1090,18 +1113,99 @@ class Proyecto:
             return None
         return next((r for r in self.resultados_diseno if r.elemento.barra == barra), None)
 
-    def memoria(self, datos_proyecto: dict[str, str] | None = None):
-        """Memoria de cálculo (``nervi.memoria.Memoria``) del proyecto abierto, con
-        los ``id`` de nudos y barras que ve el usuario. Calcula si hace falta."""
+    def _datos_caratula(self, datos_proyecto: dict[str, str] | None) -> dict[str, str]:
+        datos = {"Proyecto": self.ruta.stem if self.ruta else "Sin título"}
+        datos.update(formato.proyecto.para_caratula(self.doc.proyecto))
+        datos.update(datos_proyecto or {})
+        return datos
+
+    def memoria(self, datos_proyecto: dict[str, str] | None = None, completa: bool = False):
+        """Memoria de cálculo (``nervi.memoria.Memoria``) del proyecto abierto, sin los
+        capítulos de :attr:`capitulos_excluidos` (con ``completa=True``, con todos). En
+        un edificio, la de :func:`nervi.memoria.edificio.memoria_edificio`; en una
+        estructura de barras, la del pórtico plano con los ``id`` de nudos y barras que
+        ve el usuario. Calcula y dimensiona si hace falta."""
+        excluir = [] if completa else self.capitulos_excluidos
+        if self.es_edificio:
+            return self._memoria_edificio(datos_proyecto, excluir)
+        doc = self._memoria_portico(datos_proyecto)
+        if excluir:
+            from .memoria import CAPITULOS
+
+            titulos = {CAPITULOS[k] for k in excluir if k in CAPITULOS}
+            if "diseno" in excluir:
+                titulos.add("Diseño de hormigón armado")
+            if "dinamica" in excluir:
+                titulos.add("Análisis dinámico")
+            doc.capitulos = [c for c in doc.capitulos if c.titulo not in titulos]
+        return doc
+
+    def capitulos_memoria(self) -> list[tuple[str, str, list[str]]]:
+        """``(clave, título, subcapítulos)`` de cada capítulo que puede llevar la memoria
+        del proyecto, en orden, para la etapa *Memoria*. No calcula nada."""
+        from .memoria import CAPITULOS
+
+        if self.es_edificio:
+            from .memoria.edificio import CAPITULOS_EDIFICIO, SUBCAPITULOS
+
+            return [(k, t, list(SUBCAPITULOS.get(k, ()))) for k, t in CAPITULOS_EDIFICIO.items()]
+        salida: list[tuple[str, str, list[str]]] = [(k, t, []) for k, t in CAPITULOS.items()]
+        if self.doc.dinamica is not None:
+            salida.append(("dinamica", "Análisis dinámico", []))
+        if self.doc.diseno is not None:
+            salida.append(("diseno", "Diseño de hormigón armado", []))
+        return salida
+
+    def _memoria_edificio(self, datos_proyecto: dict[str, str] | None, excluir: list[str]):
+        from . import normas
+        from .design.proyecto import AVISO_EXPERIMENTAL
+        from .fisico import ModeloFisico
+        from .memoria.edificio import Normas, memoria_edificio
+
+        diseno = None
+        if "dimensionamiento" not in excluir:
+            # Dimensiona si hace falta; eso deja también el cálculo al día con la
+            # envolvente, que usan los diagramas por pórtico.
+            diseno = (
+                self.diseno_edificio
+                if self.diseno_edificio_al_dia and self.diseno_edificio is not None
+                else self.disenar_edificio()
+            )
+        res = self.resultados_edificio
+        combinaciones = self.combinaciones_edificio()
+        vigente = (
+            self.edificio_al_dia
+            and res is not None
+            and res.tiene_envolvente
+            and list(res.combinaciones) == list(combinaciones)
+            and all(res.factores(n) == f for n, f in combinaciones.items())
+        )
+        if not vigente:
+            self.calcular_edificio(envolvente=True)
+            res = self.resultados_edificio
+        if res is None:
+            raise ValueError("el edificio no tiene resultados")
+        activas = normas.activas(self.diseno)
+        return memoria_edificio(
+            ModeloFisico.desde_json(self.doc.fisico or {}),
+            self.modelo_calculo(),
+            res,
+            combinaciones,
+            Normas(activas["cargas"].titulo, activas["hormigon"].titulo),
+            diseno=diseno,
+            aviso_diseno=AVISO_EXPERIMENTAL,
+            datos_proyecto=self._datos_caratula(datos_proyecto),
+            excluir=excluir,
+        )
+
+    def _memoria_portico(self, datos_proyecto: dict[str, str] | None = None):
         from .memoria import memoria_de_calculo
 
         if not self.al_dia or self.resultados is None or self.indices is None:
             self.calcular()
         m = self.modelo
         modelo, res, indices = self._resolver_con_combinaciones()
-        datos = {"Proyecto": self.ruta.stem if self.ruta else "Sin título"}
-        datos.update(formato.proyecto.para_caratula(self.doc.proyecto))
-        datos.update(datos_proyecto or {})
+        datos = self._datos_caratula(datos_proyecto)
         u = m["unidades"]
         doc = memoria_de_calculo(
             modelo,

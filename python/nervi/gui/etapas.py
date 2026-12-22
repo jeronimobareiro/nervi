@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Etapas de trabajo de la ventana: Modelo › Cargas › Cálculo › Dimensionamiento.
+"""Etapas de trabajo de la ventana: Modelo › Cargas › Cálculo › Dimensionamiento › Memoria.
 
 La etapa elegida arriba manda sobre toda la ventana (``docs/diseno-interfaz.md``
 §Etapas): qué barra contextual, qué herramientas de dibujo, qué secciones del árbol,
@@ -12,19 +12,26 @@ la ventana (:mod:`nervi.gui.ventana`) las aplica.
 - **Cálculo**: el análisis y sus resultados (antes, Análisis y Resultados). No se
   edita: un clic elige.
 - **Dimensionamiento**: el diseño según norma. Tampoco se edita.
+- **Memoria**: la memoria de cálculo en PDF (U10): capítulos, páginas y carátula
+  (:mod:`nervi.gui.memoria`). Sin dibujo ni tablas.
 """
 
 from __future__ import annotations
 
 from . import arbol
 
-#: Nombre de cada etapa, en orden. *Memoria* llega con la Fase 4.
+#: Nombre de cada etapa, en orden. *Memoria* está encendida desde U10 (22/12/2026).
 ETAPAS = ("Modelo", "Cargas", "Cálculo", "Dimensionamiento", "Memoria")
 MODELO, CARGAS, CALCULO, DIMENSIONAMIENTO, MEMORIA = range(5)
 #: Ícono del catálogo (``nervi.gui.iconos``) de cada etapa.
 ICONOS = ("modelo", "cargas_planta", "momento_flector", "armadura", "memoria")
 #: Título del panel izquierdo según la etapa; en Modelo depende de si es un edificio.
-TITULOS_PANEL = {CARGAS: "Cargas", CALCULO: "Cálculo", DIMENSIONAMIENTO: "Dimensionamiento"}
+TITULOS_PANEL = {
+    CARGAS: "Cargas",
+    CALCULO: "Cálculo",
+    DIMENSIONAMIENTO: "Dimensionamiento",
+    MEMORIA: "Memoria",
+}
 
 #: Herramientas de la vista 2D del pórtico plano en cada etapa que se edita.
 HERRAMIENTAS_PORTICO = {

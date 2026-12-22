@@ -19,7 +19,8 @@ classifiers = [
 
 [project.optional-dependencies]
 # Interfaz de escritorio. PySide6 (Qt for Python) es LGPL-3.0, compatible con GPL-3.0.
-gui = ["PySide6-Essentials>=6.6", "reportlab>=4", "tomli>=2; python_version < '3.11'"]
+# pypdfium2 (Apache-2.0 / BSD-3-Clause): páginas de la memoria en la etapa Memoria (U10).
+gui = ["PySide6-Essentials>=6.6", "reportlab>=4", "pypdfium2>=4.30", "tomli>=2; python_version < '3.11'"]
 # Memoria de cálculo en PDF. ReportLab es BSD (compatible con GPL-3.0); tomli, MIT.
 memoria = ["reportlab>=4", "tomli>=2; python_version < '3.11'"]
 # Visor 3D (issue #30): PyVista y pyvistaqt (MIT) sobre VTK (BSD-3-Clause), compatibles con GPL-3.0.
@@ -34,6 +35,7 @@ dev = [
     "tomli>=2; python_version < '3.11'",
     "reportlab>=4",
     "pypdf>=4",  # BSD-3-Clause; solo para leer el texto de la memoria en las pruebas
+    "pypdfium2>=4.30",  # Apache-2.0 / BSD-3-Clause; etapa Memoria de la interfaz
     "mcp>=1.2,<3",  # MIT; pruebas del servidor MCP
 ]
 
@@ -64,7 +66,7 @@ strict_equality = true
 
 [[tool.mypy.overrides]]
 # Bibliotecas sin anotaciones de tipos; `nervi._core` es el módulo de Rust.
-module = ["nervi._core", "reportlab.*", "pyvista.*", "pyvistaqt.*", "vtk.*", "vtkmodules.*", "mcp.*"]
+module = ["nervi._core", "reportlab.*", "pypdfium2.*", "pyvista.*", "pyvistaqt.*", "vtk.*", "vtkmodules.*", "mcp.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
