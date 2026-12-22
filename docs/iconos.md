@@ -222,6 +222,8 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `momento_flector` | Momento flector | en uso | Diagramas de esfuerzos; etapa Cálculo |
 | `cortante` | Cortante | en uso | Diagramas de esfuerzos |
 | `axil` | Esfuerzo axil | en uso | Diagramas de esfuerzos |
+| `plano_xy` | Plano x-y local (Mz, Vy) | en uso | Diagramas del edificio en el plano x-y local; etapa Cálculo (U6) |
+| `plano_xz` | Plano x-z local (My, Vz) | en uso | Diagramas del edificio en el plano x-z local; etapa Cálculo (U6) |
 | `reacciones` | Reacciones | reservado | Resultados de apoyos |
 | `modal` | Modos de vibración | reservado | Análisis modal (#17) |
 | `espectro` | Espectro de respuesta | reservado | Espectro de respuesta (#18, #81) |

@@ -289,7 +289,8 @@ class PanelResultadosEdificio(QTabWidget):
                 ("N mín", r["N_min"][k], "kN"),
                 ("|Mz| máx", max(abs(r["Mz_max"][k]), abs(r["Mz_min"][k])), "kN·m"),
                 ("|My| máx", max(abs(r["My_max"][k]), abs(r["My_min"][k])), "kN·m"),
-                ("|V| máx", r["V_max"][k], "kN"),
+                ("|Vy| máx", max(abs(r["Vy_max"][k]), abs(r["Vy_min"][k])), "kN"),
+                ("|Vz| máx", max(abs(r["Vz_max"][k]), abs(r["Vz_min"][k])), "kN"),
                 ("T máx", max(abs(r["T_max"][k]), abs(r["T_min"][k])), "kN·m"),
             ]
         texto = [(n, f"{v:.2f} {u}".replace("-", "−")) for n, v, u in filas]
@@ -304,7 +305,7 @@ class PanelResultadosEdificio(QTabWidget):
             titulos += ["M der [kN·m]", "|V| máx [kN]"]
         else:
             titulos = [nombre, "Barras", "N base [kN]", "N mín [kN]", "|Mz| máx [kN·m]"]
-            titulos += ["|My| máx [kN·m]", "|V| máx [kN]", "T máx [kN·m]"]
+            titulos += ["|My| máx [kN·m]", "|Vy| máx [kN]", "|Vz| máx [kN]", "T máx [kN·m]"]
         self._ids = []
         if datos is None:
             self.por_elemento.poner(titulos, [])
@@ -340,7 +341,8 @@ class PanelResultadosEdificio(QTabWidget):
                         r["N_min"][k],
                         max(abs(r["Mz_max"][k]), abs(r["Mz_min"][k])),
                         max(abs(r["My_max"][k]), abs(r["My_min"][k])),
-                        r["V_max"][k],
+                        max(abs(r["Vy_max"][k]), abs(r["Vy_min"][k])),
+                        max(abs(r["Vz_max"][k]), abs(r["Vz_min"][k])),
                         max(abs(r["T_max"][k]), abs(r["T_min"][k])),
                     ]
                 )

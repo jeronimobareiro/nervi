@@ -534,6 +534,68 @@ def test_diagrama_del_edificio_es_el_de_cada_barra(edificio):
     assert len(deformada.deformada) == mc.n_barras and deformada.amplificacion > 0
 
 
+def test_diagramas_del_edificio_en_el_plano_x_z(edificio):
+    """U6: con el plano x-z se dibujan My y Vz sobre el eje z local, del lado de la
+    fibra traccionada (My positivo tracciona +z)."""
+    mf, mc, res, c = edificio
+    col = mc.barras_de("columnas", mf.lista("columnas")[0]["id"])[0]
+    d = c.diagrama(col)
+    for clave, esfuerzo in (("M", "My"), ("V", "Vz")):
+        e = escena3d.armar_edificio(mc, mf, res, c, clave, "calculo", plano="xz")
+        b = e.barras[col]
+        k = int(np.argmax(np.abs(d[esfuerzo])))
+        signo = 1 if d[esfuerzo][k] > 0 else -1
+        r = next(r for r in e.rellenos if r.barra == col and r.signo == signo)
+        np.testing.assert_allclose(r.eje[0], b.p_i + d["x"][0] * b.ejes[0], atol=1e-12)
+        desvio = r.borde[k] - r.eje[k]
+        assert desvio @ b.ejes[2] == pytest.approx(d[esfuerzo][k] * e.escala_diagrama)
+        assert abs(desvio @ b.ejes[1]) < 1e-12
+    # Las columnas llevan rótulos en x-z.
+    assert any(
+        abs(t.valor - d["My"][int(np.argmax(np.abs(d["My"])))]) < 1e-12
+        for t in escena3d.armar_edificio(mc, mf, res, c, "M", "calculo", plano="xz").etiquetas
+    )
+
+
+def test_portico_de_un_eje_con_la_flexion_en_su_plano(edificio):
+    """U6: el pórtico del eje 1 tiene solo sus barras; en las vigas el momento del
+    plano del pórtico es Mz y en las columnas el de su eje local más cercano a la
+    normal, con su signo, dibujado del lado traccionado y dentro del plano."""
+    mf, mc, res, c = edificio
+    normales = escena3d.ejes_portico(mf)
+    assert set(normales) == {str(e["nombre"]) for e in mf.lista("ejes")}
+    e = escena3d.armar_edificio(mc, mf, res, c, "M", "ambos", eje="1")
+    n = normales["1"]
+    eje = next(x for x in mf.lista("ejes") if x["nombre"] == "1")
+    origen = np.array([*eje["p1"], 0.0])
+    assert e.barras and e.visibles == {b.id for b in e.barras}
+    assert len(e.barras) < mc.n_barras
+    for b in e.barras:
+        assert abs((b.p_i - origen) @ n) < 1e-9 and abs((b.p_j - origen) @ n) < 1e-9
+    assert not e.losas and not e.diafragmas and len(e.ejes_proyecto) == 1
+    assert {r.barra for r in e.rellenos} <= e.visibles
+    for b in e.barras:
+        d = c.diagrama(b.id)
+        ny, nz = b.ejes[1] @ n, b.ejes[2] @ n
+        esperado = d["Mz"] if abs(nz) >= abs(ny) else d["My"]
+        k = int(np.argmax(np.abs(esperado)))
+        if abs(esperado[k]) < 1e-9:
+            continue
+        r = next(r for r in e.rellenos if r.barra == b.id and r.signo == np.sign(esperado[k]))
+        desvio = r.borde[k] - r.eje[k]
+        assert abs(desvio @ n) < 1e-12  # en el plano del pórtico
+        assert np.linalg.norm(desvio) == pytest.approx(abs(esperado[k]) * e.escala_diagrama)
+    # Vista de frente: eje 1 sobre X, eje A sobre Y.
+    assert escena3d.acimut_portico(n) == pytest.approx(0.0)
+    assert abs(escena3d.acimut_portico(normales["A"])) == pytest.approx(90.0)
+    deformada = escena3d.armar_edificio(mc, mf, res, c, "D", "calculo", eje="1")
+    assert len(deformada.deformada) == len(deformada.barras)
+    # Un eje que no está deja el edificio entero.
+    assert len(escena3d.armar_edificio(mc, mf, res, c, "M", "calculo", eje="Z").barras) == (
+        mc.n_barras
+    )
+
+
 def test_dibujar_el_edificio(pv, edificio):
     mf, mc, res, c = edificio
     from nervi.gui import vista3d
@@ -599,6 +661,18 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     assert w.escena.resaltadas == {k}
     w.barra_pulsada.emit(None)
     assert v.edificio.eleccion is None
+    # U6: plano x-z y pórtico de un eje.
+    assert v.grupo_plano.isVisible() and v.combo_portico.isVisible()
+    w.elegir_mostrar("calculo")
+    v.elegir_plano("xz")
+    assert w.plano == "xz" and "Momento My" in w.etiqueta.text()
+    assert v.combo_portico.count() == 1 + len(v.edificio.modelo().lista("ejes"))
+    v.elegir_portico("1")
+    assert w.eje == "1" and len(w.escena.barras) < mc.n_barras
+    assert not v.grupo_plano.isEnabled() and w.etiqueta.text().startswith("Pórtico 1")
+    v.elegir_portico("")
+    assert len(w.escena.barras) == mc.n_barras and v.grupo_plano.isEnabled()
+    v.elegir_plano("xy")
     # La brújula, en un edificio, siempre mira en 3D.
     v._vista_desde_brujula("-Y")
     assert v.vista_visible() == "3d"

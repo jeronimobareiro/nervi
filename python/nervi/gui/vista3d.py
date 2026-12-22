@@ -384,16 +384,31 @@ def _grilla_terreno(escena: escena3d.Escena, paso: float) -> list:
     return salida
 
 
-def leyenda(escena: escena3d.Escena, clave: str, nombre: str, unidades: dict) -> str:
+def leyenda(
+    escena: escena3d.Escena,
+    clave: str,
+    nombre: str,
+    unidades: dict,
+    plano: str = "",
+    eje: str = "",
+) -> str:
+    """Etiqueta del diagrama. En el edificio, ``plano`` (:data:`escena3d.PLANOS`)
+    agrega el esfuerzo local que se dibuja (``Mz``, ``My``…) y ``eje``, el pórtico."""
     u = {"f": unidades.get("fuerza", ""), "l": unidades.get("longitud", "")}
     if not nombre:
         return ""
+    lugar = f"Pórtico {eje} · " if eje else ""
     if clave == "D":
         if escena.amplificacion:
-            return f"Deformada × {escena.amplificacion:.4g} · {nombre}"
+            return f"{lugar}Deformada × {escena.amplificacion:.4g} · {nombre}"
         return f"Cargas · {nombre}"
     if escena.escala_diagrama:
-        return f"{escena3d.DIAGRAMAS[clave]} [{UNIDAD[clave].format(**u)}] · {nombre}"
+        simbolo = ""
+        if plano and not eje and clave != "N":
+            simbolo = " " + escena3d.ESFUERZO_PLANO[plano][clave]
+        return (
+            f"{lugar}{escena3d.DIAGRAMAS[clave]}{simbolo} [{UNIDAD[clave].format(**u)}] · {nombre}"
+        )
     return f"Cargas · {nombre}"
 
 
@@ -804,6 +819,10 @@ class Vista3D(QWidget):
 
         self.sesion = sesion
         self.diagrama = "M"
+        #: Plano local de los diagramas del edificio (:data:`escena3d.PLANOS`).
+        self.plano = "xy"
+        #: Eje del pórtico del edificio que se mira de frente; ``""``, todo el edificio.
+        self.eje = ""
         self.mostrar_valores = True
         #: Los diagramas de resultados se ven solo en la etapa Cálculo.
         self.ver_resultados = True
@@ -892,6 +911,27 @@ class Vista3D(QWidget):
         self.mostrar_cargas = activo
         self.actualizar()
 
+    def elegir_plano(self, plano: str) -> None:
+        """Plano local de los diagramas del edificio (:data:`escena3d.PLANOS`)."""
+        if plano in escena3d.PLANOS and plano != self.plano:
+            self.plano = plano
+            self.actualizar()
+
+    def elegir_eje(self, eje: str) -> None:
+        """Muestra solo el pórtico del eje ``eje`` del edificio, de frente; ``""``
+        vuelve al edificio entero, en isométrica."""
+        if eje == self.eje:
+            return
+        self.eje = eje
+        self.actualizar()
+        if not self.edificio or self.escena is None or not self.escena.nudos:
+            return
+        from ..fisico import ModeloFisico
+
+        normal = escena3d.ejes_portico(ModeloFisico.desde_json(self.sesion.fisico)).get(eje)
+        vista = (escena3d.acimut_portico(normal), 0.0) if normal is not None else "isometrica"
+        self.animar_a(self.encuadre(vista))
+
     def mostrar_edificio(self, activo: bool) -> None:
         """Pasa a mostrar el edificio (``True``) o el pórtico plano."""
         if activo != self.edificio:
@@ -944,14 +984,20 @@ class Vista3D(QWidget):
         from ..fisico import ModeloFisico
 
         res = s.resultado_edificio() if self.ver_resultados else None
+        mf = ModeloFisico.desde_json(s.fisico)
+        if self.eje and self.eje not in escena3d.ejes_portico(mf):
+            self.eje = ""
+        eje = self.eje if self.ver_resultados else ""
         self.escena = escena3d.armar_edificio(
             mc,
-            ModeloFisico.desde_json(s.fisico),
+            mf,
             s.resultados_edificio if s.edificio_al_dia and self.ver_resultados else None,
             res,
             self.diagrama,
             self.mostrar if self.ver_resultados else "edificio",
             self.mostrar_valores,
+            self.plano,
+            eje,
         )
         self.escena.resaltadas = set(self.resaltadas)
         if self.estados is not None and len(self.escena.cajas):
@@ -965,7 +1011,12 @@ class Vista3D(QWidget):
             texto = "Sin resultados: calculá con F5" if self.ver_resultados else ""
         else:
             texto = leyenda(
-                self.escena, self.diagrama, nombre, {"fuerza": "kN", "longitud": mc.longitud}
+                self.escena,
+                self.diagrama,
+                nombre,
+                {"fuerza": "kN", "longitud": mc.longitud},
+                self.plano,
+                eje,
             )
         self._actores = dibujar(
             self.plotter,
