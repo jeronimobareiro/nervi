@@ -139,3 +139,61 @@ def test_aplicar_sin_dimensionar_es_un_error():
     s = soluciones.proponer(otro, "vigas", 1)[0]
     with pytest.raises(ValueError):
         p.aplicar_solucion(s)
+
+
+def test_proponer_por_partes_da_lo_mismo():
+    p = _proyecto(_edificio(30.0))
+    p.disenar_edificio()
+    prueba = soluciones.preparar(p, "vigas", 1, [3, 5, 7])
+    assert prueba.candidatas() == [(200.0, 600.0), (250.0, 600.0), (200.0, 700.0)]
+    juntas = soluciones.proponer(p, "vigas", 1, [3, 5, 7])
+    por_partes = [soluciones.probar(prueba, b, h) for b, h in prueba.candidatas()]
+    assert [(s.b, s.h, s.relacion, s.nuevas_fallas) for s in juntas] == [
+        (s.b, s.h, s.relacion, s.nuevas_fallas) for s in por_partes
+    ]
+    mejor = soluciones.recomendada(juntas)
+    assert mejor is not None and (mejor.b, mejor.h) == (200.0, 600.0)
+    assert soluciones.recomendada([s for s in juntas if not s.cumple]) is None
+
+
+def test_grupos_por_seccion():
+    p = _proyecto(_edificio(40.0))
+    r = p.disenar_edificio()
+    mf = ModeloFisico.desde_json(p.fisico)
+    gs = soluciones.grupos(mf, r)
+    assert gs == [("vigas", [1, 3, 5, 7]), ("columnas", [5, 6, 7, 8])]
+    assert sorted((lista, i) for lista, ids in gs for i in ids) == sorted(set(r.no_cumplen))
+
+
+def test_resolver_todo_en_un_solo_ctrl_z():
+    p = _proyecto(_edificio(40.0))
+    p.disenar_edificio()
+    antes = copy.deepcopy(p.fisico)
+    avances = []
+    res = soluciones.resolver_todo(p.doc, avances.append)
+    # No cambia el proyecto hasta aplicarlo.
+    assert p.fisico == antes and p.diseno_edificio_al_dia
+    assert avances and avances[0].ronda == 1 and avances[0].candidata == 0
+    assert res.diseno.no_cumplen == [] and not res.detenido
+    # Con las vigas más altas, las columnas también pasan a cumplir.
+    assert [c.elementos[0][0] for c in res.cambios] == ["vigas"]
+    p.aplicar_resolver_todo(res)
+    # Exactitud: lo aplicado da el mismo diseño que el que calculó Resolver todo.
+    r = p.diseno_edificio
+    assert [(v.id, v.estado, v.relacion) for v in r.vigas] == [
+        (v.id, v.estado, v.relacion) for v in res.diseno.vigas
+    ]
+    assert r.no_cumplen == []
+    p.deshacer()
+    assert p.fisico == antes
+
+
+def test_resolver_todo_se_detiene():
+    p = _proyecto(_edificio(40.0))
+    p.disenar_edificio()
+    res = soluciones.resolver_todo(p.doc, detener=lambda: True)
+    assert res.detenido and res.pasos == []
+    antes = copy.deepcopy(p.fisico)
+    p.aplicar_resolver_todo(res)  # sin cambios: no hace nada
+    assert p.diseno_edificio_al_dia and p.fisico == antes
+    assert p.deshacer() is None

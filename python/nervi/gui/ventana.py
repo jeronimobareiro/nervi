@@ -83,6 +83,7 @@ from .edificio import (
 from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MODELO
 from .paleta import Entrada, Paleta
 from .paneles import EtiquetaRecortable, crear_panel
+from .resolver import DialogoResolver
 from .resultados_edificio import PanelModeloCalculo, PanelResultadosEdificio
 from .sesion import Seleccion, Sesion, documento_ejemplo
 from .tablas import LISTAS, EditorLista, TablaResultados, vista_tabla
@@ -2350,9 +2351,9 @@ class Ventana(QMainWindow):
             self.diseno_edificio.actualizar()
             self.diseno_edificio.marcar(self.edificio.eleccion)
 
-    def resolver_no_cumplimientos(self) -> de_gui.DialogoResolver:
+    def resolver_no_cumplimientos(self) -> DialogoResolver:
         """Ventana emergente *Resolver no cumplimientos* (U7, paso 5)."""
-        d = de_gui.DialogoResolver(self.sesion, self)
+        d = DialogoResolver(self.sesion, self)
         d.ver_en_planta.connect(lambda l, i: self.edificio.elegir(l, i))
         d.ver_en_modelo.connect(self._ver_en_modelo)
         d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
