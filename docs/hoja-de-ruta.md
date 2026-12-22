@@ -90,6 +90,27 @@ flowchart LR
     N --> F8
 ```
 
+## Versión 0.0.1 · primera versión usable
+
+_Alcance aprobado por el responsable el 22/12/2026, entrada [2026-12-22-10](bitacora/2026-12-22-10-hito-0-0-1.md)._
+
+**Qué es.** La primera versión publicada de Nervi, preliminar y con el diseño marcado como experimental. Es usable cuando una persona dibuja un edificio de hormigón armado de pocos pisos, lo carga, lo calcula, lo dimensiona y se lleva la memoria en PDF, todo desde la ventana y sin escribir código. El motor ya llega a eso (C4, C5 y C6); lo que falta es sobre todo la interfaz y la entrega. No reemplaza a la v0.1.0 (U14), que sigue siendo la primera versión con instaladores firmados.
+
+**Imprescindible para la 0.0.1**
+
+| # | Qué falta | Tarea | Estado |
+|---|---|---|---|
+| 1 | Memoria del edificio en PDF: geometría, cargas, combinaciones, esfuerzos y dimensionamiento, marcada como experimental, con la etapa *Memoria* activada | U10 (adelantada, sin esperar a C7) | ⬜ Con muestra visual antes |
+| 2 | Combinaciones, vínculos con la fundación y articulaciones del edificio editables en la ventana | U5 | ⬜ Con muestra visual antes |
+| 3 | Resultados del edificio completos: `My` y `Vz` (segundo plano local de cada barra) y *Frente* y *Lateral* de un pórtico | U6 (parte) | ⬜ Con muestra visual antes |
+| 4 | Instaladores probados en un Windows real: error E1, barra de título propia y que el `.exe` arranque, calcule y dimensione | U1 | ⬜ |
+| 5 | Formato `.nrv`: no se congela con la 0.0.1 sino con la 1.0.0. Hasta entonces cada cambio de un módulo sigue subiendo su versión con su migración y su archivo de referencia ([`formato-nrv.md`](formato-nrv.md) §6.3), así los archivos guardados con la 0.0.1 se siguen abriendo | — | ✅ Decidido el 22/12/2026 |
+| 6 | Cierre: unir el PR 179 (`δs` en vigas, #177), cerrar #5 y #9 en GitHub y confirmar el correo de contacto de `SECURITY.md` y `CODE_OF_CONDUCT.md` | C1 (parte) | ⬜ |
+
+**Muy recomendable, pero puede salir sin esto:** cargas puntuales y lineales sobre la losa (U19), P-Δ y estabilidad de piso en la ventana (C6 en la interfaz), reducción de la sobrecarga (#164) y diámetros permitidos por tipo de armadura de vigas (#155).
+
+**Puede esperar a después de la 0.0.1:** sismo normativo y viento según ASCE 7 (C11), acero (C9), láminas y losas sin vigas (C12, #149), armado y planillas (C10), reconocimiento del DXF (C13), cotas (Idea 1), ventana de deformada (Idea 13), firma de los instaladores, ACI 318-25 y CIRSOC. La revisión de un ingeniero (C7) no la bloquea porque el diseño sale como experimental, como ya avisa la ventana.
+
 ## Etapas propuestas
 
 Ordenadas por dependencias. Las fechas son una propuesta (24/11/2026) y se revisan al cerrar cada etapa. El orden fino, tarea por tarea, está en el [cronograma de tareas encadenadas](#cronograma-de-tareas-encadenadas) (01/12/2026).
@@ -154,7 +175,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | U11 | Cargas por uso y predimensionado en la ventana | Modelo, Cargas | C8 | may 2027 |
 | U12 | Idea 6, parte acero: selector de sección por material con perfiles del catálogo | Modelo, Dimensionamiento | C9 | jun 2027 |
 | U13 | Armado y planillas en *Dimensionamiento* | Dimensionamiento | C10 | jul 2027 |
-| U14 | Primera versión `v0.1.0`: instaladores probados en equipos reales y firmados | Transversal | U7 | jul 2027 |
+| U14 | Versión `v0.1.0`: instaladores probados en equipos reales y firmados (antes sale la 0.0.1, sin firma: ver §Versión 0.0.1) | Transversal | U7 | jul 2027 |
 | U15 | 🚧 DXF de arquitectura de fondo con enganche (M30) y reconocimiento de ejes, columnas y muros. Hecho el 08/12/2026: el calco (*Importar DXF* en un edificio, módulo `calco` del `.nrv`, enganche a sus líneas y lista *Calco*), sin esperar a C13 porque no reconoce nada. Falta el reconocimiento: la ventana ya lista *Ejes*, *Columnas*, *Vigas* y *Muros* apagados, y `importar.dxf.importar_edificio` devuelve `fisico` para que C13 lo llene | Modelo | C13 (solo el reconocimiento) | calco: dic 2026; reconocimiento: 2.º sem 2027 |
 | U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
 | U17 | IA: complementos y conexión con la IA de cada uno, con opción local gratuita (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
