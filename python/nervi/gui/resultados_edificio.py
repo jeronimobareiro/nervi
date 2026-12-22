@@ -6,14 +6,19 @@
   se cambia el edificio y el modelo se vuelve a generar.
 - :class:`PanelResultadosEdificio`: *Por elemento* (los esfuerzos devueltos a cada
   viga, columna y muro del edificio, aunque el cálculo los haya partido en barras),
-  *Reacciones*, *Desplazamientos* y *Derivas* de piso.
+  *Reacciones*, *Desplazamientos* y *Derivas* de piso. Con una envolvente, cada fila de
+  un elemento dice qué combinación gobierna y los nudos llevan una fila con los máximos y
+  otra con los mínimos; la ayuda emergente de cada número dice la combinación que lo da.
 
-Todo sale de :meth:`nervi.proyecto.Proyecto.modelo_calculo` y
-:meth:`~nervi.proyecto.Proyecto.resultado_edificio`; los números se arman en
-bloque con ``numpy`` (:meth:`nervi.idealizacion.ModeloCalculo.resumen`).
+Todo sale de :meth:`nervi.proyecto.Proyecto.modelo_calculo`,
+:meth:`~nervi.proyecto.Proyecto.resultado_edificio` y
+:meth:`~nervi.proyecto.Proyecto.envolvente_edificio`; los extremos los busca el motor en
+Rust (:meth:`nervi.idealizacion.ModeloCalculo.resumen` y ``resumen_envolvente``).
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
@@ -25,6 +30,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..envolvente import EnvolventeEdificio
+from ..fisico import ModeloFisico
+from ..idealizacion import ModeloCalculo
+from ..modelo3d import ResultadoCaso3D
 from ..planilla import Hoja
 from . import estilo
 from .sesion import Sesion
@@ -36,12 +45,88 @@ TIPO_BARRA = {"columnas": "Columna", "vigas": "Viga", "muros": "Muro"}
 LISTAS_RESULTADO = {"vigas": "Vigas", "columnas": "Columnas", "muros": "Muros"}
 
 
+@dataclass(frozen=True)
+class ColumnaEsfuerzo:
+    """Un esfuerzo de cada elemento: el valor y, en una envolvente, su combinación."""
+
+    nombre: str
+    unidad: str
+    valores: np.ndarray
+    combinaciones: np.ndarray | None
+    #: Un valor absoluto no lleva el color de su signo.
+    con_signo: bool = True
+
+
+def _absoluto(r: dict[str, np.ndarray], e: str) -> tuple[np.ndarray, np.ndarray | None]:
+    """``|E|`` máximo sobre el eje y la combinación que lo da."""
+    maximo, minimo = np.abs(r[f"{e}_max"]), np.abs(r[f"{e}_min"])
+    comb = None
+    if f"{e}_max_comb" in r:
+        comb = np.where(maximo >= minimo, r[f"{e}_max_comb"], r[f"{e}_min_comb"])
+    return np.maximum(maximo, minimo), comb
+
+
+def columnas_esfuerzo(r: dict[str, np.ndarray], lista: str) -> list[ColumnaEsfuerzo]:
+    """Los esfuerzos que se muestran de cada elemento de ``lista``, desde
+    ``ModeloCalculo.resumen`` o, con sus combinaciones, ``resumen_envolvente``. En una
+    envolvente el valor de un extremo del eje es el menor (el momento negativo del apoyo,
+    la mayor compresión de la base): el mayor queda en el máximo sobre el eje."""
+    C = ColumnaEsfuerzo
+    env = "V_max_comb" in r
+    ext = "_min" if env else ""
+    if lista == "vigas":
+        # M+ y M- valen 0 si el elemento no tiene momento de ese signo.
+        return [
+            C("M izq.", "kN·m", r[f"Mz_i{ext}"], r.get("Mz_i_min_comb")),
+            C("M⁺ máx.", "kN·m", np.maximum(r["Mz_max"], 0.0), r.get("Mz_max_comb")),
+            C("M⁻ máx.", "kN·m", np.minimum(r["Mz_min"], 0.0), r.get("Mz_min_comb")),
+            C("M der.", "kN·m", r[f"Mz_j{ext}"], r.get("Mz_j_min_comb")),
+            C("|V| máx.", "kN", r["V_max"], r.get("V_max_comb"), False),
+        ]
+    return [
+        C("N base", "kN", r[f"N_i{ext}"], r.get("N_i_min_comb")),
+        C("N mín.", "kN", r["N_min"], r.get("N_min_comb")),
+        C("N máx.", "kN", r["N_max"], r.get("N_max_comb")),
+        *(
+            C(f"|{e}| máx.", u, *_absoluto(r, e), False)
+            for e, u in (("Mz", "kN·m"), ("My", "kN·m"), ("Vy", "kN"), ("Vz", "kN"), ("T", "kN·m"))
+        ),
+    ]
+
+
+def gobiernan(columnas: list[ColumnaEsfuerzo], lista: str, k: int) -> list[tuple[str, str]]:
+    """``(esfuerzo, combinación)`` de lo que manda en el elemento ``k`` de una envolvente,
+    primero lo que más importa: en una viga el mayor momento; en una columna o un muro, la
+    mayor compresión."""
+    por = {c.nombre: c for c in columnas}
+    if lista == "vigas":
+        momentos = [por["M⁻ máx."], por["M⁺ máx."]]
+        orden = [*sorted(momentos, key=lambda c: -abs(c.valores[k])), por["|V| máx."]]
+    else:
+        orden = [por[n] for n in ("N mín.", "|Mz| máx.", "|My| máx.")]
+    return [
+        (c.nombre, str(c.combinaciones[k]))
+        for c in orden
+        if c.combinaciones is not None and c.valores[k] != 0.0
+    ]
+
+
 def _nombre(mf, lista: str, id: int) -> str:
     return mf.elemento(lista, id).get("nombre") or f"{lista[0].upper()}{id}"
 
 
+def numero(v: float, formato: str = ".2f") -> str:
+    """``v`` con coma decimal y el signo menos tipográfico.
+
+    >>> numero(-40.436), numero(0.00012, ".4g")
+    ('−40,44', '0,00012')
+    """
+    return format(v, formato).replace(".", ",").replace("-", "−")
+
+
 class TablaNumeros(QAbstractTableModel):
-    """Tabla de solo lectura: unas columnas de texto y después números.
+    """Tabla de solo lectura: unas columnas de texto, números y, si hace falta, unas
+    columnas de texto al final.
 
     ``formatos`` da el formato de cada columna numérica (``".2f"``, ``".6g"``…). Los
     números negativos llevan el signo menos tipográfico y el color de su signo, como
@@ -54,6 +139,11 @@ class TablaNumeros(QAbstractTableModel):
         self.valores = np.zeros((0, 0))
         self.formatos: list[str] = []
         self.colores = True
+        #: Columnas numéricas (desde 0) que no llevan el color de su signo.
+        self.sin_signo: frozenset[int] = frozenset()
+        #: Texto de las columnas del final y ayuda emergente de cada número.
+        self.finales: list[list[str]] = []
+        self.ayudas: np.ndarray | None = None
         self._n_texto = 0
 
     def poner(
@@ -63,11 +153,18 @@ class TablaNumeros(QAbstractTableModel):
         valores: np.ndarray | None = None,
         formatos: list[str] | None = None,
         colores: bool = True,
+        finales: list[list[str]] | None = None,
+        ayudas: np.ndarray | None = None,
+        sin_signo: frozenset[int] = frozenset(),
     ) -> None:
         self.beginResetModel()
         self.titulos = titulos
         self.textos = textos
-        n_texto = len(titulos) - (0 if valores is None else valores.shape[1])
+        self.finales = finales or []
+        self.ayudas = ayudas
+        self.sin_signo = sin_signo
+        n_final = len(self.finales[0]) if self.finales else 0
+        n_texto = len(titulos) - n_final - (0 if valores is None else valores.shape[1])
         self.valores = (
             np.zeros((len(textos), 0)) if valores is None else np.asarray(valores, dtype=float)
         )
@@ -93,16 +190,23 @@ class TablaNumeros(QAbstractTableModel):
         f, c = indice.row(), indice.column()
         if c < self._n_texto:
             return self.textos[f][c] if rol == Qt.DisplayRole else None
-        v = float(self.valores[f, c - self._n_texto])
+        c -= self._n_texto
+        if c >= self.valores.shape[1]:
+            return self.finales[f][c - self.valores.shape[1]] if rol == Qt.DisplayRole else None
+        if rol == Qt.ToolTipRole and self.ayudas is not None:
+            return self.ayudas[f, c] or None
+        v = float(self.valores[f, c])
         if rol == Qt.DisplayRole:
             if np.isnan(v):
                 return "—"
-            return format(v, self.formatos[c - self._n_texto]).replace("-", "−")
+            return numero(v, self.formatos[c])
         if rol == Qt.TextAlignmentRole:
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.ForegroundRole and self.colores:
             if np.isnan(v) or abs(v) < 1e-12:
                 return QColor(estilo.TEXTO_3)
+            if c in self.sin_signo:
+                return None
             return QColor(estilo.POSITIVO if v > 0 else estilo.NEGATIVO)
         return None
 
@@ -149,15 +253,13 @@ class PanelModeloCalculo(QWidget):
             self.modelo.poner(titulos, [])
             self.nota.setText(f"No se pudo generar el modelo de cálculo: {e}")
             return
-        from ..fisico import ModeloFisico
-
         mf = ModeloFisico.desde_json(s.fisico)
         conect = [b["nudos"] for b in mc.modelo._barras]
         u = mc.longitud
         filas = []
         for k, (o, (i, j)) in enumerate(zip(mc.origenes, conect, strict=True)):
             brazos = (
-                "—" if not (o.brazo_i or o.brazo_j) else f"{o.brazo_i:.2f} · {o.brazo_j:.2f} {u}"
+                f"{numero(o.brazo_i)} · {numero(o.brazo_j)} {u}" if o.brazo_i or o.brazo_j else "—"
             )
             filas.append(
                 [
@@ -165,7 +267,7 @@ class PanelModeloCalculo(QWidget):
                     f"N{i + 1} → N{j + 1}",
                     TIPO_BARRA[o.lista],
                     _nombre(mf, o.lista, o.id),
-                    f"{o.s0:.2f} – {o.s1:.2f} {u}",
+                    f"{numero(o.s0)} – {numero(o.s1)} {u}",
                     brazos,
                 ]
             )
@@ -174,6 +276,37 @@ class PanelModeloCalculo(QWidget):
             f"Generado del edificio · {len(mc.nudos)} nudos · {mc.n_barras} barras · "
             f"{len(mc.maestros)} diafragmas · solo lectura"
         )
+
+
+_Datos = tuple[ModeloCalculo, ModeloFisico, "ResultadoCaso3D | EnvolventeEdificio"]
+
+#: Un resumen sin elementos, para los títulos de las tablas sin resultados.
+_SIN_DATOS = {
+    f"{e}{sufijo}": np.zeros(0)
+    for e in ("N", "Vy", "Vz", "T", "My", "Mz", "V")
+    for sufijo in ("_i", "_j", "_max", "_min")
+}
+
+
+@dataclass(frozen=True)
+class _Filas:
+    """Lo que se pone en la tabla de una lista de elementos."""
+
+    titulos: list[str]
+    textos: list[list[str]]
+    valores: np.ndarray
+    finales: list[list[str]]
+    ids: list[int]
+    ayudas: np.ndarray | None
+    sin_signo: frozenset[int]
+
+
+def _resumen(
+    mc: ModeloCalculo, res: ResultadoCaso3D | EnvolventeEdificio, lista: str
+) -> dict[str, np.ndarray]:
+    if isinstance(res, EnvolventeEdificio):
+        return res.resumen(lista)
+    return mc.resumen(res, lista)
 
 
 class PanelResultadosEdificio(QTabWidget):
@@ -236,20 +369,23 @@ class PanelResultadosEdificio(QTabWidget):
         self.setCurrentWidget(self.paginas[lista])
 
     def planillas(self) -> list[Hoja]:
-        """Los esfuerzos por elemento de la combinación que se ve, una hoja por lista;
-        ninguna sin resultados."""
+        """Los esfuerzos por elemento de lo que se ve, una hoja por lista; ninguna sin
+        resultados."""
         datos = self._datos()
         if datos is None:
             return []
         hojas = []
+        rotulo = self.sesion.rotulo_resultado()
         for lista, titulo in LISTAS_RESULTADO.items():
-            titulos, textos, valores, _ids = self._filas(lista, datos)
-            if textos:
+            t = self._filas(lista, datos)
+            if t.textos:
                 filas = [
-                    [datos[2].nombre, *t, *map(float, v)]
-                    for t, v in zip(textos, valores, strict=True)
+                    [rotulo, *textos, *map(float, v), *(t.finales[k] if t.finales else ())]
+                    for k, (textos, v) in enumerate(zip(t.textos, t.valores, strict=True))
                 ]
-                hojas.append(Hoja(f"Esfuerzos {titulo.lower()}", ["Combinación", *titulos], filas))
+                hojas.append(
+                    Hoja(f"Esfuerzos {titulo.lower()}", ["Combinación", *t.titulos], filas)
+                )
         return hojas
 
     def _fila_elegida(self, indice: QModelIndex) -> None:
@@ -260,117 +396,115 @@ class PanelResultadosEdificio(QTabWidget):
         self._recargar_elementos()
         self._recargar_nudos()
 
-    def _datos(self):
-        """(modelo de cálculo, modelo físico, resultado) o ``None`` sin resultados."""
+    def _datos(self) -> _Datos | None:
+        """(modelo de cálculo, modelo físico, resultado o envolvente) o ``None`` sin
+        resultados."""
         s = self.sesion
         if not s.es_edificio:
             return None
-        res = s.resultado_edificio()
+        res = s.envolvente_edificio() or s.resultado_edificio()
         if res is None:
             return None
-        from ..fisico import ModeloFisico
-
         return s.modelo_calculo(), ModeloFisico.desde_json(s.fisico), res
 
-    def esfuerzos(self, lista: str, id: int) -> tuple[str, list[tuple[str, str]]] | None:
-        """``(título, [(esfuerzo, valor)])`` del elemento ``id`` de ``lista`` en la
-        combinación que se ve, con las columnas de *Por elemento*; ``None`` si no hay
-        resultados o el elemento no tiene barras."""
-        if lista not in LISTAS_RESULTADO:
-            return None
-        datos = self._datos()
+    def _nombres_combinacion(self) -> dict[str, str]:
+        """«ELU 2 · 1,2 D + 1,6 L» de cada combinación, por su nombre interno."""
+        return {
+            interno: f"{r.corto} · {r.nombre}"
+            for interno, r in self.sesion.rotulos_combinacion().items()
+        }
+
+    def esfuerzos(self, lista: str, id: int) -> list[tuple[str, list[tuple[str, str]]]]:
+        """Para Propiedades: secciones ``(título, [(esfuerzo, valor)])`` del elemento
+        ``id`` de ``lista`` en lo que se ve, con las columnas de su tabla y, en una
+        envolvente, la combinación que gobierna. Vacío sin resultados o si el elemento no
+        tiene barras."""
+        datos = self._datos() if lista in LISTAS_RESULTADO else None
         if datos is None:
-            return None
+            return []
         mc, _mf, res = datos
-        r = mc.resumen(res, lista)
+        r = _resumen(mc, res, lista)
         k = next((k for k, i in enumerate(r["id"]) if int(i) == id), None)
         if k is None:
-            return None
-        if lista == "vigas":
-            filas = [
-                ("M izq", r["Mz_i"][k], "kN·m"),
-                ("M+ máx", max(r["Mz_max"][k], 0.0), "kN·m"),
-                ("M− máx", min(r["Mz_min"][k], 0.0), "kN·m"),
-                ("M der", r["Mz_j"][k], "kN·m"),
-                ("|V| máx", r["V_max"][k], "kN"),
-            ]
-        else:
-            filas = [
-                ("N base", r["N_i"][k], "kN"),
-                ("N mín", r["N_min"][k], "kN"),
-                ("|Mz| máx", max(abs(r["Mz_max"][k]), abs(r["Mz_min"][k])), "kN·m"),
-                ("|My| máx", max(abs(r["My_max"][k]), abs(r["My_min"][k])), "kN·m"),
-                ("|Vy| máx", max(abs(r["Vy_max"][k]), abs(r["Vy_min"][k])), "kN"),
-                ("|Vz| máx", max(abs(r["Vz_max"][k]), abs(r["Vz_min"][k])), "kN"),
-                ("T máx", max(abs(r["T_max"][k]), abs(r["T_min"][k])), "kN·m"),
-            ]
-        texto = [(n, f"{v:.2f} {u}".replace("-", "−")) for n, v, u in filas]
-        return f"Esfuerzos · {self.sesion.combinacion}", texto
+            return []
+        columnas = columnas_esfuerzo(r, lista)
+        filas = [(c.nombre, f"{numero(c.valores[k])} {c.unidad}") for c in columnas]
+        secciones = [(f"Esfuerzos · {self.sesion.rotulo_resultado()}", filas)]
+        # Los esfuerzos que da la misma combinación van juntos.
+        juntos: dict[str, list[str]] = {}
+        for esfuerzo, comb in gobiernan(columnas, lista, k):
+            juntos.setdefault(comb, []).append(esfuerzo.removesuffix(" máx.").removesuffix(" mín."))
+        if juntos:
+            nombres = self._nombres_combinacion()
+            gobierna = [(", ".join(n), nombres[c]) for c, n in juntos.items()]
+            secciones.append(("Gobierna", gobierna))
+        return secciones
 
     def _recargar_elementos(self) -> None:
         datos = self._datos()
-        titulos, filas, valores, self._ids = self._filas(self.lista, datos)
+        t = self._filas(self.lista, datos)
+        self._ids = t.ids
         if datos is None:
-            self.por_elemento.poner(titulos, [])
+            self.por_elemento.poner(t.titulos, [])
             self.nota.setText("Sin resultados: calculá con F5")
             return
-        self.por_elemento.poner(titulos, filas, valores)
-        uno = TIPO_BARRA[self.lista].lower()
-        self.nota.setText(
-            f"{datos[2].nombre} · esfuerzos de las barras devueltos a cada {uno} del edificio"
+        self.por_elemento.poner(
+            t.titulos,
+            t.textos,
+            t.valores,
+            finales=t.finales,
+            ayudas=t.ayudas,
+            sin_signo=t.sin_signo,
         )
+        self.nota.setText(self.sesion.rotulo_resultado())
 
-    def _filas(
-        self, lista: str, datos: tuple | None
-    ) -> tuple[list[str], list[list[str]], np.ndarray, list[int]]:
-        """Títulos, textos, valores e id de cada elemento de ``lista``."""
-        viga = lista == "vigas"
-        nombre = TIPO_BARRA[lista]
-        if viga:
-            titulos = [nombre, "Barras", "M izq [kN·m]", "M+ máx [kN·m]", "M− máx [kN·m]"]
-            titulos += ["M der [kN·m]", "|V| máx [kN]"]
-        else:
-            titulos = [nombre, "Barras", "N base [kN]", "N mín [kN]", "|Mz| máx [kN·m]"]
-            titulos += ["|My| máx [kN·m]", "|Vy| máx [kN]", "|Vz| máx [kN]", "T máx [kN·m]"]
-        n = len(titulos) - 2
-        ids: list[int] = []
+    def _filas(self, lista: str, datos: _Datos | None) -> _Filas:
+        """La tabla de ``lista``: una fila por elemento del edificio."""
+        encabezado = [TIPO_BARRA[lista], "Piso" if lista == "vigas" else "Pisos"]
         if datos is None:
-            return titulos, [], np.zeros((0, n)), ids
+            vacio = columnas_esfuerzo(_SIN_DATOS, lista)
+            titulos = [*encabezado, *(f"{c.nombre} [{c.unidad}]" for c in vacio)]
+            return _Filas(titulos, [], np.zeros((0, len(vacio))), [], [], None, frozenset())
         mc, mf, res = datos
-        r = mc.resumen(res, lista)
+        env = isinstance(res, EnvolventeEdificio)
+        r = _resumen(mc, res, lista)
+        columnas = columnas_esfuerzo(r, lista)
         en_r = {int(i): k for k, i in enumerate(r["id"])}
-        filas, valores = [], []
-        for el in mf.lista(lista):
+        pisos = {p["id"]: p["nombre"] for p in mf.lista("pisos")}
+        elementos = mf.lista(lista)
+        valores = np.full((len(elementos), len(columnas)), np.nan)
+        ayudas = np.full(valores.shape, None, dtype=object) if env else None
+        textos, finales = [], []
+        rotulos_comb, nombres = self.sesion.rotulos_combinacion(), self._nombres_combinacion()
+        for f, el in enumerate(elementos):
+            lugar = (
+                pisos[el["piso"]]
+                if lista == "vigas"
+                else f"{pisos[el['desde']]} → {pisos[el['hasta']]}"
+            )
+            textos.append([_nombre(mf, lista, el["id"]), lugar])
             k = en_r.get(el["id"])
-            barras = mc.barras_de(lista, el["id"])
-            texto_barras = " + ".join(f"B{b + 1}" for b in barras) if barras else "sobre muro"
-            ids.append(el["id"])
-            filas.append([_nombre(mf, lista, el["id"]), texto_barras])
-            if k is None:
-                valores.append([np.nan] * n)
-            elif viga:
-                valores.append(
-                    [
-                        r["Mz_i"][k],
-                        max(r["Mz_max"][k], 0.0),
-                        min(r["Mz_min"][k], 0.0),
-                        r["Mz_j"][k],
-                        r["V_max"][k],
+            manda = "—" if k is not None else "sobre muro"
+            if k is not None:
+                valores[f] = [c.valores[k] for c in columnas]
+                if ayudas is not None:
+                    ayudas[f] = [
+                        None if c.combinaciones is None else nombres[c.combinaciones[k]]
+                        for c in columnas
                     ]
-                )
-            else:
-                valores.append(
-                    [
-                        r["N_i"][k],
-                        r["N_min"][k],
-                        max(abs(r["Mz_max"][k]), abs(r["Mz_min"][k])),
-                        max(abs(r["My_max"][k]), abs(r["My_min"][k])),
-                        max(abs(r["Vy_max"][k]), abs(r["Vy_min"][k])),
-                        max(abs(r["Vz_max"][k]), abs(r["Vz_min"][k])),
-                        max(abs(r["T_max"][k]), abs(r["T_min"][k])),
-                    ]
-                )
-        return titulos, filas, np.array(valores, dtype=float).reshape(-1, n), ids
+                    mandan = gobiernan(columnas, lista, k)
+                    manda = rotulos_comb[mandan[0][1]].corto if mandan else "—"
+            finales.append([manda])
+        titulos = [*encabezado, *(f"{c.nombre} [{c.unidad}]" for c in columnas)]
+        return _Filas(
+            [*titulos, "Gobierna"] if env else titulos,
+            textos,
+            valores,
+            finales if env else [],
+            [el["id"] for el in elementos],
+            ayudas,
+            frozenset(k for k, c in enumerate(columnas) if not c.con_signo),
+        )
 
     def _recargar_nudos(self) -> None:
         datos = self._datos()
@@ -391,34 +525,83 @@ class PanelResultadosEdificio(QTabWidget):
         cab_d[4:7] = [f"ux [{u}]", f"uy [{u}]", f"uz [{u}]"]
         cab_p[1:5] = [f"Nivel [{u}]", f"Altura [{u}]", f"ux [{u}]", f"uy [{u}]"]
         apoyos = np.array(mc.apoyos, dtype=np.int64)
-        nudos = mc.nudos
-        self.reacciones.poner(
+        nudos, n = mc.nudos, len(mc.nudos)
+        env = isinstance(res, EnvolventeEdificio)
+        self._poner_nudos(
+            self.reacciones,
             cab_r,
-            [[f"N{n + 1}"] for n in apoyos],
-            np.hstack([nudos[apoyos], res.reacciones[apoyos]]),
+            [f"N{k + 1}" for k in apoyos],
+            nudos[apoyos],
+            res.reacciones(apoyos)
+            if isinstance(res, EnvolventeEdificio)
+            else res.reacciones[apoyos],
             [".3f"] * 3 + [".2f"] * 6,
         )
-        n = len(nudos)
-        self.desplazamientos.poner(
+        self._poner_nudos(
+            self.desplazamientos,
             cab_d,
-            [[f"N{k + 1}"] for k in range(n)],
-            np.hstack([nudos, res.desplazamientos[:n]]),
+            [f"N{k + 1}" for k in range(n)],
+            nudos,
+            res.desplazamientos(n)
+            if isinstance(res, EnvolventeEdificio)
+            else res.desplazamientos[:n],
             [".3f"] * 3 + [".4g"] * 6,
         )
         pisos = {nudo: piso for piso, nudo in mc.maestros.items()}
+        valores: np.ndarray | dict[str, np.ndarray]
         try:
-            dv = self.sesion.resultados_edificio.derivas(res)
+            if isinstance(res, EnvolventeEdificio):
+                dv, valores = res.derivas()
+            else:
+                resultados = self.sesion.resultados_edificio
+                assert resultados is not None
+                dv = resultados.derivas(res)
+                valores = np.column_stack([dv[c] for c in ("ux", "uy", "deriva_x", "deriva_y")])
         except ValueError:
-            self.derivas.poner(cab_p, [])
+            self.derivas.poner(["Piso", "Extremo", *cab_p[1:]] if env else cab_p, [])
             return
-        nombres = [
-            [mf.elemento("pisos", pisos[int(m)])["nombre"] if int(m) in pisos else f"N{m + 1}"]
-            for m in dv["maestro"]
-        ]
-        self.derivas.poner(
+        self._poner_nudos(
+            self.derivas,
             cab_p,
-            nombres,
-            np.column_stack([dv["z"], dv["h"], dv["ux"], dv["uy"], dv["deriva_x"], dv["deriva_y"]]),
+            [
+                mf.elemento("pisos", pisos[int(m)])["nombre"] if int(m) in pisos else f"N{m + 1}"
+                for m in dv["maestro"]
+            ],
+            np.column_stack([dv["z"], dv["h"]]),
+            valores,
             [".3f", ".3f", ".4g", ".4g", ".3g", ".3g"],
             colores=False,
+        )
+
+    def _poner_nudos(
+        self,
+        tabla: TablaNumeros,
+        titulos: list[str],
+        nombres: list[str],
+        lugar: np.ndarray,
+        valores: np.ndarray | dict[str, np.ndarray],
+        formatos: list[str],
+        colores: bool = True,
+    ) -> None:
+        """Una fila por nudo (o piso): su ``lugar`` y sus ``valores``. Los extremos de una
+        envolvente van en dos filas, máximo y mínimo: no son simultáneos."""
+        if isinstance(valores, np.ndarray):
+            filas = [[n] for n in nombres]
+            tabla.poner(titulos, filas, np.hstack([lugar, valores]), formatos, colores)
+            return
+        n, columnas = valores["max"].shape
+        # (nudo, extremo, columna): primero el máximo y después el mínimo de cada nudo.
+        juntos = np.stack([valores["max"], valores["min"]], axis=1).reshape(2 * n, columnas)
+        comb = np.stack([valores["max_comb"], valores["min_comb"]], axis=1).reshape(2 * n, columnas)
+        nombre = self._nombres_combinacion()
+        ayudas = np.full((2 * n, lugar.shape[1] + columnas), None, dtype=object)
+        for f in range(2 * n):
+            ayudas[f, lugar.shape[1] :] = [nombre[c] for c in comb[f]]
+        tabla.poner(
+            [titulos[0], "Extremo", *titulos[1:]],
+            [[x, e] for x in nombres for e in ("máx.", "mín.")],
+            np.hstack([np.repeat(lugar, 2, axis=0), juntos]),
+            formatos,
+            colores,
+            ayudas=ayudas,
         )

@@ -538,6 +538,17 @@ impl Resultados3d {
         x: f64,
         lado_derecho: bool,
     ) -> Seccion3d {
+        self.superponer(factores, x, |c| self.seccion(c, barra, x, lado_derecho))
+    }
+
+    /// Suma `Σ factores[c] · seccion(c)` de los casos con factor distinto de cero, en el
+    /// orden de los casos.
+    fn superponer(
+        &self,
+        factores: &[f64],
+        x: f64,
+        seccion: impl Fn(usize) -> Seccion3d,
+    ) -> Seccion3d {
         let mut out = Seccion3d {
             x,
             n: 0.0,
@@ -555,7 +566,7 @@ impl Resultados3d {
             if f == 0.0 {
                 continue;
             }
-            let s = self.seccion(c, barra, x, lado_derecho);
+            let s = seccion(c);
             out.n += f * s.n;
             out.vy += f * s.vy;
             out.vz += f * s.vz;
@@ -669,8 +680,29 @@ impl Resultados3d {
             .flat_map(|f| self.estaciones_combinadas(f, barra, n_estaciones))
             .collect();
         ordenar_estaciones(&mut xs);
+        // Cada caso que interviene se evalúa una sola vez por estación y se reutiliza en
+        // todas las combinaciones: la suma es la de `seccion_combinada`, bit a bit.
+        let intervienen: Vec<bool> = (0..self.casos.len())
+            .map(|c| {
+                combinaciones
+                    .iter()
+                    .any(|f| f.get(c).is_some_and(|&v| v != 0.0))
+            })
+            .collect();
         xs.into_iter()
             .map(|(x, der)| {
+                let nula = self.superponer(&[], x, |c| self.seccion(c, barra, x, der));
+                let por_caso: Vec<Seccion3d> = intervienen
+                    .iter()
+                    .enumerate()
+                    .map(|(c, &si)| {
+                        if si {
+                            self.seccion(c, barra, x, der)
+                        } else {
+                            nula
+                        }
+                    })
+                    .collect();
                 let mut p = PuntoEnvolvente3d {
                     x,
                     lado_derecho: der,
@@ -680,7 +712,7 @@ impl Resultados3d {
                     comb_min: [0; 6],
                 };
                 for (k, f) in combinaciones.iter().enumerate() {
-                    let s = self.seccion_combinada(f, barra, x, der);
+                    let s = self.superponer(f, x, |c| por_caso[c]);
                     for (e, v) in [s.n, s.vy, s.vz, s.t, s.my, s.mz].into_iter().enumerate() {
                         if v > p.max[e] {
                             p.max[e] = v;
@@ -710,6 +742,27 @@ impl Resultados3d {
             .into_par_iter()
             .map(|k| self.envolvente_barra(combinaciones, k, n_estaciones))
             .collect()
+    }
+
+    /// Envolventes de un `grupo` de las `combinaciones` (sus índices), por ejemplo las
+    /// de servicio. Como [`Self::envolventes`], con el índice de cada extremo en
+    /// `combinaciones`. `None` si el grupo nombra una combinación que no está.
+    pub fn envolventes_de(
+        &self,
+        combinaciones: &[Vec<f64>],
+        grupo: &[usize],
+        n_estaciones: usize,
+    ) -> Option<Vec<Vec<PuntoEnvolvente3d>>> {
+        let propias: Vec<Vec<f64>> = grupo
+            .iter()
+            .map(|&k| combinaciones.get(k).cloned())
+            .collect::<Option<_>>()?;
+        let mut env = self.envolventes(&propias, n_estaciones);
+        for p in env.iter_mut().flatten() {
+            p.comb_max = p.comb_max.map(|k| grupo[k]);
+            p.comb_min = p.comb_min.map(|k| grupo[k]);
+        }
+        Some(env)
     }
 
     /// Envolventes de las `barras` con los casos `laterales` amplificados: en la

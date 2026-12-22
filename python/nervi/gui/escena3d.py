@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .. import _core
+from ..envolvente import EnvolventeEdificio
 
 DIAGRAMAS = {"M": "Momento", "V": "Cortante", "N": "Axil", "D": "Deformada"}
 #: lado del eje ``y`` local hacia el que se dibuja el valor positivo
@@ -698,34 +699,53 @@ def diagrama_edificio(
     (:data:`PLANOS`) o, con ``normal``, en el plano de un pórtico (ver
     :func:`_direcciones`). Si la escena es la de un pórtico (:func:`portico`), solo
     las barras que quedan. Arma todas las estaciones juntas con ``numpy`` (sin un bucle
-    por barra)."""
+    por barra).
+
+    Con una envolvente (:class:`nervi.envolvente.EnvolventeEdificio`) dibuja sus dos
+    curvas: la parte positiva de los máximos y la negativa de los mínimos. En un pórtico
+    quedan afuera las barras oblicuas a su plano, cuyo esfuerzo en el plano no sale de
+    las envolventes de cada componente (como en la memoria)."""
     escena.rellenos, escena.etiquetas = [], []
     paso = _paso(mc.longitud)
     ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
-    d, eje, ejes = _estaciones(escena, mc, resultado)
+    env = resultado if isinstance(resultado, EnvolventeEdificio) else None
+    d, eje, ejes = _estaciones(escena, mc, resultado if env is None else env.maxima)
     vals, direccion = _direcciones(d, ejes, clave, plano, normal)
+    otros = vals
+    if env is not None:
+        otros, _ = _direcciones(env.minima.diagramas, ejes, clave, plano, normal)
     barra = np.asarray(d["barra"], dtype=np.int64)
     x = np.asarray(d["x"], dtype=float)
+    quedan = np.ones(barra.shape, dtype=bool)
     if escena.visibles is not None:
-        quedan = np.isin(barra, np.fromiter(escena.visibles, dtype=np.int64))
-        vals, direccion, barra, x, eje = (
-            vals[quedan],
-            direccion[quedan],
-            barra[quedan],
-            x[quedan],
-            eje[quedan],
-        )
-    maximo = float(np.abs(vals).max()) if vals.size else 0.0
+        quedan &= np.isin(barra, np.fromiter(escena.visibles, dtype=np.int64))
+    if env is not None and normal is not None:
+        # Alineada: el eje ``y`` o el ``z`` local coincide con la normal del pórtico.
+        cerca = np.maximum(np.abs(ejes[:, 1] @ normal), np.abs(ejes[:, 2] @ normal))
+        quedan &= cerca > 1.0 - 1e-9
+    vals, otros, direccion, barra, x, eje = (
+        v[quedan] for v in (vals, otros, direccion, barra, x, eje)
+    )
+    # Con el eje al revés que la normal, el máximo local es el mínimo en el plano.
+    vals, otros = np.maximum(vals, otros), np.minimum(vals, otros)
+    maximo = float(max(np.abs(vals).max(), np.abs(otros).max())) if vals.size else 0.0
     if maximo <= 1e-12:
         escena.escala_diagrama = 0.0
         return
     largo = ALTURA_DIAGRAMA * escena.tamano / maximo
     escena.escala_diagrama = largo
     cortes = _por_barra(barra)
-    desplazado = direccion * (vals * largo)[:, None]
-    ordenadas(escena, eje, eje + desplazado, vals, barra, x, paso)
-    for signo in (1, -1):
-        parte = np.where(signo * vals > 0, vals, 0.0)
+    if env is None:
+        ordenadas(escena, eje, eje + direccion * (vals * largo)[:, None], vals, barra, x, paso)
+    else:  # el rayado de cada curva, como si fueran barras distintas
+        v = np.concatenate([np.maximum(vals, 0.0), np.minimum(otros, 0.0)])
+        ejes_2, hacia = np.tile(eje, (2, 1)), np.tile(direccion, (2, 1))
+        ids = np.concatenate([barra, barra + mc.n_barras])
+        ordenadas(
+            escena, ejes_2, ejes_2 + hacia * (v * largo)[:, None], v, ids, np.tile(x, 2), paso
+        )
+    for signo, curva in ((1, vals), (-1, otros)):
+        parte = np.where(signo * curva > 0, curva, 0.0)
         borde = eje + direccion * (parte * largo)[:, None]
         ids = barra[np.r_[0, cortes]] if barra.size else []
         for b, e, bo, tiene in zip(
@@ -744,12 +764,19 @@ def diagrama_edificio(
     for b, idx in zip(primeras, np.split(np.arange(len(vals)), cortes), strict=True):
         if mc.origenes[int(b)].lista not in rotuladas:
             continue
-        v = vals[idx]
-        for k in {int(np.argmax(v)), int(np.argmin(v)), 0, len(v) - 1}:
-            if abs(v[k]) < 0.05 * maximo:
-                continue
+        ultimo = len(idx) - 1
+        puntos = {(curva, k) for curva in (0, 1) for k in (0, ultimo)}
+        puntos |= {(0, int(np.argmax(vals[idx]))), (1, int(np.argmin(otros[idx])))}
+        vistos = set()
+        for curva, k in sorted(puntos):
             g = idx[k]
-            escena.etiquetas.append(Etiqueta(eje[g] + desplazado[g], float(v[k])))
+            v = float((vals, otros)[curva][g])
+            # La misma curva (un solo resultado) se rotula una vez; en una envolvente, cada
+            # curva lleva los valores de su signo.
+            if abs(v) < 0.05 * maximo or (k, v) in vistos or (env and (v > 0) == bool(curva)):
+                continue
+            vistos.add((k, v))
+            escena.etiquetas.append(Etiqueta(eje[g] + direccion[g] * v * largo, v))
 
 
 def ejes_portico(mf) -> dict[str, np.ndarray]:
@@ -844,7 +871,9 @@ def armar_edificio(
     normal = portico(escena, mc, mf, eje) if eje and mf is not None else None
     if resultado is not None and escena.barras:
         if clave == "D":
-            deformada_edificio(escena, mc, resultado)
+            # Una envolvente no tiene deformada: cada combinación tiene la suya.
+            if not isinstance(resultado, EnvolventeEdificio):
+                deformada_edificio(escena, mc, resultado)
         elif clave in ESFUERZO_3D:
             diagrama_edificio(escena, mc, resultado, clave, valores, plano, normal)
     return escena

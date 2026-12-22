@@ -25,6 +25,7 @@ mod diseno;
 mod enganche;
 mod idealizacion;
 mod losas;
+mod resumen;
 mod segundo_orden;
 
 /// Versión del contrato de datos del pórtico plano que entiende este módulo.
@@ -563,12 +564,14 @@ fn construir_modelo_3d(
 /// `diagramas` (lista por caso y después por combinación de diccionarios con
 /// arreglos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx`). Los diagramas de
 /// una combinación se evalúan exactos en sus propias estaciones
-/// (`Resultados3d::diagrama_combinado`).
+/// (`Resultados3d::diagrama_combinado`). `grupos` (opcional) son listas de índices de
+/// combinaciones; agrega `envolventes_grupo`, una envolvente por grupo.
 #[pyfunction]
 #[pyo3(signature = (
     version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes,
     cargas_nodales, cargas_barra, despl_impuestos, n_estaciones = 11, brazos = None,
-    diafragmas = None, maestros = None, combinaciones = None, envolvente = false
+    diafragmas = None, maestros = None, combinaciones = None, envolvente = false,
+    grupos = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn resolver_portico_3d<'py>(
@@ -590,6 +593,7 @@ fn resolver_portico_3d<'py>(
     maestros: Option<PyReadonlyArray1<'py, i64>>,
     combinaciones: Option<PyReadonlyArray2<'py, f64>>,
     envolvente: bool,
+    grupos: Option<Vec<Vec<usize>>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     if version != VERSION_CONTRATO_3D {
         return Err(PyValueError::new_err(format!(
@@ -635,7 +639,16 @@ fn resolver_portico_3d<'py>(
             "la envolvente necesita al menos una combinación",
         ));
     }
-    let (res, combinadas, diagramas_todos, envolventes) = py
+    let grupos = grupos.unwrap_or_default();
+    if grupos
+        .iter()
+        .any(|g| g.is_empty() || g.iter().any(|&k| k >= factores.len()))
+    {
+        return Err(PyValueError::new_err(
+            "cada grupo de 'grupos' lleva índices de las combinaciones",
+        ));
+    }
+    let (res, combinadas, diagramas_todos, envolventes, por_grupo) = py
         .detach(|| -> Result<_, ErrorNervi> {
             let res = analizar_3d(&modelo)?;
             let combinadas: Vec<ResultadosCaso3d> = if nc == 0 {
@@ -658,7 +671,11 @@ fn resolver_portico_3d<'py>(
             } else {
                 None
             };
-            Ok((res, combinadas, diagramas, envolventes))
+            let por_grupo: Vec<_> = grupos
+                .iter()
+                .filter_map(|g| res.envolventes_de(&factores, g, n_estaciones))
+                .collect();
+            Ok((res, combinadas, diagramas, envolventes, por_grupo))
         })
         .map_err(|e| error_a_python(py, e))?;
 
@@ -706,6 +723,13 @@ fn resolver_portico_3d<'py>(
     out.set_item("diagramas", diagramas)?;
     if let Some(env) = envolventes {
         out.set_item("envolvente", envolvente_a_python(py, &env)?)?;
+    }
+    if !por_grupo.is_empty() {
+        let lista = PyList::empty(py);
+        for env in &por_grupo {
+            lista.append(envolvente_a_python(py, env)?)?;
+        }
+        out.set_item("envolventes_grupo", lista)?;
     }
     Ok(out)
 }
@@ -1191,5 +1215,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         idealizacion::VERSION_CONTRATO_IDEALIZACION,
     )?;
     m.add_function(wrap_pyfunction!(idealizacion::idealizar_edificio, m)?)?;
+    m.add_function(wrap_pyfunction!(resumen::resumir_elementos_3d, m)?)?;
+    m.add_function(wrap_pyfunction!(resumen::extremos_por_valor, m)?)?;
     Ok(())
 }

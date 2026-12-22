@@ -91,6 +91,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agreg
 | `maestros` (opcional) | int64 | `(n_diafragmas,)` | nudo maestro de cada diafragma; se da junto con `diafragmas` |
 | `combinaciones` (opcional) | float64 | `(n_combinaciones, n_casos)` | factor de cada caso en cada combinación; se resuelven junto con los casos (versión 3) |
 | `envolvente` (opcional) | bool | — | `True` agrega la salida `envolvente`; necesita `combinaciones`. Agregado compatible (entrada 2026-12-10-01) |
+| `grupos` (opcional) | lista de listas de int | — | filas de `combinaciones` de cada grupo; agrega la salida `envolventes_grupo`. Agregado compatible (entrada 2026-12-22-16) |
 
 `cargas_barra`: `tipo` 0 = uniforme en toda la luz (`q1`; `a`, `b` y `q2` se ignoran), 1 = puntual `q1 = (px, py, pz)` a la distancia `a` del nudo `i`, 2 = trapezoidal entre `a` y `b` (`0 ≤ a < b ≤ L`) que vale `q1` en `a` y `q2` en `b`. `ejes` 0 = local, 1 = global. Un arreglo con otro número de columnas se rechaza con `ValueError`.
 
@@ -107,6 +108,7 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agreg
 | `diagramas` | lista (por caso y después por combinación) de diccionarios | arreglos planos `barra, x, N, Vy, Vz, T, My, Mz, u, v, w, rx` (`u, v, w` desplazamientos y `rx` giro de torsión, en ejes locales); estaciones equidistantes, puntos de carga y puntos donde `Vy` o `Vz` se anulan |
 
 | `envolvente` (solo con `envolvente=True`) | diccionario de arreglos planos | `barra`, `x`, `lado_derecho` (bool) y, por cada esfuerzo `E` de `N, Vy, Vz, T, My, Mz`, `E_max`, `E_min` (float64) y `E_max_comb`, `E_min_comb` (int64, fila de `combinaciones` que da el extremo; a igual valor, la primera). Ordenado por barra y, dentro de cada una, por `x` (en una puntual, primero el lado izquierdo). Agregado compatible (entrada 2026-12-10-01) |
+| `envolventes_grupo` (solo con `grupos`) | lista de diccionarios | una `envolvente` por grupo, con `E_max_comb` y `E_min_comb` como filas de `combinaciones` (no del grupo) |
 
 Las combinaciones van después de los casos, en el orden de las filas de `combinaciones`. Sus desplazamientos, reacciones y fuerzas de extremo son la suma de los casos con sus factores, en el orden de los casos. Sus diagramas tienen estaciones propias (las equidistantes, los puntos de carga de los casos con factor distinto de cero y los puntos donde `Vy` o `Vz` **de la combinación** se anulan) y cada sección se evalúa exacta sumando los casos en ella, sin interpolar (`Resultados3d::diagrama_combinado`). Los diagramas de todas las barras se calculan en paralelo por barra; el resultado no depende de la cantidad de hilos.
 
@@ -364,3 +366,12 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 | 2 | `origen_apoyos`: de qué elemento sale cada apoyo, para darle su vínculo con la fundación (tarea C4). Lo demás no cambia. |
 | 3 | Punto fijo de las columnas (issue #144): `columnas` pasa a 10 columnas (`ex ey`) y `barras` a 10 (`ex ey`, el brazo horizontal de la columna excéntrica). Con `ex = ey = 0` el resultado es el de la versión 2 bit a bit. |
 | 4 | Fuerzas concentradas de las cargas en planta (U19): entradas `puntuales` y `cargas_puntuales` y salida `cargas_puntuales`. Sin fuerzas el resultado es el de la versión 3 bit a bit. |
+
+# Extremos sobre las combinaciones (`resumir_elementos_3d`, `extremos_por_valor`)
+
+Funciones internas, sin versión propia: leen arreglos que ya dio el motor, no calculan esfuerzos nuevos ni interpolan. A igual valor manda la primera combinación.
+
+- `resumir_elementos_3d(diagramas, elemento, origen, n)`: `diagramas` son diccionarios de `resolver_portico_3d`, uno por combinación; `elemento (n_barras,)` int64 es la posición (0 a `n - 1`) del elemento físico de cada barra, -1 si no interesa; `origen (n_barras,)` float64, la abscisa del eje del elemento donde empieza la parte flexible de la barra. Devuelve `estaciones (n,)` int64 (0: sin barras, y sus demás valores no valen) y, por cada esfuerzo `E` de `N, Vy, Vz, T, My, Mz`, `E_i_*` (principio del eje), `E_j_*` (final) y `E_*` (sobre el eje), con `*` = `max`, `min` (float64), `max_comb` y `min_comb` (int64, posición en `diagramas`); además `V_max` y `V_max_comb` del cortante `hypot(Vy, Vz)`, compuesto en cada estación de cada combinación.
+- `extremos_por_valor(valores)`: lista de arreglos `(filas, columnas)` float64, uno por combinación. Devuelve `max`, `min`, `max_comb` y `min_comb` con esa forma.
+
+Errores: `ValueError` si los largos no coinciden, falta una columna o un diagrama nombra una barra que no está en `elemento`.

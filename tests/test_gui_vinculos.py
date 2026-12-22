@@ -357,5 +357,5 @@ def test_arbol_dice_si_las_combinaciones_son_propias():
     from nervi.idealizacion import combinaciones
 
     mf = _edificio()
-    filas = etapas.filas_cargas(mf, None, combinaciones(), "ASCE 7-16", propias=True)
-    assert {f.detalle for f in filas if f.clave == "combinaciones" and not f.grupo} == {"propia"}
+    filas = etapas.filas_cargas(mf, None, combinaciones(), "ASCE 7-16", propias=[])
+    assert {f.dato for f in filas if f.clave == "combinaciones" and not f.grupo} == {"propia"}

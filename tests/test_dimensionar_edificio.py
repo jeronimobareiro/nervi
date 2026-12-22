@@ -90,14 +90,13 @@ def test_no_cumplen():
     assert all(r.estado(lista, i) == "no cumple" for lista, i in r.no_cumplen)
 
 
-def test_calcula_con_envolvente_si_hace_falta_y_despues_la_reusa():
+def test_calcular_deja_la_envolvente_y_el_diseno_la_reusa():
     p = _proyecto()
     p.calcular()
-    sin = p.resultados_edificio
-    assert not sin.tiene_envolvente
-    p.disenar_edificio()
     con = p.resultados_edificio
-    assert con is not sin and con.tiene_envolvente
+    assert con.tiene_envolvente
+    sin = p.modelo_calculo().resolver(p.combinaciones_edificio())
+    assert not sin.tiene_envolvente
     # Exactitud: el cálculo con envolvente da los mismos resultados bit a bit.
     for nombre in sin.combinaciones:
         np.testing.assert_array_equal(sin[nombre].desplazamientos, con[nombre].desplazamientos)
@@ -105,9 +104,6 @@ def test_calcula_con_envolvente_si_hace_falta_y_despues_la_reusa():
     # Al día y con envolvente: no se resuelve de nuevo.
     p.disenar_edificio()
     assert p.resultados_edificio is con
-    # Después de dimensionar, Calcular ya deja la envolvente.
-    p.calcular()
-    assert p.resultados_edificio.tiene_envolvente
 
 
 def test_queda_vencido_con_cada_cambio():

@@ -87,7 +87,7 @@ def disponible() -> str | None:
 
 
 def _fmt(v: float) -> str:
-    return f"{v:.2f}".replace("-", "−")
+    return f"{v:.2f}".replace(".", ",").replace("-", "−")
 
 
 @functools.lru_cache(maxsize=4)
@@ -983,7 +983,7 @@ class Vista3D(QWidget):
             return
         from ..fisico import ModeloFisico
 
-        res = s.resultado_edificio() if self.ver_resultados else None
+        res = (s.envolvente_edificio() or s.resultado_edificio()) if self.ver_resultados else None
         mf = ModeloFisico.desde_json(s.fisico)
         if self.eje and self.eje not in escena3d.ejes_portico(mf):
             self.eje = ""
@@ -1006,14 +1006,13 @@ class Vista3D(QWidget):
                 colores.get(self.estados(lista, i, piso)[0], estilo.TEXTO_3)
                 for lista, i, piso in escena3d.orden_piezas(ModeloFisico.desde_json(s.fisico))
             ]
-        nombre = s.combinacion
         if res is None:
             texto = "Sin resultados: calculá con F5" if self.ver_resultados else ""
         else:
             texto = leyenda(
                 self.escena,
                 self.diagrama,
-                nombre,
+                s.rotulo_resultado(),
                 {"fuerza": "kN", "longitud": mc.longitud},
                 self.plano,
                 eje,

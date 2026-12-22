@@ -140,3 +140,17 @@ fn todas_las_barras_en_paralelo_dan_lo_mismo_que_una_por_una() {
     assert_eq!(todas[0], res.envolvente_barra(&combs, 0, 11));
     assert!(res.envolvente_barra(&[], 0, 11).is_empty());
 }
+
+#[test]
+fn la_envolvente_de_un_grupo_es_la_de_sus_combinaciones_con_su_indice_global() {
+    let res = analizar_3d(&viga()).unwrap();
+    let combs = combinaciones();
+    let grupo = res.envolventes_de(&combs, &[2, 1], 11).unwrap();
+    let sola = res.envolventes(&[combs[2].clone(), combs[1].clone()], 11);
+    assert_eq!(grupo[0].len(), sola[0].len());
+    for (g, s) in grupo[0].iter().zip(&sola[0]) {
+        assert_eq!((g.x, g.max, g.min), (s.x, s.max, s.min));
+        assert_eq!(g.comb_max, s.comb_max.map(|k| [2, 1][k]));
+    }
+    assert!(res.envolventes_de(&combs, &[3], 11).is_none());
+}

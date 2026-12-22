@@ -98,7 +98,7 @@ def test_panel_por_elemento_y_colores(ventana):
     assert ventana.planta.estados("vigas", 1, None)[0] == "cumple"
     assert ventana.b_resolver.isVisible() and ventana.b_resolver.text().strip() == "2"
     # Propiedades: el diseño del elemento elegido.
-    titulo, filas = ventana._esfuerzos_edificio("vigas", 1)
+    [(titulo, filas)] = ventana._esfuerzos_edificio("vigas", 1)
     assert titulo == "DISEÑO · experimental"
     assert filas[0][0] == "Estado" and "cumple" in filas[0][1]
     # Un cambio del edificio deja el diseño desactualizado: sin colores ni botón.

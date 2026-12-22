@@ -122,6 +122,13 @@ class Fila:
     cantidad: int | None = None
     #: En el modelo físico, el ``id`` del elemento (o del piso) de la fila.
     ref: int | None = None
+    #: Nombre interno del caso o la combinación, si ``codigo`` es su rótulo corto.
+    interno: str = ""
+    ayuda: str = ""
+
+    @property
+    def nombre(self) -> str:
+        return self.interno or self.codigo
 
 
 def _svg(cuerpo: str, color: str, ancho: float = 1.4) -> bytes:
@@ -251,7 +258,7 @@ class _Delegado(QStyledItemDelegate):
         if fila.grupo:
             self._grupo(p, r, fila, indice, base, escala, hover)
         else:
-            activo = (fila.clave, fila.codigo) == self.parent().activo
+            activo = (fila.clave, fila.nombre) == self.parent().activo
             self._fila(p, r, fila, base, hover, elegido, activo)
         p.restore()
 
@@ -377,7 +384,7 @@ class ArbolModelo(QTreeWidget):
                 actual.setFlags(Qt.ItemIsEnabled)
             else:
                 item = QTreeWidgetItem(actual, [f"{fila.codigo} {fila.detalle}".strip()])
-                self._items[(fila.clave, fila.codigo)] = item
+                self._items[(fila.clave, fila.nombre)] = item
             (actual if fila.grupo else item).setData(0, _ROL_FILA, fila)
             (actual if fila.grupo else item).setToolTip(0, self._ayuda(fila))
         for i in range(self.topLevelItemCount()):
@@ -389,6 +396,8 @@ class ArbolModelo(QTreeWidget):
     def _ayuda(fila: Fila) -> str:
         if fila.grupo:
             return f"{fila.codigo}: clic para desplegar y ver la tabla"
+        if fila.ayuda:
+            return f"{fila.detalle}\n{fila.ayuda}"
         return " · ".join(t for t in (fila.codigo, fila.detalle, fila.dato) if t)
 
     def marcar(self, clave: str | None, codigo: str | None) -> None:
@@ -457,6 +466,6 @@ class ArbolModelo(QTreeWidget):
         elif fila.clave in ("nudos", "apoyos"):
             self.elegido.emit("nudo", int(fila.codigo[1:]))
         elif fila.clave in ("cargas", "combinaciones"):
-            self.elegido.emit("resultado", fila.codigo)
+            self.elegido.emit("resultado", fila.nombre)
         elif fila.clave == "secciones":
             self.elegido.emit("tabla", "barras")

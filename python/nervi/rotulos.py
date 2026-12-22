@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 #: Sigla de cada estado límite de ``edificio.json``.
 SIGLAS = {"resistencia": "ELU", "servicio": "ELS"}
+#: Nombre de la envolvente de las combinaciones de cada estado límite.
+ENVOLVENTES = {estado: f"Envolvente {sigla}" for estado, sigla in SIGLAS.items()}
 #: Nombre de los casos del modelo de cálculo generado desde el edificio.
 NOMBRES_CASO = {
     "D": "Permanente",
@@ -42,6 +44,15 @@ def nivel(v: float) -> str:
     ('+3,00', '±0,00', '−2,50')
     """
     return "±0,00" if round(v, 2) == 0 else ("+" if v > 0 else "") + coma(v, 2)
+
+
+def cantidad(n: int) -> str:
+    """Cuántas combinaciones junta una envolvente.
+
+    >>> cantidad(1), cantidad(7)
+    ('1 combinación', '7 combinaciones')
+    """
+    return f"{n} combinación" if n == 1 else f"{n} combinaciones"
 
 
 def expresion(factores: Mapping[str, float]) -> str:
