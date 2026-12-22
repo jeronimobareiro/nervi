@@ -1057,7 +1057,9 @@ class Ventana(QMainWindow):
         self.combo_portico = QComboBox()
         self.combo_portico.setToolTip("Pórtico: mirar de frente el pórtico de un eje")
         self.combo_portico.setAccessibleName("Pórtico")
-        self.combo_portico.setMinimumWidth(150)
+        # Angosto, como el caso de la planta (U5): al abrirse muestra los nombres enteros
+        # y la barra de Cálculo sigue entrando en la ventana chica (error E1).
+        self.combo_portico.setMinimumWidth(90)
         self.combo_portico.addItem(self._icono_portico("vista_3d"), TODO_EL_EDIFICIO, "")
         self.combo_portico.activated.connect(
             lambda i: self.elegir_portico(self.combo_portico.itemData(i) or "")
@@ -1536,7 +1538,6 @@ class Ventana(QMainWindow):
         otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
         # Compacta, los desplegables de Cálculo se angostan (error E1).
         self.combo.setMinimumWidth(100 if self._etapas_compactas else 170)
-        self.combo_portico.setMinimumWidth(80 if self._etapas_compactas else 150)
         for w in (self.ctx_calculo, self.ctx_norma):
             if fila.indexOf(w) < 0:
                 otra.removeWidget(w)
@@ -2361,6 +2362,17 @@ class Ventana(QMainWindow):
         self._actualizar_explorador()
         self._actualizar_edificio()
         self._actualizar_diseno()
+        # La etapa muestra u oculta controles de la barra contextual: su mínimo nuevo
+        # vale ya, así un achique pedido enseguida no queda en el de la etapa anterior
+        # (error E1).
+        padre: QWidget | None = self.ctx_edificio
+        while padre is not None:
+            capa = padre.layout()
+            if capa is not None:
+                capa.invalidate()
+                capa.activate()
+            padre = padre.parentWidget()
+        self._ajustar_etapas()
 
     def _aplicar_memoria(self, anterior: int) -> None:
         """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la

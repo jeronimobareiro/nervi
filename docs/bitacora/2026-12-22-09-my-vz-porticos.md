@@ -15,6 +15,7 @@ Mostrar en la etapa Cálculo los esfuerzos del segundo plano local de cada barra
 - `gui/vista3d.py`: `Vista3D.plano`, `elegir_plano`, `eje` y `elegir_eje` (la cámara va de frente al pórtico); la etiqueta del diagrama dice el esfuerzo («Momento My») o el pórtico («Pórtico 1 · Momento»).
 - `gui/ventana.py`: en la barra de Cálculo de un edificio, el grupo *Plano local* (dos botones con ícono) y el desplegable *Pórtico* (*Todo el edificio* o un pórtico por eje, con ícono). Con un pórtico elegido el plano local se deshabilita.
 - `gui/resultados_edificio.py`: en *Por elemento › Columnas* y *Muros*, y en Propiedades, el `|V| máx` resultante se separa en `|Vy| máx` y `|Vz| máx`.
+- Ventana chica (error E1): el desplegable *Pórtico* es angosto (90 px, como el caso de la planta de U5) y la combinación se angosta en la ventana compacta. Al cambiar de etapa se activan ya los layouts de la barra contextual, porque los controles que la etapa oculta dejaban su ancho mínimo viejo hasta la próxima vuelta del bucle de eventos.
 - `gui/iconos.py`: íconos nuevos `plano_xy` y `plano_xz`; lámina regenerada.
 
 ## Cómo se verificó
