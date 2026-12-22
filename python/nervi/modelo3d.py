@@ -528,6 +528,7 @@ class Modelo3D:
         self,
         combinaciones: dict[str, dict[str, float]],
         laterales: dict[str, str] | None = None,
+        factores_inercia: np.ndarray | None = None,
     ) -> EstabilidadPisos:
         """Índice de estabilidad de cada piso con diafragma, en cada combinación y en
         las dos direcciones: ``Q = ΣPu·Δo / (Vus·lc)``, con ``ΣPu`` la carga vertical
@@ -537,11 +538,19 @@ class Modelo3D:
         ``laterales`` es ``{"x": caso, "y": caso}``, los casos de carga lateral de
         los que sale ``Δo/Vus``. En la dirección que falte se usa una fuerza igual en
         el maestro de cada piso (``Δo/Vus`` no depende del valor de las cargas,
-        solo de su reparto en la altura). Las inercias son las del modelo: si la
-        norma pide secciones fisuradas, el modelo tiene que tenerlas.
+        solo de su reparto en la altura). Las inercias son las del modelo,
+        multiplicadas en cada barra por ``factores_inercia`` si se da (la reducción
+        por fisuración que pida la norma). Un diafragma en la base no es un piso.
         """
         arreglos = self.arreglos()
+        if factores_inercia is not None:
+            f = np.asarray(factores_inercia, dtype=np.float64)
+            if f.shape != (len(self._barras),) or not np.all(np.isfinite(f) & (f > 0.0)):
+                raise ValueError("'factores_inercia' es un número positivo por barra")
+            arreglos["props"][:, 3:5] *= f[:, None]
         pisos = _pisos(arreglos)
+        sobre_base = pisos["h"] > 1e-9 * max(1.0, float(np.abs(pisos["z"]).max(initial=0.0)))
+        pisos = {k: v[sobre_base] for k, v in pisos.items()}
         n = pisos["maestro"].size
         if n == 0:
             raise ValueError("el modelo no tiene diafragmas: no hay pisos para la estabilidad")
