@@ -43,6 +43,19 @@ Medidas comunes: esquinas de 6 px (4 px dentro de otro control), controles de 28
 - **Punto de estado:** círculo de 8 px, `ok` si está al día y `pendiente` (ámbar `#F59E0B`, igual en los dos temas) si hay algo por hacer. Siempre acompaña a un texto o a una ayuda emergente: el color no es el único aviso.
 - **Botones de la barra de estado:** `pie`, borde de 1 px y 16 px de alto útil; abren el apartado de *Configuración del proyecto* de lo que muestran.
 
+### Listas
+
+Aprobado con maqueta el 22/12/2026 (`nervi.gui.listas.Lista`).
+
+- **Filas de 24 px en todas las listas y menús**, o de 28 px con *Preferencias › Interfaz › Densidad › Cómoda*. El alto sale de `estilo.Tema.fila`; ningún control lo fija por su cuenta.
+- **Tres columnas fijas:** símbolo (D, L, ELU 1) o ícono, nombre y, en gris a la derecha, un dato (nivel, valor, unidad). El dato también se lee con la lista cerrada, si entra.
+- **Grupos** con su nombre en mayúsculas chicas grises, que no se elige. Línea separadora solo entre bloques de distinto tipo, como una acción al pie (*Gestor de plantas*), que no cambia lo elegido ni se lanza con la rueda o las flechas.
+- **Orden de uso:** primero el total o la envolvente; después, lo demás por grupo. Lo que existe pero no tiene valor se ve atenuado («sin cargar») y se puede elegir.
+- **Números** con coma decimal y signo menos tipográfico (`nervi.rotulos`).
+- **Una lista de varias marcas** (enganches, calco) conserva el tilde a la derecha y no se cierra al tocar.
+- **Ancho** según el contenido, hasta 360 px. El nombre que no entra se lee entero en la ayuda emergente.
+- **El nombre que se muestra es solo un rótulo.** Los resultados, el `.nrv` y la memoria conservan el nombre interno («2.3.1(2): 1.2·D + 1.6·L» se lee «ELU 2 · 1,2 D + 1,6 L», con el artículo en la ayuda emergente).
+
 ## Menús y ajustes
 
 Decidido el 23/11/2026 con muestras en los dos temas.
@@ -55,7 +68,7 @@ Decidido el 23/11/2026 con muestras en los dos temas.
 - **Sin tres puntos.** Las entradas de menú y los botones que abren una ventana van solo con su nombre (*Abrir*, *Guardar como*, *Preferencias*, *Plantas*), sin "…" al final. Decidido el 26/11/2026.
 - **Solo acciones que existen.** Un menú no muestra opciones grises de cosas que todavía no hace (complementos, por ejemplo); se agregan cuando llegan. *Deshacer* y *Rehacer* muestran qué deshacen o rehacen y quedan inactivos cuando no hay nada.
 - **Dos ventanas de ajustes**, con la misma forma: apartados a la izquierda (`apartados`), contenido en cajas (`caja_ajustes`) con título de `seccion`, buscador arriba y *Restablecer este apartado*, *Cancelar*, *Aplicar* y *Aceptar* abajo.
-  - **Preferencias** (`ajustes.Preferencias`): de la persona, en esta computadora. Apartados General (qué abrir al iniciar), Interfaz (experiencia *guiada* o *experta*, con tarjetas `tarjeta`, y qué se ve, con interruptores `controles.Interruptor`; 22/12/2026) y Apariencia (tema y tamaño de letra). Una preferencia dice en `control` cómo se elige: `lista`, `tarjetas` o `interruptor`.
+  - **Preferencias** (`ajustes.Preferencias`): de la persona, en esta computadora. Apartados General (qué abrir al iniciar), Interfaz (experiencia *guiada* o *experta*, con tarjetas `tarjeta`, qué se ve, con interruptores `controles.Interruptor`, y la densidad de las filas; 22/12/2026) y Apariencia (tema y tamaño de letra). Una preferencia dice en `control` cómo se elige: `lista`, `tarjetas` o `interruptor`.
   - **Configuración del proyecto** (`ajustes.ConfiguracionProyecto`): dentro del `.nrv`. Apartados Datos del proyecto (carátula de la memoria), Unidades (solo con el modelo vacío, porque cambiarlas exige convertir los valores), Normas (una por familia, ver [Normas](#normas)), Materiales y Diseño (criterios y diámetros permitidos para columnas).
 - **Regla para un ajuste nuevo:** si cambiarlo puede cambiar un número del cálculo o de la memoria, va en Configuración del proyecto y en el `.nrv` (con su versión de módulo y migración); si solo cambia cómo se ve o se usa la aplicación, va en Preferencias. Una preferencia se declara una sola vez en `ajustes.PREFERENCIAS` y la ventana se arma sola. Un apartado nuevo aparece recién cuando tiene algo que ajustar.
 

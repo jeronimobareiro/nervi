@@ -73,6 +73,7 @@ class Tema:
     radio: int = 6
     alto: int = 28  # alto de campos y botones, en píxeles
     tamano: float = 9.5  # tamaño de letra, en puntos
+    fila: int = 24  # alto de las filas de listas y menús, en píxeles
 
 
 CLARO = Tema(
@@ -206,9 +207,12 @@ def svg_menu(nombre: str, color: str) -> str:
     return _iconos.svg(nombre, color, 24)
 
 
-def con_tamano(tema: Tema, tamano: float) -> Tema:
-    """El mismo tema con otro tamaño de letra (preferencia *Tamaño de letra*)."""
-    return tema if tema.tamano == tamano else replace(tema, tamano=tamano)
+def con_tamano(tema: Tema, tamano: float, fila: int = 24) -> Tema:
+    """El mismo tema con otro tamaño de letra y otro alto de fila (preferencias *Tamaño
+    de letra* y *Densidad*)."""
+    if tema.tamano == tamano and tema.fila == fila:
+        return tema
+    return replace(tema, tamano=tamano, fila=fila)
 
 
 def _carpeta_tema(tema: Tema) -> Path:
@@ -267,6 +271,8 @@ def qss(tema: Tema = CLARO, rutas: dict[str, str] | None = None) -> str:
     t = tema
     i = rutas if rutas is not None else iconos(t)
     r = t.radio
+    # Relleno de las filas de un menú para que midan ``fila`` con la letra elegida.
+    pm = max(round((t.fila - 1.75 * t.tamano) / 2), 1)
     rc = max(r - 2, 2)  # radio de lo que va dentro de otro control
     pv = max((t.alto - 18) // 2 - 1, 2)  # relleno vertical de campos y botones
     alto_int = t.alto - 2 * pv - 2  # alto del contenido
@@ -347,7 +353,7 @@ QComboBox QAbstractItemView {{
     background: {t.panel}; border: 0; padding: 4px; outline: 0;
     selection-background-color: {t.acento_suave}; selection-color: {t.texto};
 }}
-QComboBox QAbstractItemView::item {{ min-height: {t.alto - 4}px; padding: 0 8px; border-radius: {rc}px; color: {t.texto}; }}
+QComboBox QAbstractItemView::item {{ min-height: {t.fila}px; padding: 0 8px; border-radius: {rc}px; color: {t.texto}; }}
 QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
     background: {t.acento_suave}; color: {t.texto};
 }}
@@ -431,7 +437,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 /* Menús, ayudas, avisos y separadores */
 QMenu {{ background: {t.panel}; border: 1px solid {t.borde}; border-radius: {r}px; padding: 4px; }}
-QMenu::item {{ padding: 5px 24px 5px 12px; border-radius: {rc}px; color: {t.texto}; }}
+QMenu::item {{ padding: {pm}px 24px {pm}px 12px; border-radius: {rc}px; color: {t.texto}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::item:selected {{ background: {t.acento_suave}; }}
 QMenu::item:disabled {{ color: {t.deshabilitado}; }}
