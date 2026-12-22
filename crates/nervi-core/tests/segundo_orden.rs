@@ -314,3 +314,24 @@ fn la_amplificacion_del_piso_es_uno_sobre_uno_menos_q() {
         assert!(relativo(amplificacion, 1.0 / (1.0 - q)) < 1e-9);
     }
 }
+
+/// Amplificar los casos laterales da la envolvente de las combinaciones con esos
+/// factores ya multiplicados, barra por barra, y con 1 la de siempre.
+#[test]
+fn la_envolvente_amplificada_es_la_de_los_factores_multiplicados() {
+    let (mut m, nudos) = columna(3);
+    let b = nudos[3];
+    m.empotrar(nudos[0]);
+    m.agregar_caso(caso(&[(b, [0.0, 5.0, -100.0, 0.0, 0.0, 0.0])]));
+    m.agregar_caso(caso(&[(b, [12.0, -7.0, 0.0, 0.0, 0.0, 0.0])]));
+    let r = analizar_3d(&m).unwrap();
+    let combinaciones = [vec![1.2, 1.0], vec![0.9, -1.0]];
+    let laterales = [false, true];
+    let barras = [2, 0];
+    let amplificacion = [vec![1.25, 1.0], vec![1.5, 1.0]];
+    let env = r.envolventes_amplificadas(&combinaciones, &laterales, &barras, &amplificacion, 11);
+    let a_mano = r.envolvente_barra(&[vec![1.2, 1.25], vec![0.9, -1.5]], 2, 11);
+    assert_eq!(env[0], a_mano);
+    assert_ne!(env[0], r.envolvente_barra(&combinaciones, 2, 11));
+    assert_eq!(env[1], r.envolvente_barra(&combinaciones, 0, 11));
+}

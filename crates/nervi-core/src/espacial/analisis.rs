@@ -712,6 +712,40 @@ impl Resultados3d {
             .collect()
     }
 
+    /// Envolventes de las `barras` con los casos `laterales` amplificados: en la
+    /// barra `barras[j]`, la combinación `k` usa sus factores multiplicados por
+    /// `amplificacion[k][j]` en esos casos (`Mns + δs·Ms`, con todos los esfuerzos
+    /// en equilibrio). Con amplificación 1 da lo mismo que
+    /// [`Self::envolvente_barra`]. En paralelo por barra y en el orden de `barras`.
+    pub fn envolventes_amplificadas(
+        &self,
+        combinaciones: &[Vec<f64>],
+        laterales: &[bool],
+        barras: &[usize],
+        amplificacion: &[Vec<f64>],
+        n_estaciones: usize,
+    ) -> Vec<Vec<PuntoEnvolvente3d>> {
+        use rayon::prelude::*;
+        barras
+            .par_iter()
+            .enumerate()
+            .map(|(j, &barra)| {
+                let propias: Vec<Vec<f64>> = combinaciones
+                    .iter()
+                    .zip(amplificacion)
+                    .map(|(factores, amp)| {
+                        factores
+                            .iter()
+                            .zip(laterales)
+                            .map(|(&f, &lateral)| if lateral { f * amp[j] } else { f })
+                            .collect()
+                    })
+                    .collect();
+                self.envolvente_barra(&propias, barra, n_estaciones)
+            })
+            .collect()
+    }
+
     /// Resultados de nudos y extremos de una combinación lineal de casos:
     /// desplazamientos, reacciones y fuerzas de extremo sumadas con sus factores,
     /// en el orden de los casos (`0 + f₀·caso₀ + f₁·caso₁ + …`, el mismo orden de

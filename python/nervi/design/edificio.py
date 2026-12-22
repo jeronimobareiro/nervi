@@ -44,7 +44,6 @@ import numpy as np
 
 from .. import _core
 from ..formato import diseno as _formato_diseno
-from ..idealizacion import TIPOS_CASO
 from ..reparto import A_METROS
 from . import aci318
 from .aci318 import columna as _columna
@@ -56,12 +55,13 @@ from .aci318.flexion import (
     armadura_minima,
 )
 from .aci318.materiales import Materiales, avisar
+from .estabilidad import DemandasVigas, EstabilidadEdificio
 from .proyecto import Verificacion, diametros_columna, norma_hormigon
 
 if TYPE_CHECKING:
     from ..fisico import ModeloFisico
     from ..idealizacion import ModeloCalculo
-    from ..modelo3d import EstabilidadPisos, ResultadoCaso3D, Resultados3D
+    from ..modelo3d import ResultadoCaso3D, Resultados3D
 
 #: Separación mínima y paso de los estribos, mm (los de ``elegir_estribos``).
 S_MIN_ESTRIBOS = 75.0
@@ -152,6 +152,7 @@ def disenar_vigas(
     ids: list[int] | None = None,
     *,
     diametros: tuple[int, ...] = DIAMETROS_COMERCIALES,
+    demandas: DemandasVigas | None = None,
 ) -> list[DisenoVigaFisica]:
     """Diseña como vigas continuas las vigas físicas ``ids`` (por omisión, todas).
 
@@ -160,6 +161,9 @@ def disenar_vigas(
     ``diseno`` son los datos de ``diseno.json`` (acero, criterios y norma; por
     omisión los de :func:`nervi.formato.diseno.nuevo`); el hormigón de cada viga
     es el de su material en el modelo físico.
+
+    En un piso desplazable (``Q > 0.05``) los esfuerzos de viento y empuje van con
+    ``δs`` (§6.6.4.6.3): ``demandas`` es esa envolvente si ya se calculó.
     """
     avisar()
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
@@ -203,7 +207,9 @@ def disenar_vigas(
         return salida
 
     todas = [k for bs in barras_lote for k in bs]
-    env = resultados.envolvente_barras(todas)
+    if demandas is None:
+        demandas = DemandasVigas(mc, resultados)
+    env = demandas.envolvente_barras(todas)
     b_est = env["barra"]
     cambios = np.flatnonzero(b_est[1:] != b_est[:-1]) + 1
     est_de_barra = np.concatenate([[0], cambios, [b_est.size]]).astype(np.int64)
@@ -248,6 +254,7 @@ def disenar_vigas(
     n_max = np.maximum.reduceat(np.maximum(np.abs(env["N_max"]), np.abs(env["N_min"])), primeras)
     for j, (r, (apoyos, inferior, cortante)) in enumerate(zip(lote, crudo, strict=True)):
         _armar(r, apoyos, inferior, cortante, env, eje_s, diametros, c, fl, fy)
+        _estabilidad_viga(r, barras_lote[j], demandas)
         if t_max[j] * fl > 1e-6:
             r.mensajes.append(
                 f"La torsión (|T| hasta {t_max[j] * fl:.3g} kN·m) todavía no se verifica."
@@ -258,6 +265,29 @@ def disenar_vigas(
                 "y el diseño a flexión simple no aplica."
             )
     return salida
+
+
+def _estabilidad_viga(r: DisenoVigaFisica, barras: list[int], demandas: DemandasVigas) -> None:
+    """Aviso y límite de ``δs`` (§6.6.4.6.2) de una viga en un piso desplazable."""
+    q = max((demandas.q_max.get(k, 0.0) for k in barras), default=0.0)
+    if q <= 0.0:
+        return
+    if q > _columna.Q_MAXIMO:
+        art = "ACI 318-19 §6.6.4.6.2"
+        r.verificaciones.append(
+            Verificacion("Estabilidad del piso, Q", q, _columna.Q_MAXIMO, "", art)
+        )
+        r.mensajes.append(
+            f"El piso es demasiado flexible: Q = {q:.3f} da δs mayor que "
+            f"{_columna.LIMITE_DELTA_S:g} (§6.6.4.6.2). Agrandá columnas o vigas, o agregá muros."
+        )
+        r.estado = "no cumple"
+        return
+    ds = max(demandas.delta_s[k] for k in barras if k in demandas.delta_s)
+    r.mensajes.append(
+        f"Piso desplazable (Q = {q:.3f} > 0.05): los esfuerzos de viento y empuje van con "
+        f"δs = {ds:.3f} (§6.6.4.6.3)."
+    )
 
 
 def _armar(
@@ -454,54 +484,9 @@ SUPUESTOS_COLUMNAS = (
     "Supuestos: k de pandeo de la columna (1 si no tiene), lu = altura del tramo entre "
     "pisos (del lado seguro) y βdns con el caso D. Cada piso es desplazable si su índice de "
     "estabilidad Q pasa de 0.05 (§6.6.4.3), con las inercias reducidas de §6.6.3.1.1; "
-    "ahí los momentos de viento y empuje van con δs (§6.6.4.6), que todavía no se llevan "
-    "a las vigas. Los estribos de columnas todavía no se diseñan."
+    "ahí los momentos de viento y empuje van con δs (§6.6.4.6), "
+    "también en las vigas. Los estribos de columnas todavía no se diseñan."
 )
-
-
-class _Estabilidad:
-    """Índice ``Q`` de los pisos del edificio por combinación, para cada tramo de
-    columna. ``motivo`` dice por qué no se pudo calcular (y entonces los pisos se
-    toman no desplazables, con aviso)."""
-
-    def __init__(self, mc: ModeloCalculo, res: Resultados3D, combinaciones: dict) -> None:
-        self.motivo: str | None = None
-        self._ejes = res.ejes
-        self._e: EstabilidadPisos | None = None
-        #: Casos de carga lateral: los que dan ``Ms`` (§6.6.4.6.1).
-        self.laterales = [c for c in mc.casos if TIPOS_CASO[c] in ("W", "H")]
-        if not mc.maestros:
-            self.motivo = "el edificio no tiene losas que formen diafragmas"
-            return
-        inercias = np.array([_columna.FACTORES_INERCIA[o.lista] for o in mc.origenes])
-        # Con el viento del edificio si está; si no, una fuerza igual por piso.
-        viento = {e: c for e, c in (("x", "Wx"), ("y", "Wy")) if c in mc.casos}
-        for casos in (viento, {}):
-            try:
-                self._e = mc.modelo.estabilidad(combinaciones, casos, inercias)
-            except ValueError as e:
-                self.motivo = str(e)
-            else:
-                self.motivo = None
-                return
-
-    def de_tramo(self, barra: int, z1: float, z2: float) -> dict[str, tuple[float, float]] | None:
-        """``{combinación: (Q para Mz, Q para My)}`` del tramo entre las cotas ``z1`` y
-        ``z2``: el mayor de los pisos que cruza y, en una columna girada, de las dos
-        direcciones. ``None`` si ningún piso con diafragma lo cubre."""
-        if self._e is None:
-            return None
-        e = self._e
-        cruza = np.minimum(e.z, z2) - np.maximum(e.z - e.h, z1) > 1e-6 * (z2 - z1)
-        if not cruza.any():
-            return None
-        q = e.indice[:, cruza].max(axis=1)  # (n_comb, 2) en X y en Y
-        # Mz flexiona en la dirección local y; My, en la local z.
-        ejes = np.abs(self._ejes[barra][1:, :2]) > 1e-3
-        return {
-            n: (float(q[k, ejes[0]].max()), float(q[k, ejes[1]].max()))
-            for k, n in enumerate(e.combinaciones)
-        }
 
 
 def disenar_columnas(
@@ -510,6 +495,8 @@ def disenar_columnas(
     mf: ModeloFisico,
     diseno: dict | None = None,
     ids: list[int] | None = None,
+    *,
+    estabilidad: EstabilidadEdificio | None = None,
 ) -> list[DisenoColumnaFisica]:
     """Diseña a flexocompresión biaxial cada tramo entre pisos de las columnas
     físicas ``ids`` (por omisión, todas).
@@ -541,7 +528,8 @@ def disenar_columnas(
     combinaciones = {n: resultados.factores(n) for n in resultados.combinaciones}
     if not combinaciones:
         raise ValueError("resolvé el modelo con combinaciones: ModeloCalculo.resolver(...)")
-    estabilidad = _Estabilidad(mc, resultados, combinaciones)
+    if estabilidad is None:
+        estabilidad = EstabilidadEdificio(mc, resultados, combinaciones)
     vista = _VistaResultados(resultados, [*casos, *estabilidad.laterales], mc.n_barras, fl)
     nivel_piso = sorted((z, p) for p, z in mc.niveles.items())
 
@@ -787,6 +775,8 @@ class DisenoEdificio:
 
     vigas: list[DisenoVigaFisica]
     columnas: list[DisenoColumnaFisica]
+    #: La envolvente con que se diseñaron las vigas, para editar su armado.
+    demandas: DemandasVigas | None = None
 
     def viga(self, id: int) -> DisenoVigaFisica | None:
         return next((v for v in self.vigas if v.id == id), None)
@@ -833,7 +823,11 @@ def disenar(
     """Diseña todas las vigas (:func:`disenar_vigas`) y todas las columnas
     (:func:`disenar_columnas`) del edificio con los mismos datos. ``resultados``
     viene de ``mc.resolver(combinaciones, envolvente=True)``."""
+    combinaciones = {n: resultados.factores(n) for n in resultados.combinaciones}
+    estabilidad = EstabilidadEdificio(mc, resultados, combinaciones) if combinaciones else None
+    demandas = DemandasVigas(mc, resultados, estabilidad)
     return DisenoEdificio(
-        disenar_vigas(mc, resultados, mf, diseno),
-        disenar_columnas(mc, resultados, mf, diseno),
+        disenar_vigas(mc, resultados, mf, diseno, demandas=demandas),
+        disenar_columnas(mc, resultados, mf, diseno, estabilidad=estabilidad),
+        demandas,
     )

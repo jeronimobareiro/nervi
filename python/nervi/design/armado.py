@@ -41,6 +41,7 @@ from ..formato import diseno as _formato_diseno
 from ..reparto import A_METROS
 from .aci318 import detalle
 from .aci318.materiales import DIAMETROS_COMERCIALES, Materiales, area_barra, avisar
+from .estabilidad import DemandasVigas
 from .proyecto import Verificacion, norma_hormigon
 
 if TYPE_CHECKING:
@@ -146,9 +147,11 @@ def viga_armable(
     mf: ModeloFisico,
     id: int,
     diseno: dict | None = None,
+    demandas: DemandasVigas | None = None,
 ) -> VigaArmable:
     """Datos de la viga física ``id`` para editar su armado. ``resultados`` tiene que
-    tener la envolvente (``mc.resolver(..., envolvente=True)``). Lanza ``ValueError``
+    tener la envolvente (``mc.resolver(..., envolvente=True)``). ``demandas`` es la
+    del diseño (con ``δs`` en los pisos desplazables); sin ella se calcula. Lanza ``ValueError``
     si la viga no se puede armar (no es de hormigón rectangular o apoya en un muro en
     todo su largo)."""
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
@@ -166,7 +169,9 @@ def viga_armable(
     if not barras:
         raise ValueError("la viga apoya sobre un muro en todo su largo: no se arma como viga")
     fl = A_METROS[mf.longitud]
-    env = resultados.envolvente_barras(barras)
+    if demandas is None:
+        demandas = DemandasVigas(mc, resultados)
+    env = demandas.envolvente_barras(barras)
     b_est = env["barra"]
     origen = [mc.origenes[k] for k in barras]
     inicio = {k: (o.s0 + o.brazo_i) for k, o in zip(barras, origen, strict=True)}

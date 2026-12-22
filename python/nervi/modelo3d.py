@@ -481,7 +481,9 @@ class Modelo3D:
             if envolvente:
                 crudo["envolvente"] = pdelta["envolvente"]
             iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
-        return Resultados3D(nombres, crudo, _pisos(arreglos), combinaciones, iteraciones)
+        return Resultados3D(
+            nombres, crudo, _pisos(arreglos), combinaciones, iteraciones, n_estaciones
+        )
 
     def _matriz_combinaciones(self, combinaciones: dict[str, dict[str, float]]) -> np.ndarray:
         """Factores ``(n_combinaciones, n_casos)``, con los nombres validados."""
@@ -593,6 +595,42 @@ class Modelo3D:
             list(combinaciones), pisos["maestro"], pisos["z"], pisos["h"],
             crudo["carga_vertical"], crudo["flexibilidad"], crudo["indice"],
         )  # fmt: skip
+
+    def envolvente_amplificada(
+        self,
+        combinaciones: dict[str, dict[str, float]],
+        laterales: Sequence[str],
+        barras: Sequence[int],
+        amplificacion: np.ndarray,
+        n_estaciones: int = 11,
+    ) -> dict[str, np.ndarray]:
+        """Envolvente de las ``barras`` como :meth:`Resultados3D.envolvente_barras`,
+        pero con los casos ``laterales`` multiplicados, en cada combinación y barra,
+        por ``amplificacion (n_combinaciones, n_barras)``: ``Mns + δs·Ms`` de un piso
+        desplazable, con todos los esfuerzos en equilibrio. Es exacta, por
+        superposición lineal, y con amplificación 1 da lo mismo que la del análisis.
+        """
+        if not combinaciones:
+            raise ValueError("la envolvente necesita al menos una combinación")
+        nombres = [c.nombre for c in self._casos]
+        for caso in laterales:
+            if caso not in nombres:
+                raise ValueError(f"el caso lateral {caso!r} no existe")
+        ids = np.asarray(barras, dtype=np.int64)
+        crudo = _core.envolvente_amplificada_3d(
+            _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
+            self.arreglos(),
+            self._matriz_combinaciones(combinaciones),
+            np.array([n in laterales for n in nombres], dtype=bool),
+            ids,
+            np.ascontiguousarray(amplificacion, dtype=np.float64),
+            n_estaciones,
+        )
+        combs = np.array(list(combinaciones), dtype=object)
+        return {
+            k: ids[v] if k == "barra" else combs[v] if k.endswith("_comb") else v
+            for k, v in crudo.items()
+        }
 
     def modal(
         self,
@@ -729,8 +767,11 @@ class Resultados3D:
         pisos: dict | None = None,
         combinaciones: dict[str, dict[str, float]] | None = None,
         iteraciones_pdelta: dict[str, int] | None = None,
+        n_estaciones: int = 11,
     ) -> None:
         self._pisos = pisos
+        #: Estaciones equidistantes por barra con que se resolvió.
+        self.n_estaciones = n_estaciones
         #: Pasos del análisis P-Δ de cada combinación (contando el lineal), o
         #: ``None`` si las combinaciones se resolvieron por superposición.
         self.iteraciones_pdelta: dict[str, int] | None = iteraciones_pdelta
