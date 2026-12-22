@@ -842,7 +842,10 @@ class Proyecto:
         if resultados is None:
             raise ValueError("el edificio no tiene resultados: calculalo primero")
         mf = ModeloFisico.desde_json(self.doc.fisico or {})
-        return _armado.viga_armable(self.modelo_calculo(), resultados, mf, id, self.diseno)
+        demandas = None if self.diseno_edificio is None else self.diseno_edificio.demandas
+        return _armado.viga_armable(
+            self.modelo_calculo(), resultados, mf, id, self.diseno, demandas
+        )
 
     def armado_propuesto(self, id: int) -> dict:
         """El armado que propone el diseño automático para la viga ``id``
