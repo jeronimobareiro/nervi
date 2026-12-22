@@ -68,7 +68,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -83,6 +83,11 @@ DIAMETROS_COLUMNA: tuple[int, ...] = (12, 16, 20, 25, 32)
 LIMITE_NO_DESPLAZABLE = 0.05
 #: Mayor ``δs`` que se admite calculado como ``1/(1 - Q)`` (§6.6.4.6.2).
 LIMITE_DELTA_S = 1.5
+#: El mismo límite en términos de ``Q``: ``1/(1 - Q) = 1.5``.
+Q_MAXIMO = 1.0 - 1.0 / LIMITE_DELTA_S
+#: Reducción de la inercia bruta para el análisis con cargas mayoradas (§6.6.3.1.1,
+#: tabla (a)): columnas, vigas y muros fisurados.
+FACTORES_INERCIA = {"columnas": 0.70, "vigas": 0.35, "muros": 0.35}
 #: Cuantías mínima y máxima de armadura longitudinal (§10.6.1.1).
 CUANTIA_MIN = 0.01
 CUANTIA_MAX = 0.08
@@ -639,6 +644,11 @@ class MagnificacionEje:
     #: Momento magnificado sin el mínimo de §6.6.4.5.4 (``δ·|M2|`` con ``Cm`` propio),
     #: que se combina con el del otro eje: el mínimo se aplica a un eje por vez.
     Mc_sin_minimo: float = 0.0
+    #: Índice de estabilidad del piso en la dirección del eje (``None`` si no se dio)
+    #: y ``δs`` con que se magnificaron los momentos de las cargas laterales, que ya
+    #: están en ``M1`` y ``M2`` (§6.6.4.6.1); 1 en un piso no desplazable.
+    q: float | None = None
+    delta_s: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -745,6 +755,7 @@ def _magnificar(
     beta_dns: float,
     desplazable: bool,
     delta_s: float | None,
+    limite: float | None = None,
 ) -> MagnificacionEje:
     m_i, m_j = float(mom[0]), float(mom[-1])
     if abs(m_i) >= abs(m_j):
@@ -758,7 +769,7 @@ def _magnificar(
         m1_m2 = -m1 / m2  # la norma usa signo negativo en curvatura simple
     r = seccion.radio_giro(eje)
     esb = k * lu / r
-    lim = limite_esbeltez(m1_m2, desplazable)
+    lim = limite_esbeltez(m1_m2, desplazable) if limite is None else limite
     base = MagnificacionEje(eje, k, lu, r, esb, lim, esb > lim, m1_m2, m1, m2)
     if esb <= lim or pu <= 0.0:
         return base
@@ -797,6 +808,55 @@ def _magnificar(
     )  # fmt: skip
 
 
+def _momento_lateral(
+    res, factores: dict[str, float], laterales: Sequence[str], barra: int, comp: str, x: np.ndarray
+) -> np.ndarray:
+    """``Ms``: la parte del momento de la combinación que viene de los casos
+    ``laterales``, en las estaciones ``x``."""
+    ms = np.zeros_like(x)
+    for caso, f in factores.items():
+        if caso in laterales:
+            d = res[caso].diagrama(barra)
+            ms = ms + f * np.interp(x, d["x"], d[comp])
+    return ms
+
+
+def _magnificar_desplazable(
+    eje: str,
+    mom: dict[str, np.ndarray],
+    comp: str,
+    ms: np.ndarray,
+    pu: float,
+    seccion: SeccionColumna,
+    mat: Materiales,
+    k: float,
+    lu: float,
+    beta_dns: float,
+    q: float,
+) -> MagnificacionEje:
+    """Magnificación en un piso desplazable: cambia ``mom[comp]`` por ``Mns + δs·Ms``
+    (§6.6.4.6.1) y después magnifica a lo largo de la columna con esos momentos de
+    extremo (§6.6.4.6.4). Con ``k·lu/r ≤ 22`` (``k ≥ 1``) no cambia nada (§6.2.5.1).
+
+    Si ``Q ≥ 1`` no hay ``δs`` finito: se deja en 1 y quien llama tiene que rechazar
+    el piso (:data:`Q_MAXIMO`).
+    """
+    lim = limite_esbeltez(0.0, desplazable=True)
+    k_s = max(k, 1.0)
+    if k_s * lu / seccion.radio_giro(eje) <= lim or pu <= 0.0:
+        return replace(
+            _magnificar(eje, mom[comp], pu, seccion, mat, k_s, lu, beta_dns, False, None, math.inf),
+            limite=lim, q=q,
+        )  # fmt: skip
+    delta_s = factor_desplazable(q) if np.any(ms) else 1.0  # sin Ms no hay qué magnificar
+    if math.isinf(delta_s):
+        delta_s = 1.0
+    mom[comp] = mom[comp] + (delta_s - 1.0) * ms
+    # Límite 0: ya se sabe que es esbelta. A lo largo de la barra vale el k propio.
+    mag = _magnificar(eje, mom[comp], pu, seccion, mat, k, lu, beta_dns, False, None, 0.0)
+    return replace(mag, limite=lim, q=q, delta_s=delta_s)
+
+
 def solicitaciones_columna(
     res,
     barra: int,
@@ -809,13 +869,24 @@ def solicitaciones_columna(
     lu=None,
     desplazable: bool = False,
     delta_s=None,
+    estabilidad: dict[str, tuple[float, float]] | None = None,
+    laterales: Sequence[str] = (),
 ) -> tuple[list[tuple[str, float | None, float, float, float]], dict, list[str]]:
     """Solicitaciones a verificar en la columna, con la esbeltez ya aplicada.
 
     Devuelve ``(puntos, esbeltez, avisos)``: ``puntos`` es una lista de
     ``(combinación, x, Pu, Mz, My)``. Solo depende de la geometría de la sección,
     no de su armadura. Ver :func:`disenar_columna` para los argumentos.
+
+    ``estabilidad`` (en vez de ``desplazable`` y ``delta_s``) da el índice ``Q`` del
+    piso en cada combinación para ``Mz`` y para ``My``
+    (:meth:`nervi.Modelo3D.estabilidad`). Si ``Q > 0.05`` el piso es desplazable en
+    ese eje y, si ``k·lu/r > 22`` (con ``k ≥ 1``), los momentos son ``Mns + δs·Ms``
+    (§6.6.4.6.1), con ``Ms`` los de los casos ``laterales``, y con ellos se magnifica
+    además a lo largo de la columna (§6.6.4.6.4 y §6.6.4.5).
     """
+    if estabilidad is not None and (desplazable or delta_s is not None):
+        raise ValueError("'estabilidad' reemplaza a 'desplazable' y 'delta_s': pasá una sola cosa")
     diags, plano = _diagramas(res, barra, combinaciones)
     kz, ky = _por_eje(k, "k")
     luz, luy = _por_eje(lu, "lu")
@@ -847,7 +918,19 @@ def solicitaciones_columna(
         esbeltez[nombre] = {}
         magnificados = {}
         for eje, comp, k_e, lu_e, ds in ejes:
-            mag = _magnificar(eje, mom[comp], pu, seccion, mat, k_e, lu_e, beta, desplazable, ds)
+            q = None if estabilidad is None else estabilidad[nombre][0 if eje == "z" else 1]
+            m2_primer = float(max(abs(mom[comp][0]), abs(mom[comp][-1])))
+            if q is not None and es_desplazable(q):
+                mag = _magnificar_desplazable(
+                    eje, mom, comp, _momento_lateral(res, factores, laterales, barra, comp, x),
+                    pu, seccion, mat, k_e, lu_e, beta, q,
+                )  # fmt: skip
+            else:
+                mag = _magnificar(
+                    eje, mom[comp], pu, seccion, mat, k_e, lu_e, beta, desplazable, ds
+                )
+                if q is not None:
+                    mag = replace(mag, q=q)
             esbeltez[nombre][eje] = mag
             if mag.esbelta and pu > 0:
                 if desplazable:
@@ -862,7 +945,7 @@ def solicitaciones_columna(
                     avisos.append(
                         f"{nombre}: Pu ≥ 0.75·Pc en el eje {eje}; la columna es inestable"
                     )
-                elif not desplazable and abs(mag.Mc_sin_minimo) > 1.4 * max(abs(mag.M2), 1e-12):
+                elif not desplazable and abs(mag.Mc_sin_minimo) > 1.4 * max(m2_primer, 1e-12):
                     avisos.append(
                         f"{nombre}: el momento de segundo orden en el eje {eje} supera 1.4 veces "
                         "el de primer orden (§6.2.5.3); revisá la sección o el sistema"

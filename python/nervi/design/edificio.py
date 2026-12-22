@@ -44,6 +44,7 @@ import numpy as np
 
 from .. import _core
 from ..formato import diseno as _formato_diseno
+from ..idealizacion import TIPOS_CASO
 from ..reparto import A_METROS
 from . import aci318
 from .aci318 import columna as _columna
@@ -60,7 +61,7 @@ from .proyecto import Verificacion, diametros_columna, norma_hormigon
 if TYPE_CHECKING:
     from ..fisico import ModeloFisico
     from ..idealizacion import ModeloCalculo
-    from ..modelo3d import ResultadoCaso3D, Resultados3D
+    from ..modelo3d import EstabilidadPisos, ResultadoCaso3D, Resultados3D
 
 #: Separación mínima y paso de los estribos, mm (los de ``elegir_estribos``).
 S_MIN_ESTRIBOS = 75.0
@@ -451,9 +452,56 @@ class DisenoColumnaFisica:
 #: Supuestos del diseño de columnas del edificio, para el mensaje de cada columna.
 SUPUESTOS_COLUMNAS = (
     "Supuestos: k de pandeo de la columna (1 si no tiene), lu = altura del tramo entre "
-    "pisos (del lado seguro), pórtico no desplazable (δs llega con la estabilidad global, "
-    "C6) y βdns con el caso D. Los estribos de columnas todavía no se diseñan."
+    "pisos (del lado seguro) y βdns con el caso D. Cada piso es desplazable si su índice de "
+    "estabilidad Q pasa de 0.05 (§6.6.4.3), con las inercias reducidas de §6.6.3.1.1; "
+    "ahí los momentos de viento y empuje van con δs (§6.6.4.6), que todavía no se llevan "
+    "a las vigas. Los estribos de columnas todavía no se diseñan."
 )
+
+
+class _Estabilidad:
+    """Índice ``Q`` de los pisos del edificio por combinación, para cada tramo de
+    columna. ``motivo`` dice por qué no se pudo calcular (y entonces los pisos se
+    toman no desplazables, con aviso)."""
+
+    def __init__(self, mc: ModeloCalculo, res: Resultados3D, combinaciones: dict) -> None:
+        self.motivo: str | None = None
+        self._ejes = res.ejes
+        self._e: EstabilidadPisos | None = None
+        #: Casos de carga lateral: los que dan ``Ms`` (§6.6.4.6.1).
+        self.laterales = [c for c in mc.casos if TIPOS_CASO[c] in ("W", "H")]
+        if not mc.maestros:
+            self.motivo = "el edificio no tiene losas que formen diafragmas"
+            return
+        inercias = np.array([_columna.FACTORES_INERCIA[o.lista] for o in mc.origenes])
+        # Con el viento del edificio si está; si no, una fuerza igual por piso.
+        viento = {e: c for e, c in (("x", "Wx"), ("y", "Wy")) if c in mc.casos}
+        for casos in (viento, {}):
+            try:
+                self._e = mc.modelo.estabilidad(combinaciones, casos, inercias)
+            except ValueError as e:
+                self.motivo = str(e)
+            else:
+                self.motivo = None
+                return
+
+    def de_tramo(self, barra: int, z1: float, z2: float) -> dict[str, tuple[float, float]] | None:
+        """``{combinación: (Q para Mz, Q para My)}`` del tramo entre las cotas ``z1`` y
+        ``z2``: el mayor de los pisos que cruza y, en una columna girada, de las dos
+        direcciones. ``None`` si ningún piso con diafragma lo cubre."""
+        if self._e is None:
+            return None
+        e = self._e
+        cruza = np.minimum(e.z, z2) - np.maximum(e.z - e.h, z1) > 1e-6 * (z2 - z1)
+        if not cruza.any():
+            return None
+        q = e.indice[:, cruza].max(axis=1)  # (n_comb, 2) en X y en Y
+        # Mz flexiona en la dirección local y; My, en la local z.
+        ejes = np.abs(self._ejes[barra][1:, :2]) > 1e-3
+        return {
+            n: (float(q[k, ejes[0]].max()), float(q[k, ejes[1]].max()))
+            for k, n in enumerate(e.combinaciones)
+        }
 
 
 def disenar_columnas(
@@ -490,10 +538,11 @@ def disenar_columnas(
     fl = A_METROS[mf.longitud]
     casos = [k for k in ("D",) if k in resultados.casos]
     permanentes = casos or None
-    vista = _VistaResultados(resultados, casos, mc.n_barras, fl)
     combinaciones = {n: resultados.factores(n) for n in resultados.combinaciones}
     if not combinaciones:
         raise ValueError("resolvé el modelo con combinaciones: ModeloCalculo.resolver(...)")
+    estabilidad = _Estabilidad(mc, resultados, combinaciones)
+    vista = _VistaResultados(resultados, [*casos, *estabilidad.laterales], mc.n_barras, fl)
     nivel_piso = sorted((z, p) for p, z in mc.niveles.items())
 
     def piso_en(z: float) -> int:
@@ -560,10 +609,17 @@ def disenar_columnas(
                 t.estado = "no cumple" if "ninguna armadura" in cands else "error"
                 t.mensajes.append(f"Sección {medida} mm: {cands}.")
                 continue
+            q_tramo = estabilidad.de_tramo(k, z1, z2)
+            if q_tramo is None:
+                motivo = estabilidad.motivo or "el tramo no está entre pisos con diafragma"
+                t.mensajes.append(
+                    f"Sin índice de estabilidad ({motivo}): se tomó como no desplazable."
+                )
             try:
                 puntos, esbeltez, avisos = _columna.solicitaciones_columna(
                     vista, k, sec, mat, combinaciones,
                     permanentes=permanentes, k=(float(kx), float(ky)),
+                    estabilidad=q_tramo, laterales=estabilidad.laterales,
                 )  # fmt: skip
             except ValueError as e:
                 t.mensajes.append(str(e)[0].upper() + str(e)[1:] + ".")
@@ -592,6 +648,9 @@ def disenar_columnas(
                 "Ninguna armadura con ρ ≤ 8 % resiste las solicitaciones: agrandá la sección "
                 "o mejorá los materiales."
             )
+            t.mensajes.extend(
+                _verificar_estabilidad(esbeltez, combinaciones, estabilidad.laterales)[1]
+            )
             continue
         _, sec_base, cands = familias[clave]
         if (clave, e) not in con_barras:
@@ -614,13 +673,15 @@ def disenar_columnas(
             esbeltez=esbeltez,
             avisos=avisos + _columna._avisos_seccion(sec, False),
         )
-        _verificar_tramo(t)
+        _verificar_tramo(t, combinaciones, estabilidad.laterales)
     for r in salida:
         _estado_columna(r)
     return salida
 
 
-def _verificar_tramo(t: TramoColumnaDiseno) -> None:
+def _verificar_tramo(
+    t: TramoColumnaDiseno, combinaciones: dict[str, dict[str, float]], laterales: Sequence[str]
+) -> None:
     """Verificaciones y mensajes del tramo, como los de una columna del pórtico."""
     r = t.diseno
     crit = r.critica
@@ -639,10 +700,18 @@ def _verificar_tramo(t: TramoColumnaDiseno) -> None:
     art = "ACI 318-19 §10.6.1.1"
     t.verificaciones.append(Verificacion("Cuantía mínima", 1.0, rho, "%", art))
     t.verificaciones.append(Verificacion("Cuantía máxima", rho, 8.0, "%", art))
+    verificaciones, mensajes = _verificar_estabilidad(r.esbeltez, combinaciones, laterales)
+    t.verificaciones.extend(verificaciones)
+    t.mensajes.extend(mensajes)
     for eje, nombre in (("z", "Mz"), ("y", "My")):
         esb = r.esbeltez.get(crit.combinacion, {}).get(eje)
         if esb is None:
             continue
+        if esb.delta_s > 1.0:
+            t.mensajes.append(
+                f"Piso desplazable para {nombre} (Q = {esb.q:.3f} > 0.05): los momentos de "
+                f"viento y empuje van con δs = {esb.delta_s:.3f} (§6.6.4.6)."
+            )
         if esb.esbelta:
             t.mensajes.append(
                 f"Esbelta para {nombre}: k·lu/r = {esb.esbeltez:.1f} > {esb.limite:.1f} "
@@ -650,6 +719,53 @@ def _verificar_tramo(t: TramoColumnaDiseno) -> None:
             )
     t.mensajes.extend(r.avisos)
     t.estado = "cumple" if r.cumple and all(v.cumple for v in t.verificaciones) else "no cumple"
+
+
+def _verificar_estabilidad(
+    esbeltez: dict[str, dict[str, _columna.MagnificacionEje]],
+    combinaciones: dict[str, dict[str, float]],
+    laterales: Sequence[str],
+) -> tuple[list[Verificacion], list[str]]:
+    """Límite de ``Q`` del piso en cada eje: ``δs ≤ 1.5`` en las combinaciones con
+    cargas laterales (§6.6.4.6.2) y, en las demás, que el piso sea estable (``Q < 1``)."""
+    verificaciones: list[Verificacion] = []
+    mensajes: list[str] = []
+    q_max = _columna.Q_MAXIMO
+    for eje, nombre in (("z", "Mz"), ("y", "My")):
+        con = sin = 0.0
+        for comb, por_eje in esbeltez.items():
+            q = por_eje[eje].q if eje in por_eje else None
+            if q is None or not aci318.es_desplazable(q):
+                continue
+            if any(combinaciones[comb].get(c) for c in laterales):
+                con = max(con, q)
+            else:
+                sin = max(sin, q)
+        if con > 0.0:
+            art = "ACI 318-19 §6.6.4.6.2"
+            verificaciones.append(
+                Verificacion(f"Estabilidad del piso ({nombre}), Q", con, q_max, "", art)
+            )
+        if con > q_max:
+            mensajes.append(
+                f"El piso es demasiado flexible para {nombre}: Q = {con:.3f} da δs mayor que "
+                f"{_columna.LIMITE_DELTA_S:g} (§6.6.4.6.2). Agrandá columnas o vigas, o agregá "
+                "muros."
+            )
+        if sin >= 1.0:
+            art = "ACI 318-19 §6.6.4.4.1"
+            verificaciones.append(
+                Verificacion(f"Estabilidad con carga vertical ({nombre}), Q", sin, 1.0, "", art)
+            )
+            mensajes.append(
+                f"El piso es inestable para {nombre} con la carga vertical: Q = {sin:.3f} ≥ 1."
+            )
+        elif sin > q_max and con == 0.0:
+            mensajes.append(
+                f"Piso muy flexible para {nombre}: Q = {sin:.3f}. No hay cargas laterales que "
+                "verificar; con viento, δs pasaría de 1.5 (§6.6.4.6.2)."
+            )
+    return verificaciones, mensajes
 
 
 def _estado_columna(r: DisenoColumnaFisica) -> None:
