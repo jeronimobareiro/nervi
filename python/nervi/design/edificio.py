@@ -672,6 +672,12 @@ class DisenoEdificio:
     vigas: list[DisenoVigaFisica]
     columnas: list[DisenoColumnaFisica]
 
+    def viga(self, id: int) -> DisenoVigaFisica | None:
+        return next((v for v in self.vigas if v.id == id), None)
+
+    def columna(self, id: int) -> DisenoColumnaFisica | None:
+        return next((c for c in self.columnas if c.id == id), None)
+
     def elemento(self, lista: str, id: int) -> DisenoVigaFisica | DisenoColumnaFisica | None:
         """El diseño de la viga o la columna ``id`` (``None`` si no está)."""
         if lista == "vigas":

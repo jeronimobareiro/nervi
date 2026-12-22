@@ -567,6 +567,9 @@ class PlantaEdificio(Navegable, QWidget):
         #: Ventanas emergentes de la etapa (``etapas.EMERGENTES``): con ``"columna"``,
         #: doble clic sobre una columna abre la ventana *Columna* (Idea 6).
         self.emergentes: tuple[str, ...] = ("columna",)
+        #: Etapa Dimensionamiento (U7): ``(lista, id, piso) -> (estado, relación)`` del
+        #: diseño al día, o ``None``. Pinta vigas y columnas según cumplan.
+        self.estados: Callable[[str, int, int | None], tuple[str, float | None]] | None = None
         self.dibujo = DibujoEdificio(self, estado)
         #: Rectángulo de elección que se arrastra con Seleccionar: inicio, fin (píxeles)
         #: y modo (``"reemplazar"``, ``"sumar"`` o ``"quitar"``).
@@ -664,6 +667,8 @@ class PlantaEdificio(Navegable, QWidget):
         self._marca(p, t, piso)
         self._pintar_rectangulo(p)
         self._leyenda(p, mf, piso, en)
+        if self.estados is not None:
+            self._leyenda_estados(p)
         self.dibujo.pintar(p, t)
         dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
 
@@ -724,7 +729,15 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawText(QRectF(c.x() - 11, c.y() - 11, 22, 22), Qt.AlignCenter, e["nombre"][:3])
 
     def _color(self, lista: str, el: dict, elegido) -> QColor:
-        return QColor(estilo.ACENTO if (lista, el["id"]) in elegido else estilo.ESTRUCTURA)
+        if (lista, el["id"]) in elegido:
+            return QColor(estilo.ACENTO)
+        if self.estados is not None and lista in ("vigas", "columnas", "muros"):
+            # Verde cumple, naranja no cumple, gris sin diseño (interfaz.md §3.1).
+            estado = self.estados(lista, el["id"], self.estado.piso)[0]
+            return QColor(
+                {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}.get(estado, estilo.TEXTO_3)
+            )
+        return QColor(estilo.ESTRUCTURA)
 
     def _losas(self, p, t, mf, losas, elegido, reparto=None, huecos=()) -> None:
         if huecos:
@@ -867,12 +880,15 @@ class PlantaEdificio(Navegable, QWidget):
             s = secciones[v["seccion"]]
             ancho = s.get("b", s.get("d", 200.0))
             color = self._color("vigas", v, elegido)
-            p.setPen(QPen(color, 2 if color.name() == QColor(estilo.ACENTO).name() else 1.2))
-            p.setBrush(
-                QColor(estilo.ACENTO_SUAVE)
-                if ("vigas", v["id"]) in elegido
-                else QColor(estilo.PANEL)
-            )
+            elegida = ("vigas", v["id"]) in elegido
+            if self.estados is not None and not elegida:
+                p.setPen(QPen(color, 2))
+                fondo = QColor(color)
+                fondo.setAlphaF(0.18)
+                p.setBrush(fondo)
+            else:
+                p.setPen(QPen(color, 2 if elegida else 1.2))
+                p.setBrush(QColor(estilo.ACENTO_SUAVE) if elegida else QColor(estilo.PANEL))
             franja = self._franja(t, v, ancho, mf.longitud)
             p.drawPolygon(franja)
             a, b = t.a_pantalla(*v["p1"]), t.a_pantalla(*v["p2"])
@@ -886,6 +902,17 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QColor(estilo.ACENTO if ("vigas", v["id"]) in elegido else estilo.TEXTO_3))
             alto = t.escala * _metros(ancho, mf.longitud) / 2
             texto = f"{nombre_elemento('vigas', v)} · {s['nombre']}"
+            if self.estados is not None:
+                estado, rel = self.estados("vigas", v["id"], self.estado.piso)
+                texto += (
+                    f" · {rel:.2f}"
+                    if estado == "cumple" and rel is not None
+                    else " · no cumple"
+                    if estado == "no cumple"
+                    else " · sin diseño"
+                )
+                if ("vigas", v["id"]) not in elegido:
+                    p.setPen(color)
             if reparto is not None:
                 r = resultante(reparto, ("vigas", v["id"]), self.estado.caso)
                 texto = f"{nombre_elemento('vigas', v)} · {_kn(r)} kN"
@@ -1057,6 +1084,28 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QPen(fondo if lleno else acento, 1.5))
             p.setBrush(acento if lleno else fondo)
             p.drawRect(QRectF(q.x() - r, q.y() - r, 2 * r, 2 * r))
+
+    def _leyenda_estados(self, p: QPainter) -> None:
+        """Leyenda de colores de la etapa Dimensionamiento, arriba a la izquierda."""
+        items = (
+            ("Cumple", estilo.OK),
+            ("No cumple", estilo.NEGATIVO),
+            ("Sin diseño", estilo.TEXTO_3),
+        )
+        fm = p.fontMetrics()
+        ancho = sum(fm.horizontalAdvance(x) + 26 for x, _ in items) + 14
+        r = QRectF(14, 14, ancho, 24)
+        p.setPen(QPen(QColor(estilo.BORDE), 1))
+        p.setBrush(QColor(estilo.PANEL))
+        p.drawRoundedRect(r, 4, 4)
+        x = r.left() + 10
+        for texto, c in items:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c))
+            p.drawRect(QRectF(x, r.center().y() - 4, 9, 9))
+            p.setPen(QColor(estilo.TEXTO_2))
+            p.drawText(QRectF(x + 14, r.top(), 200, r.height()), Qt.AlignVCenter, texto)
+            x += fm.horizontalAdvance(texto) + 26
 
     def _leyenda(self, p, mf, piso, en) -> None:
         pisos = {q["id"]: q for q in mf.lista("pisos")}

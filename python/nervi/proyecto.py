@@ -877,6 +877,28 @@ class Proyecto:
         self._avisar("diseno")
         return resultado
 
+    def aplicar_solucion(self, solucion) -> None:
+        """Aplica una :class:`nervi.design.soluciones.Solucion` (la sección nueva de
+        los elementos que no cumplían) en un solo paso de deshacer y dimensiona de
+        nuevo. Excepción de la regla P6 aprobada el 16/12/2026: el único cambio del
+        modelo que se hace desde la etapa Dimensionamiento."""
+        from .design import soluciones
+        from .fisico import ModeloFisico
+
+        anterior = self.diseno_edificio
+        if anterior is None:
+            raise ValueError("dimensioná el edificio antes de aplicar una solución")
+        mf = ModeloFisico.desde_json(self.fisico or {})
+        nombres = ", ".join(
+            str(mf.elemento(lista, i).get("nombre") or f"{lista[0].upper()}{i}")
+            for lista, i in solucion.elementos
+        )
+        nuevo = soluciones.aplicar(
+            self.fisico or {}, anterior, solucion.elementos, solucion.b, solucion.h
+        )
+        self.editar_fisico(nuevo, f"Sección {solucion.b / 10:g}x{solucion.h / 10:g} en {nombres}")
+        self.disenar_edificio()
+
     def combinaciones_edificio(self) -> dict[str, dict[str, float]]:
         """Combinaciones del edificio: las propias de ``edificio.json`` si las tiene
         (las de resistencia y de servicio, en su orden) o, si no, las generadas con la

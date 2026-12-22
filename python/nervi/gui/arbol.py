@@ -54,8 +54,14 @@ ICONOS_ARBOL = {
     )
 }
 #: Secciones cuyo ícono del catálogo tiene otro nombre: los huecos de las losas
-#: (#148) usan «abertura».
-ICONO_SECCION = {"huecos": "abertura"}
+#: (#148) usan «abertura»; las de la etapa Dimensionamiento del edificio (U7), los de
+#: lo que no cumple, las vigas y las columnas.
+ICONO_SECCION = {
+    "huecos": "abertura",
+    "no_cumplen": "aviso",
+    "dim_vigas": "vigas",
+    "dim_columnas": "columnas",
+}
 
 _CHEVRON = {
     "abierto": '<path d="M4.5 6.2l3.5 3.5 3.5-3.5"/>',

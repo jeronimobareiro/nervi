@@ -566,7 +566,20 @@ def dibujar(
             tam_texto,
         )
     # Piezas del edificio (#74): volúmenes tenues con aristas finas, detrás del modelo.
-    if len(escena.cajas):
+    if len(escena.cajas) and len(escena.colores_cajas) == len(escena.cajas):
+        # Etapa Dimensionamiento (U7): cada pieza con el color de su estado.
+        for color in dict.fromkeys(escena.colores_cajas):
+            idx = [k for k, c in enumerate(escena.colores_cajas) if c == color]
+            plotter.add_mesh(
+                _cajas(escena.cajas[idx]),
+                color=color,
+                opacity=0.35,
+                show_edges=True,
+                edge_color=color,
+                line_width=1,
+                **lineal,
+            )
+    elif len(escena.cajas):
         plotter.add_mesh(
             _cajas(escena.cajas),
             color=estilo.TEXTO_3,
@@ -802,6 +815,9 @@ class Vista3D(QWidget):
         self.mostrar = "ambos"
         #: Barras resaltadas en el edificio (las del elemento elegido).
         self.resaltadas: set[int] = set()
+        #: Etapa Dimensionamiento (U7): ``(lista, id, piso) -> (estado, relación)`` del
+        #: diseño al día, o ``None``. Pinta las piezas del edificio según cumplan.
+        self.estados = None
         self.escena: escena3d.Escena | None = None
         self.camara: camara3d.Camara3D | None = None
         self._actores: dict = {}
@@ -938,6 +954,12 @@ class Vista3D(QWidget):
             self.mostrar_valores,
         )
         self.escena.resaltadas = set(self.resaltadas)
+        if self.estados is not None and len(self.escena.cajas):
+            colores = {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}
+            self.escena.colores_cajas = [
+                colores.get(self.estados(lista, i, piso)[0], estilo.TEXTO_3)
+                for lista, i, piso in escena3d.orden_piezas(ModeloFisico.desde_json(s.fisico))
+            ]
         nombre = s.combinacion
         if res is None:
             texto = "Sin resultados: calculá con F5" if self.ver_resultados else ""
