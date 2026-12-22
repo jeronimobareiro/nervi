@@ -179,6 +179,16 @@ Errores: `ValueError` por datos inválidos (masas negativas, modelo sin masa, es
 | 1 | Versión inicial (issues #16, #17 y #18): masas nodales, lineales y desde casos; modal denso y Lanczos; espectro con SRSS y CQC. |
 | 2 | El modelo admite brazos rígidos y diafragmas (contrato 3D 2); `resolver_modal_3d` devuelve además `diafragmas`, y las `inercias` se dan en los GDL independientes. |
 
+# Contrato de datos del segundo orden (versión 1)
+
+Funciones (issue #19, tarea C6), con el diccionario `modelo` del contrato 3D. Se versionan con `nervi._core.VERSION_CONTRATO_SEGUNDO_ORDEN` (hoy 1); los contratos anteriores no cambian. Convenciones en [`convenciones.md`](convenciones.md) §Segundo orden.
+
+- `pdelta_3d(version, modelo, combinaciones, n_estaciones=11, envolvente=False)`: `combinaciones (n_comb, n_casos)` son los factores. Devuelve `desplazamientos` y `reacciones (n_comb, n_nudos, 6)`, `fuerzas_extremo (n_comb, n_barras, 12)`, `diagramas` (uno por combinación, como en el contrato 3D), `iteraciones` (pasos de cada combinación, contando el lineal), `condicion` y, si se pide, `envolvente`.
+- `pandeo_3d(version, modelo, factores, n_modos, matriz)`: `factores (n_casos,)`; `matriz` 0 = P-Δ, 1 = consistente. Devuelve `factores (k,)` de menor a mayor con `k ≤ n_modos` (solo los positivos), `modos (k, n_nudos, 6)`, `axiles (n_barras,)` y `condicion`.
+- `estabilidad_pisos_3d(version, modelo, combinaciones, maestros, cotas, alturas)`: `combinaciones (n_comb + 2, n_casos)`, donde las dos últimas filas son las cargas laterales en X y en Y; los pisos, de abajo hacia arriba. Devuelve `carga_vertical (n_comb, n_pisos)`, `flexibilidad (n_pisos, 2)` e `indice (n_comb, n_pisos, 2)`.
+
+Errores: los del contrato 3D y, en `pdelta_3d`, `InestabilidadError` (subclase de `RuntimeError`) si la carga de una combinación supera la crítica.
+
 # Contrato de datos del diseño (versión 2)
 
 Funciones de `nervi._core` que usan `nervi.design.aci318.columna` (issue #24) para la flexocompresión biaxial de columnas, calculada en `nervi_core::diseno::columna`, y `nervi.design.aci318.flexion` (issue #22) para la flexión de vigas, calculada en `nervi_core::diseno::viga`. No son API pública: se llaman a través de `verificar_columna`, `diagrama_interaccion`, `elegir_armadura_columna`, `disenar_columna`, `resistencia_flexion`, `armadura_flexion`, `elegir_barras` y `disenar_viga`, que no cambiaron. Se versiona aparte con `nervi._core.VERSION_CONTRATO_DISENO` (hoy 2); los contratos del análisis no cambian.

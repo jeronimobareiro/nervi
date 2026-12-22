@@ -37,11 +37,18 @@ pub mod dinamica;
 pub mod elemento;
 pub mod modelo;
 pub(crate) mod restricciones;
+pub mod segundo_orden;
 
 pub use analisis::{analizar_3d, PuntoEnvolvente3d, Resultados3d, ResultadosCaso3d, Seccion3d};
 pub use dinamica::{
     analizar_espectro_3d, analizar_modal_3d, coeficiente_cqc, CombinacionModal, Espectro,
     MasaDiafragma, Masas3d, MetodoModal, ResultadosEspectro3d, ResultadosModal3d, TipoMasa,
 };
-pub use elemento::{ejes_locales, CargaLocal3d};
+pub use elemento::{
+    ejes_locales, geometrica_consistente_local, geometrica_pdelta_local, CargaLocal3d,
+};
 pub use modelo::{Barra3d, CargaBarra3d, CasoCarga3d, Diafragma, Modelo3d, TipoCargaBarra3d};
+pub use segundo_orden::{
+    analizar_pandeo_3d, analizar_pdelta_3d, caso_combinado, estabilidad_pisos, fuerza_corte_piso,
+    EstabilidadPisos, MatrizGeometrica, Piso, ResultadosPDelta3d, ResultadosPandeo3d,
+};

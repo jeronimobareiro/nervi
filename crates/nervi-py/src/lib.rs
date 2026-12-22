@@ -25,6 +25,7 @@ mod diseno;
 mod enganche;
 mod idealizacion;
 mod losas;
+mod segundo_orden;
 
 /// Versión del contrato de datos del pórtico plano que entiende este módulo.
 const VERSION_CONTRATO: u32 = 2;
@@ -50,6 +51,14 @@ create_exception!(
      que los resultados perderían casi todas sus cifras."
 );
 
+create_exception!(
+    _core,
+    InestabilidadError,
+    PyRuntimeError,
+    "La carga de una combinación supera la crítica de pandeo: el análisis de \
+     segundo orden no tiene solución estable."
+);
+
 /// Convierte el error del núcleo. `MecanismoError` lleva además los atributos
 /// `nudo` y `gdl` (`None` si no se pudo localizar) y `modos`, una lista de modos,
 /// cada uno una lista de `(nudo, gdl, valor)` (ver `docs/contrato-datos.md`).
@@ -58,6 +67,7 @@ pub(crate) fn error_a_python(py: Python<'_>, e: ErrorNervi) -> PyErr {
     let (ubicacion, modos) = match e {
         ErrorNervi::ModeloInvalido(_) => return PyValueError::new_err(texto),
         ErrorNervi::Numerico(_) => return PyRuntimeError::new_err(texto),
+        ErrorNervi::Inestabilidad(_) => return InestabilidadError::new_err(texto),
         ErrorNervi::MalCondicionada { condicion } => {
             let err = CondicionamientoError::new_err(texto);
             if let Err(e) = err.value(py).setattr("condicion", condicion) {
@@ -671,28 +681,7 @@ fn resolver_portico_3d<'py>(
         }
     }
     for por_barra in &diagramas_todos {
-        let mut cols: [Vec<f64>; 11] = Default::default();
-        let mut barra_col: Vec<i64> = Vec::new();
-        for (k, secciones) in por_barra.iter().enumerate() {
-            for s in secciones {
-                barra_col.push(indice_i64(k)?);
-                for (col, val) in cols
-                    .iter_mut()
-                    .zip([s.x, s.n, s.vy, s.vz, s.t, s.my, s.mz, s.u, s.v, s.w, s.rx])
-                {
-                    col.push(val);
-                }
-            }
-        }
-        let dic = PyDict::new(py);
-        dic.set_item("barra", barra_col.into_pyarray(py))?;
-        for (nombre, col) in ["x", "N", "Vy", "Vz", "T", "My", "Mz", "u", "v", "w", "rx"]
-            .iter()
-            .zip(cols)
-        {
-            dic.set_item(*nombre, col.into_pyarray(py))?;
-        }
-        diagramas.append(dic)?;
+        diagramas.append(diagramas_a_python(py, por_barra)?)?;
     }
     let mut ejes = Array3::<f64>::zeros((m, 3, 3));
     for (k, ba) in res.barras.iter().enumerate() {
@@ -721,10 +710,40 @@ fn resolver_portico_3d<'py>(
     Ok(out)
 }
 
+/// Diagramas de todas las barras de un caso como columnas alineadas: `barra`,
+/// `x`, los esfuerzos y los desplazamientos locales de cada estación.
+pub(crate) fn diagramas_a_python<'py>(
+    py: Python<'py>,
+    por_barra: &[Vec<Seccion3d>],
+) -> PyResult<Bound<'py, PyDict>> {
+    let mut cols: [Vec<f64>; 11] = Default::default();
+    let mut barra_col: Vec<i64> = Vec::new();
+    for (k, secciones) in por_barra.iter().enumerate() {
+        for s in secciones {
+            barra_col.push(indice_i64(k)?);
+            for (col, val) in cols
+                .iter_mut()
+                .zip([s.x, s.n, s.vy, s.vz, s.t, s.my, s.mz, s.u, s.v, s.w, s.rx])
+            {
+                col.push(val);
+            }
+        }
+    }
+    let dic = PyDict::new(py);
+    dic.set_item("barra", barra_col.into_pyarray(py))?;
+    for (nombre, col) in ["x", "N", "Vy", "Vz", "T", "My", "Mz", "u", "v", "w", "rx"]
+        .iter()
+        .zip(cols)
+    {
+        dic.set_item(*nombre, col.into_pyarray(py))?;
+    }
+    Ok(dic)
+}
+
 /// Envolventes de todas las barras como columnas alineadas: `barra`, `x`,
 /// `lado_derecho` y, por cada esfuerzo `E`, `E_max`, `E_min` y los índices de
 /// combinación `E_max_comb`, `E_min_comb`.
-fn envolvente_a_python<'py>(
+pub(crate) fn envolvente_a_python<'py>(
     py: Python<'py>,
     env: &[Vec<PuntoEnvolvente3d>],
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -775,7 +794,7 @@ fn verificar_version_dinamica(version: u32) -> PyResult<()> {
 
 /// Arma el modelo desde un diccionario con los arreglos del contrato 3D
 /// (las mismas claves que los argumentos de `resolver_portico_3d`).
-fn modelo_desde_dict(d: &Bound<'_, PyDict>) -> PyResult<Modelo3d> {
+pub(crate) fn modelo_desde_dict(d: &Bound<'_, PyDict>) -> PyResult<Modelo3d> {
     let item = |k: &str| -> PyResult<Bound<'_, pyo3::PyAny>> {
         d.get_item(k)?
             .ok_or_else(|| PyValueError::new_err(format!("falta el arreglo '{k}' del modelo")))
@@ -806,7 +825,7 @@ fn modelo_desde_dict(d: &Bound<'_, PyDict>) -> PyResult<Modelo3d> {
     )
 }
 
-fn por_nudo(filas: &[Vec<[f64; 6]>], n: usize) -> Array3<f64> {
+pub(crate) fn por_nudo(filas: &[Vec<[f64; 6]>], n: usize) -> Array3<f64> {
     let mut out = Array3::<f64>::zeros((filas.len(), n, 6));
     for (k, f) in filas.iter().enumerate() {
         for i in 0..n {
@@ -1117,6 +1136,17 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_CONTRATO_DINAMICA", VERSION_CONTRATO_DINAMICA)?;
     m.add_function(wrap_pyfunction!(resolver_modal_3d, m)?)?;
     m.add_function(wrap_pyfunction!(espectro_3d, m)?)?;
+    m.add(
+        "InestabilidadError",
+        m.py().get_type::<InestabilidadError>(),
+    )?;
+    m.add(
+        "VERSION_CONTRATO_SEGUNDO_ORDEN",
+        segundo_orden::VERSION_CONTRATO_SEGUNDO_ORDEN,
+    )?;
+    m.add_function(wrap_pyfunction!(segundo_orden::pdelta_3d, m)?)?;
+    m.add_function(wrap_pyfunction!(segundo_orden::pandeo_3d, m)?)?;
+    m.add_function(wrap_pyfunction!(segundo_orden::estabilidad_pisos_3d, m)?)?;
     m.add("VERSION_CONTRATO_DISENO", diseno::VERSION_CONTRATO_DISENO)?;
     m.add("NORMAS_HORMIGON", diseno::NORMAS_HORMIGON.to_vec())?;
     m.add_function(wrap_pyfunction!(diseno::columna_seccion_en, m)?)?;

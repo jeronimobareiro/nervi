@@ -155,6 +155,19 @@ Issue #74 (`nervi.idealizacion.generar`, `ModeloFisico.modelo_calculo()`; reglas
 - **Esfuerzos por elemento:** `ModeloCalculo.resumen(resultado, lista)` da, para cada viga, columna o muro, el valor de cada esfuerzo local (`N, Vy, Vz, T, My, Mz`) al principio (`p1` o la base) y al final del elemento y su máximo y mínimo sobre todas sus barras, más el cortante resultante `hypot(Vy, Vz)` máximo. En una viga, `y` local es vertical hacia arriba: `Mz` es la flexión vertical, negativa sobre los apoyos y positiva en el tramo. Es lo que muestra *Resultados › Por elemento*; los valores son exactamente los de las estaciones del motor (sin interpolar).
 - **Diagramas en 3D:** el visor dibuja el esfuerzo del plano `x-y` local de cada barra (`Mz`, `Vy`, `N`) sobre su eje `y` local, desde la cara del brazo rígido, con el mismo lado que el pórtico plano: el momento positivo del lado `-y` (la fibra traccionada).
 
+## Segundo orden: P-Δ, carga crítica y estabilidad de pisos
+
+Módulo `nervi_core::espacial::segundo_orden` en Rust y `Modelo3D.resolver(..., segundo_orden=True)`, `Modelo3D.pandeo` y `Modelo3D.estabilidad` en Python (issue #19, tarea C6). Solo para el pórtico espacial. El análisis lineal y su contrato no cambian.
+
+- **P-Δ.** Cada combinación se resuelve aparte, `[K + Kg(N)] u = P`, porque no vale la superposición: los casos sueltos y `Resultados3D.combinar` siguen siendo lineales. `Kg` lleva solo el giro de la cuerda, `N/L·[[1, -1], [-1, 1]]` en las dos traslaciones transversales (McGuire, Gallagher y Ziemian, ec. 9.9, sin el término axil), con `N` el axil medio de la barra, positivo en tracción. Se itera desde el análisis lineal hasta que ningún axil cambia más de `1e-12` por el mayor.
+- **P-δ** (la curvatura de la barra entre nudos) no entra en el P-Δ: lo cubre la magnificación de momentos de la norma o partir la barra en varios tramos.
+- **Brazos rígidos.** Los que siguen el eje de la barra también giran: aportan `N·a·θ` en su nudo, así que el equilibrio deformado se cumple en toda la altura de la columna.
+- **Fuerzas de extremo y reacciones:** en ejes locales sin deformar, en equilibrio con las cargas en la geometría deformada. **Diagramas:** con los cortantes perpendiculares a la cuerda deformada, para que siga valiendo `Vy = dMz/dx` y `Vz = dMy/dx`. Por eso en segundo orden el cortante del diagrama en un extremo difiere de la fuerza de extremo en `N·Δ/L`; los momentos y el axil coinciden.
+- **Inestabilidad:** si las cargas superan la crítica, `K + Kg` deja de ser definida positiva y se lanza `nervi.InestabilidadError`.
+- **Carga crítica:** `([K] + λ[Kg]) Δ = 0` con los axiles lineales de la combinación (ec. 8.6). `λ` multiplica todas las cargas de la combinación. Por defecto usa la matriz consistente (ec. 9.18, incluye P-δ); en las barras con giros liberados, la del P-Δ. Conviene partir en dos o más tramos las barras que puedan pandear entre nudos. Las formas se escalan a una traslación máxima de 1.
+- **Índice de estabilidad de un piso:** `Q = ΣPu·Δo / (Vus·lc)`, con `ΣPu` la carga vertical que cruza la media altura del piso en la combinación, `Δo` la deriva entre maestros y `Vus` el cortante del piso, los dos del análisis lineal de una carga lateral: el caso que se indique o, si no, una fuerza igual en cada diafragma. `lc` es la altura entre diafragmas y el primer piso se mide desde la cota más baja.
+- **Inercias:** las tres herramientas usan las del modelo, sin reducirlas por fisuración. Quien calcula tiene que cargarlas reducidas si la norma lo pide.
+
 ## Dinámica: masas, modal y espectro (Fase 2b)
 
 Módulo `nervi_core::espacial::dinamica` en Rust y `Modelo3D.modal` / `nervi.dinamica` en Python (issues #16, #17 y #18). Solo para el pórtico espacial; las masas se dan aparte del modelo estático, así que el análisis estático y su contrato no cambian.

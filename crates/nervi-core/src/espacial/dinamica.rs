@@ -608,7 +608,7 @@ pub fn analizar_modal_3d(
 }
 
 /// `(μ = 1/ω², φ, M φ)` sobre los GDL libres.
-type ParModal = (f64, Vec<f64>, Vec<f64>);
+pub(crate) type ParModal = (f64, Vec<f64>, Vec<f64>);
 
 /// Autovalores y autovectores de una matriz simétrica densa, de menor a mayor.
 fn autovalores_simetrica(a: &Mat<f64>) -> Resultado<(Vec<f64>, Mat<f64>)> {
@@ -680,7 +680,7 @@ fn modal_denso(
 /// ejemplo). Por eso se repite con un vector inicial nuevo, ortogonal en `M` a
 /// los modos ya hallados, hasta que una corrida no aporta ningún modo entre los
 /// `n_modos` de menor frecuencia.
-fn lanczos(
+pub(crate) fn lanczos(
     n: usize,
     rango: usize,
     n_modos: usize,

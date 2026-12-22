@@ -37,6 +37,10 @@ pub struct ResultadosCaso3d {
     pub desplazamientos_extremo: Vec<Vec12>,
     /// Cargas en tramo de cada barra, en ejes locales.
     pub cargas_locales: Vec<Vec<CargaLocal3d>>,
+    /// Axil de la matriz geométrica P-Δ de cada barra (positivo en tracción) en
+    /// un análisis de segundo orden ([`crate::espacial::segundo_orden`]); vacío
+    /// en el análisis lineal y en las combinaciones por superposición.
+    pub axiles_geometricos: Vec<f64>,
 }
 
 /// Esfuerzos y desplazamientos en una sección de una barra espacial.
@@ -87,14 +91,22 @@ pub struct Resultados3d {
 /// Analiza el pórtico espacial para todos sus casos de carga.
 pub fn analizar_3d(modelo: &Modelo3d) -> Resultado<Resultados3d> {
     modelo.validar()?;
-    let n_gdl = modelo.n_gdl();
-    let n_casos = modelo.casos.len();
-
     let barras: Vec<BarraAnalisis3d> = modelo
         .barras
         .iter()
         .map(|b| BarraAnalisis3d::new(b, modelo.longitud(b), modelo.ejes_barra(b)?))
         .collect::<Resultado<_>>()?;
+    analizar_con_barras(modelo, barras)
+}
+
+/// Análisis de todos los casos con las barras ya preparadas (con la matriz
+/// geométrica, en el análisis de segundo orden). El modelo ya está validado.
+pub(crate) fn analizar_con_barras(
+    modelo: &Modelo3d,
+    barras: Vec<BarraAnalisis3d>,
+) -> Resultado<Resultados3d> {
+    let n_gdl = modelo.n_gdl();
+    let n_casos = modelo.casos.len();
     let gdl_barra = |k: usize| gdl_barra(modelo, k);
 
     let mut cargas_locales = vec![vec![Vec::new(); barras.len()]; n_casos];
@@ -316,7 +328,7 @@ pub(crate) fn recuperar_caso(
         for &r in &ba.liberados {
             f[r] = 0.0;
         }
-        let fg = ba.local_a_nudos(&f);
+        let fg = ba.equilibrio_en_nudos(&f, &ug);
         for d in 0..12 {
             residuo[gdl[d]] += fg[d];
         }
@@ -368,6 +380,7 @@ pub(crate) fn recuperar_caso(
         fuerzas_extremo,
         desplazamientos_extremo,
         cargas_locales,
+        axiles_geometricos: Vec::new(),
     }
 }
 
@@ -384,6 +397,27 @@ pub struct PuntoEnvolvente3d {
     pub comb_min: [usize; 6],
 }
 
+/// Fuerzas de extremo de la barra referidas a la cuerda deformada: en el
+/// análisis de segundo orden se les resta la parte P-Δ, `n/l·(v_i - v_j)` en
+/// los cortantes (ver [`crate::espacial::elemento::geometrica_pdelta_local`]).
+/// Así los diagramas cumplen el equilibrio de la barra con sus cargas y sus
+/// momentos de extremo, y `Vy = dMz/dx`, `Vz = dMy/dx` son los cortantes
+/// perpendiculares a la cuerda. En el análisis lineal son las mismas.
+fn fuerzas_cuerda(rc: &ResultadosCaso3d, barra: usize, l: f64) -> Vec12 {
+    let mut f = rc.fuerzas_extremo[barra];
+    let n = rc.axiles_geometricos.get(barra).copied().unwrap_or(0.0);
+    if n != 0.0 {
+        let ue = &rc.desplazamientos_extremo[barra];
+        let c = n / l;
+        for d in [1, 2] {
+            let t = c * (ue[d] - ue[d + 6]);
+            f[d] -= t;
+            f[d + 6] += t;
+        }
+    }
+    f
+}
+
 /// Ordena las estaciones por abscisa (a igual abscisa, primero el lado
 /// izquierdo) y saca las repetidas.
 fn ordenar_estaciones(xs: &mut Vec<(f64, bool)>) {
@@ -397,8 +431,8 @@ impl Resultados3d {
     pub fn seccion(&self, caso: usize, barra: usize, x: f64, lado_derecho: bool) -> Seccion3d {
         let rc = &self.casos[caso];
         let ba = &self.barras[barra];
-        let f = &rc.fuerzas_extremo[barra];
         let ue = &rc.desplazamientos_extremo[barra];
+        let f = &fuerzas_cuerda(rc, barra, ba.l);
         let cargas = &rc.cargas_locales[barra];
         let xy: Vec<CargaLocal> = cargas.iter().map(|c| c.xy).collect();
         let xz: Vec<CargaLocal> = cargas.iter().map(|c| c.xz).collect();
@@ -717,6 +751,7 @@ impl Resultados3d {
             fuerzas_extremo: fe,
             desplazamientos_extremo: de,
             cargas_locales: Vec::new(),
+            axiles_geometricos: Vec::new(),
         }
     }
 
