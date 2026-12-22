@@ -1,6 +1,6 @@
 # Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 1, `historial` 2, `fisico` 6 y `edificio` 2, borrador)
 
-> **Estado: borrador.** Se congela con la primera versión publicada de la GUI (v0.1.0). Hasta entonces se puede cambiar sin migración; después, todo cambio sigue §6.
+> **Estado: borrador.** Se congela con la versión 1.0.0 de Nervi (decisión del 22/12/2026, entrada 2026-12-22-10; antes estaba previsto con la v0.1.0). Hasta entonces los módulos pueden cambiar, pero desde la 0.0.1, la primera versión publicada, todo cambio de un módulo sigue §6: sube su versión, trae su migración y su archivo de referencia, así un archivo guardado con la 0.0.1 se sigue abriendo.
 >
 > **Compromiso:** un `.nrv` guardado con cualquier versión publicada de Nervi se abre con todas las versiones posteriores y da los mismos resultados. No se quita nunca la lectura de un formato viejo. Ver §6.
 
