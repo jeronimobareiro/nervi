@@ -56,6 +56,7 @@ from .. import CondicionamientoError, MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import ajustes, avisos, camara3d, estilo, iconos, marco, paneles, vista3d
+from . import diseno_edificio as de_gui
 from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
@@ -67,6 +68,7 @@ from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
 from .dinamica import PanelDinamica, fase
 from .diseno import PanelDiseno, color_estado
+from .diseno_edificio import PanelDisenoEdificio
 from .edificio import (
     CASOS_VISTA,
     EstadoEdificio,
@@ -219,6 +221,9 @@ ALIAS_VISTAS = {"2D": "frente", "2d": "frente", "3D": "3d"}
 class Ventana(QMainWindow):
     def __init__(self, sesion: Sesion | None = None) -> None:
         super().__init__()
+        self._grupos_dimensionamiento = False
+        #: Lo último que se pintó de la etapa Dimensionamiento (para no repintar el 3D).
+        self._clave_dimensionamiento: tuple = ()
         self.sesion = sesion or Sesion()
         self.canal = CanalVentana(self.sesion, self)
         self.setWindowIcon(icono())
@@ -322,6 +327,7 @@ class Ventana(QMainWindow):
         self.vista.diagrama_cambiado.connect(self._marcar_diagrama)
         self.edificio.cambiado.connect(self._actualizar_edificio)
         self.edificio.cambiado.connect(self._resaltar_en_3d)
+        self.edificio.cambiado.connect(self._panel_dimensionamiento)
         s.fisico_cambiado.connect(self._resaltar_en_3d)
         # Un script o la consola pueden volver edificio un proyecto (editar_fisico).
         s.fisico_cambiado.connect(self._seguir_tipo)
@@ -1050,6 +1056,17 @@ class Ventana(QMainWindow):
         self.b_dimensionar.setFixedWidth(44)
         self.b_dimensionar.clicked.connect(self.disenar)
         h.addWidget(self.b_dimensionar)
+        # Lo que no cumple, con su cantidad: abre Resolver no cumplimientos (§3.1, P9).
+        self.b_resolver = QPushButton(objectName="segmento")
+        self.b_resolver.setIcon(iconos.qicon("aviso", estilo.actual, 18, self.devicePixelRatioF()))
+        self.b_resolver.setAccessibleName("Resolver no cumplimientos")
+        self.b_resolver.setStyleSheet(
+            f"color: {estilo.NEGATIVO}; font-weight: 600; border: 1px solid {estilo.NEGATIVO};"
+            " padding: 4px 10px;"
+        )
+        self.b_resolver.clicked.connect(self.resolver_no_cumplimientos)
+        self.b_resolver.hide()
+        h.addWidget(self.b_resolver)
         self.ctx_norma.hide()
         return self.ctx_norma
 
@@ -1344,17 +1361,16 @@ class Ventana(QMainWindow):
         self.panel_diseno = PanelDiseno(self.sesion)
         self.panel_diseno.disenado.connect(lambda: self.ir_a_etapa(DIMENSIONAMIENTO))
         tabs.addTab(self.panel_diseno, "Diseño")
-        self.diseno_edificio = QLabel(objectName="tenue")
-        self.diseno_edificio.setWordWrap(True)
-        self.diseno_edificio.setAlignment(Qt.AlignCenter)
+        self.diseno_edificio = PanelDisenoEdificio(self.sesion, lambda: self.edificio.piso)
+        self.diseno_edificio.elemento_elegido.connect(lambda l, i: self.edificio.elegir(l, i))
         tabs.addTab(self.diseno_edificio, "Diseño del edificio")
         for senal in (
             self.sesion.diseno_cambiado,
             self.sesion.fisico_cambiado,
             self.sesion.resultados_cambiados,
         ):
-            senal.connect(self._resumen_diseno_edificio)
-        self._resumen_diseno_edificio()
+            senal.connect(self._actualizar_dimensionamiento)
+        self._actualizar_dimensionamiento()
 
         # La consola no es de ninguna etapa: es un panel propio, desde Herramientas.
         self.consola = Consola(self.sesion)
@@ -1743,6 +1759,7 @@ class Ventana(QMainWindow):
         self.ctx_norma.setVisible("norma" in controles)
         # En el pórtico se diseña con el botón del panel Diseño.
         self.b_dimensionar.setVisible(edificio)
+        self._actualizar_dimensionamiento()
         if nombre == "planta":
             self.vistas.setCurrentWidget(self.planta)
         elif edificio:
@@ -2062,6 +2079,8 @@ class Ventana(QMainWindow):
             nombre = self.sesion.combinacion
             clave = "cargas" if nombre in CASOS_EDIFICIO else "combinaciones"
             self.arbol_edificio.marcar_activo(clave, nombre)
+        elif etapa == DIMENSIONAMIENTO:
+            self._arbol_dimensionamiento(mf)
         else:
             self.arbol_edificio.mostrar_filas(filas_arbol(mf, est.piso))
         if etapa not in (CARGAS, CALCULO):
@@ -2092,7 +2111,14 @@ class Ventana(QMainWindow):
 
     def _esfuerzos_edificio(self, lista: str, id: int):
         """Esfuerzos del elemento del edificio en la combinación que se ve (Propiedades
-        en Cálculo y Dimensionamiento)."""
+        en Cálculo); en Dimensionamiento, el resumen de su diseño (U7)."""
+        if self._etapa == DIMENSIONAMIENTO:
+            s = self.sesion
+            if s.diseno_edificio is None or not s.diseno_edificio_al_dia:
+                return None
+            return de_gui.propiedades(
+                s.diseno_edificio, self.edificio.modelo(), lista, id, self.edificio.piso
+            )
         return self.res_edificio.esfuerzos(lista, id)
 
     def _marcar_arbol_edificio(self, mf) -> None:
@@ -2275,22 +2301,67 @@ class Ventana(QMainWindow):
         self.ir_a_etapa(DIMENSIONAMIENTO)
         return self.panel_diseno.disenar()
 
-    def _resumen_diseno_edificio(self) -> None:
-        """Estado del dimensionamiento del edificio en el panel de la etapa. La tabla
-        por elemento llega en el paso 3 de U7 (muestra en gui/dimensionamiento-edificio)."""
+    def _estado_diseno(self, lista: str, id: int, piso: int | None):
+        return de_gui.estado_en(self.sesion.diseno_edificio, lista, id, piso)
+
+    def _actualizar_dimensionamiento(self) -> None:
+        """La etapa Dimensionamiento del edificio (U7): colores de la planta y del 3D,
+        panel por elemento, botón Resolver y Propiedades, según el diseño al día."""
+        if not hasattr(self, "b_resolver"):
+            return
         s = self.sesion
         r = s.diseno_edificio
-        if r is None:
-            texto = "Sin dimensionar. Dimensioná las vigas y columnas con F6."
-        elif not s.diseno_edificio_al_dia:
-            texto = "Dimensionamiento desactualizado: dimensioná de nuevo con F6."
-        else:
-            texto = (
-                f"Dimensionamiento al día: {len(r.vigas)} vigas y {len(r.columnas)} "
-                f"columnas · {len(r.no_cumplen)} no cumplen · {len(r.pendientes)} sin "
-                "diseño. Los muros todavía no se diseñan."
-            )
-        self.diseno_edificio.setText(texto)
+        al_dia = r is not None and s.diseno_edificio_al_dia and s.es_edificio
+        en_etapa = self._etapa == DIMENSIONAMIENTO and self.modo == "edificio"
+        estados = self._estado_diseno if al_dia and en_etapa else None
+        n = len(r.no_cumplen) if al_dia and r is not None else 0
+        self.b_resolver.setText(f" {n}")
+        self.b_resolver.setToolTip(f"Resolver no cumplimientos ({n})")
+        self.b_resolver.setVisible(en_etapa and n > 0)
+        clave = (id(r), al_dia, en_etapa)
+        if clave != self._clave_dimensionamiento:
+            self._clave_dimensionamiento = clave
+            self.planta.estados = estados
+            self.planta.update()
+            if isinstance(self.vista3d, Vista3D):
+                self.vista3d.estados = estados
+                if self.vista3d.isVisible():
+                    self.vista3d.actualizar()
+            if en_etapa:
+                self.prop_edificio.actualizar()
+                mf = self.edificio.modelo()
+                self._arbol_dimensionamiento(mf)
+                self._marcar_arbol_edificio(mf)
+        self._panel_dimensionamiento()
+
+    def _arbol_dimensionamiento(self, mf) -> None:
+        """Panel Dimensionamiento (U7): estado, lo que no cumple y la planta que se ve."""
+        s = self.sesion
+        if not self._grupos_dimensionamiento:
+            self.arbol_edificio.abiertas.update(de_gui.GRUPOS_ARBOL)
+            self._grupos_dimensionamiento = True
+        self.arbol_edificio.mostrar_filas(
+            de_gui.filas_arbol(mf, s.diseno_edificio, self.edificio.piso, s.diseno_edificio_al_dia)
+        )
+
+    def _panel_dimensionamiento(self) -> None:
+        """La tabla del panel sigue a la planta que se ve y a lo elegido."""
+        if self._etapa == DIMENSIONAMIENTO and self.modo == "edificio":
+            self.diseno_edificio.actualizar()
+            self.diseno_edificio.marcar(self.edificio.eleccion)
+
+    def resolver_no_cumplimientos(self) -> de_gui.DialogoResolver:
+        """Ventana emergente *Resolver no cumplimientos* (U7, paso 5)."""
+        d = de_gui.DialogoResolver(self.sesion, self)
+        d.ver_en_planta.connect(lambda l, i: self.edificio.elegir(l, i))
+        d.ver_en_modelo.connect(self._ver_en_modelo)
+        d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
+        d.open()
+        return d
+
+    def _ver_en_modelo(self, lista: str, id: int) -> None:
+        self.ir_a_etapa(MODELO)
+        self.edificio.elegir(lista, id)
 
     def dimensionar_edificio(self) -> bool:
         """Dimensiona las vigas y columnas del edificio (U7, F6): calcula si hace falta

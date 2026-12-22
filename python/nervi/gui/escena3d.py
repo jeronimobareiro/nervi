@@ -126,6 +126,9 @@ class Escena:
     #: piezas del edificio con volumen: ``(n, 8, 3)``, cuatro esquinas de cada
     #: punta (ver :func:`cajas`); columnas, vigas y muros
     cajas: np.ndarray = field(default_factory=lambda: np.zeros((0, 8, 3)))
+    #: etapa Dimensionamiento (U7): color de cada caja según su elemento cumpla, no
+    #: cumpla o no tenga diseño; vacío fuera de esa etapa
+    colores_cajas: list[str] = field(default_factory=list)
     #: contorno de cada losa, ``(k, 3)``, a la altura de su piso; una losa con huecos
     #: va en piezas convexas que dejan afuera los huecos (#148)
     losas: list[np.ndarray] = field(default_factory=list)
@@ -460,6 +463,20 @@ def cajas(a: np.ndarray, b: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndar
     las cuatro en ``b``, en el mismo orden."""
     esquinas = (-u - v, u - v, u + v, -u + v)
     return np.stack([a + e for e in esquinas] + [b + e for e in esquinas], axis=1)
+
+
+def orden_piezas(mf) -> list[tuple[str, int, int]]:
+    """``(lista, id, piso)`` de cada caja de :func:`piezas_edificio`, en su orden: un
+    tramo de columna por caja (``piso`` es el de su cabeza), las vigas (su piso) y los
+    muros (el de su cabeza)."""
+    salida = [
+        ("columnas", int(c["id"]), int(t["hasta"]))
+        for c in mf.lista("columnas")
+        for t in mf.tramos_columna(c["id"])
+    ]
+    salida += [("vigas", int(v["id"]), int(v["piso"])) for v in mf.lista("vigas")]
+    salida += [("muros", int(m["id"]), int(m["hasta"])) for m in mf.lista("muros")]
+    return salida
 
 
 def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:

@@ -115,7 +115,7 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 | Valores | Cálculo | `valores` | `Ventana.b_valores` | hecho |
 | Norma | Dimensionamiento | `norma` | `Ventana.b_norma`, `combo_norma` | hecho |
 | Dimensionar (edificio; F6, también *Calcular › Diseñar*): botón principal solo con ícono que dimensiona vigas y columnas | Dimensionamiento | `dimensionar` | `Ventana.b_dimensionar`, `Ventana.dimensionar_edificio` | hecho (U7, paso 2) |
-| Resolver no cumplimientos (edificio): ícono `aviso` con la cantidad, solo si algo no cumple (§3.1) | Dimensionamiento | `aviso` | — | aprobado (U7, paso 5) |
+| Resolver no cumplimientos (edificio): ícono `aviso` con la cantidad, solo si algo no cumple (§3.1) | Dimensionamiento | `aviso` | `Ventana.b_resolver`, `Ventana.resolver_no_cumplimientos` | hecho (U7, paso 5) |
 | Editar armado (Idea 12) | Dimensionamiento | `editar_armado` (nuevo, a sumar al catálogo) | — | aprobado |
 
 ### Zona 3 · Barra de dibujo
@@ -158,6 +158,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 |---|---|---|---|---|
 | Pestaña *Revisión de geometría (N)* (Idea 5, M32): problemas con *Ver* por fila | Modelo (edificio) | `aviso`, `encuadrar` | `gui.revision.PanelRevision`, `etapas.TABLAS_EDIFICIO` | hecho |
 | *Tolerancia* y *Fusionar N nudos cercanos* (Idea 5, M33), en la esquina de la barra de pestañas mientras se ve la revisión; un solo Ctrl+Z | Modelo (edificio) | `fusionar` | `gui.revision.EsquinaRevision` | hecho |
+| Pestaña *Diseño del edificio* (U7, paso 3): una fila liviana por viga y tramo de columna de la planta que se ve (sección, armadura resumida y relación en `ok`, `negativo` o `texto_3`), elegir una fila elige en la planta y al revés; doble clic abre sus verificaciones con el artículo de la norma; al pie, el estado del diseño | Dimensionamiento (edificio) | — | `gui.diseno_edificio.PanelDisenoEdificio`, `DialogoVerificaciones` | hecho |
 
 ### Zona 10 · Ventanas emergentes
 
@@ -171,7 +172,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 | Vista previa de una propuesta de la IA (solo en las del modelo de barras; las del edificio, el diseño o la dinámica se revisan por su resumen en la tarjeta) | transversal (panel del asistente) | `gui.asistente` | hecho |
 | Configurar en mi IA (registra `nervi-mcp` en la app de IA elegida: Claude Desktop, Claude Code, Gemini CLI, Cursor, VS Code, LM Studio u otra, con copiar configuración) | transversal (panel del asistente, también en el buscador) | `gui.asistente.DialogoConfigurarIA`, `ia.clientes` | hecho (muestra aprobada el 14/12/2026). Solo agrega la entrada `nervi` al archivo de la app elegida, deja `.bak` y no toca un archivo con JSON inválido; el resultado va a la barra de estado y los errores por `avisos` (§3.1) |
 | Editor de armado (Idea 12) | Dimensionamiento | — | aprobado |
-| Resolver no cumplimientos (edificio): lista de lo que no cumple, por qué (verificaciones con su artículo) y soluciones calculadas con el motor; *Aplicar y dimensionar* en un solo Ctrl+Z (excepción de P6) | Dimensionamiento | — | aprobado el 16/12/2026 (U7, paso 5) |
+| Resolver no cumplimientos (edificio): lista de lo que no cumple, por qué (verificaciones con su artículo) y soluciones calculadas con el motor (secciones más grandes, cada una con el edificio calculado y dimensionado de nuevo, y lo que dejaría de cumplir); *Aplicar también a …* los que tienen la misma sección y el mismo problema; *a mano* abre el elemento en Modelo; *Aplicar y dimensionar* en un solo Ctrl+Z (excepción de P6), con el resultado en la barra de estado | Dimensionamiento | `gui.diseno_edificio.DialogoResolver`, `nervi.design.soluciones`, `Proyecto.aplicar_solucion` | hecho (U7, paso 5) |
 | Exportar memoria en PDF (Ctrl+P) | transversal; pasa a Memoria con la Fase 4 | `nervi.memoria` | hecho (error E2 corregido el 03/12/2026) |
 | Pantalla de carga al iniciar (Idea 4) | transversal, antes de la ventana | `gui.pantalla_carga` | hecho |
 | Aviso de error inesperado (ningún fallo en silencio) | transversal | `gui.app.avisar_errores` | hecho |

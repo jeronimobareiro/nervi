@@ -344,7 +344,7 @@ def test_dimensionar_el_edificio(ventana):
     """U7, paso 2: Dimensionar (F6) calcula si hace falta, dimensiona vigas y columnas,
     pasa a la etapa Dimensionamiento y el diseño vence con un cambio del edificio."""
     s = ventana.sesion
-    assert "Sin dimensionar" in ventana.diseno_edificio.text()
+    assert "Sin dimensionar" in ventana.diseno_edificio.lbl_estado.text()
     assert ventana.a_disenar.shortcut().toString() == "F6"
     assert ventana.disenar()
     assert ventana.etapas.checkedId() == etapas.DIMENSIONAMIENTO
@@ -352,12 +352,12 @@ def test_dimensionar_el_edificio(ventana):
     r = s.diseno_edificio
     assert s.diseno_edificio_al_dia and s.edificio_al_dia
     assert len(r.vigas) == len(_edificio().lista("vigas"))
-    assert "Dimensionamiento al día" in ventana.diseno_edificio.text()
+    assert "Diseño al día" in ventana.diseno_edificio.lbl_estado.text()
     fisico = s.fisico
     fisico["pisos"][1]["sobrecarga"] = 3.0
     s.editar_fisico(fisico)
     assert not s.diseno_edificio_al_dia
-    assert "desactualizado" in ventana.diseno_edificio.text()
+    assert "desactualizado" in ventana.diseno_edificio.lbl_estado.text()
 
 
 def test_dimensionar_no_esta_en_el_portico(qtbot):
