@@ -1216,6 +1216,24 @@ _LISTA = (
         en_uso=True,
     ),
     _I(
+        "plano_xy",
+        "Plano x-y local (Mz, Vy)",
+        "Análisis y resultados",
+        '<path d="M3.5 4.5h17v15h-17z" stroke-dasharray="2 2"/>'
+        '<path d="M3.5 8.5h17"/><path d="M3.5 8.5c3 9 14 9 17 0"/>',
+        "Diagramas del edificio en el plano x-y local (Mz, Vy); etapa Cálculo (U6)",
+        en_uso=True,
+    ),
+    _I(
+        "plano_xz",
+        "Plano x-z local (My, Vz)",
+        "Análisis y resultados",
+        '<path d="M2 18.5h14l6-9H8z" stroke-dasharray="2 2"/>'
+        '<path d="M5 14h14"/><path d="M5 14c1 5 11 5 14 0"/>',
+        "Diagramas del edificio en el plano x-z local (My, Vz); etapa Cálculo (U6)",
+        en_uso=True,
+    ),
+    _I(
         "reacciones",
         "Reacciones",
         "Análisis y resultados",

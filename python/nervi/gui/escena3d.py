@@ -139,6 +139,8 @@ class Escena:
     #: maestro de cada diafragma y las líneas que lo unen a sus nudos
     maestros: list[tuple[str, np.ndarray]] = field(default_factory=list)
     diafragmas: list[np.ndarray] = field(default_factory=list)
+    #: barras que se ven (un pórtico del edificio, :func:`portico`); ``None``, todas
+    visibles: set[int] | None = None
     #: barras resaltadas (las del elemento elegido del edificio)
     resaltadas: set[int] = field(default_factory=set)
     #: rótulos ``N1``, ``N2``… junto a los nudos (no en el edificio: son miles)
@@ -450,11 +452,20 @@ MOSTRAR = {"edificio": "Físico", "calculo": "Analítico", "ambos": "Ambos"}
 #: Esfuerzo del pórtico espacial que dibuja cada diagrama: el del plano ``x-y`` local,
 #: que en las vigas es el de flexión vertical (``y`` local hacia arriba).
 ESFUERZO_3D = {"M": "Mz", "V": "Vy", "N": "N"}
+#: Esfuerzo que dibuja cada diagrama en cada plano local (:data:`PLANOS`).
+ESFUERZO_PLANO = {"xy": ESFUERZO_3D, "xz": {"M": "My", "V": "Vz", "N": "N"}}
 #: Con más barras que esto, los diagramas del edificio van sin rótulos.
 MAX_ROTULOS = 300
 #: Elementos del edificio cuyos diagramas llevan rótulos (los demás quedan sin
 #: números para que se lean): momento y cortante en vigas, axil en columnas y muros.
-ROTULOS_EN = {"M": ("vigas",), "V": ("vigas",), "N": ("columnas", "muros")}
+ROTULOS_EN = {
+    "xy": {"M": ("vigas",), "V": ("vigas",), "N": ("columnas", "muros")},
+    "xz": {"M": ("columnas", "muros"), "V": ("columnas", "muros"), "N": ("columnas", "muros")},
+    "portico": {"M": ("vigas", "columnas"), "V": ("vigas",), "N": ("columnas", "muros")},
+}
+#: Plano local de los diagramas del edificio: ``x-y`` (``Mz``, ``Vy``; en las vigas,
+#: la flexión vertical) o ``x-z`` (``My``, ``Vz``).
+PLANOS = {"xy": "Plano x-y local (Mz, Vy)", "xz": "Plano x-z local (My, Vz)"}
 
 
 def cajas(a: np.ndarray, b: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -622,38 +633,100 @@ def _estaciones(escena: Escena, mc, resultado) -> tuple[dict, np.ndarray, np.nda
     flexible: se corren el brazo rígido del extremo ``i``."""
     d = resultado.diagramas
     barra = np.asarray(d["barra"], dtype=np.int64)
-    p_i = np.array([b.p_i for b in escena.barras]).reshape(-1, 3)
-    ejes = np.array([b.ejes for b in escena.barras]).reshape(-1, 3, 3)
+    # Por índice de barra del motor: un pórtico (:func:`portico`) deja solo algunas.
+    n = len(mc.origenes)
+    p_i, ejes = np.zeros((n, 3)), np.tile(np.eye(3), (n, 1, 1))
+    for b in escena.barras:
+        p_i[b.id], ejes[b.id] = b.p_i, b.ejes
     brazo_i = np.array([o.brazo_i for o in mc.origenes], dtype=float)
     x = np.asarray(d["x"], dtype=float) + brazo_i[barra]
     eje = p_i[barra] + x[:, None] * ejes[barra, 0]
     return d, eje, ejes[barra]
 
 
-def diagrama_edificio(escena: Escena, mc, resultado, clave: str, valores: bool = True) -> None:
-    """Agrega a ``escena`` el diagrama ``clave`` (``N``, ``V`` o ``M``, ver
-    :data:`ESFUERZO_3D`) de todas las barras del edificio, con una sola escala. Arma
-    todas las estaciones juntas con ``numpy`` (sin un bucle por barra)."""
+def _direcciones(
+    d: dict, ejes: np.ndarray, clave: str, plano: str, normal: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Valor de ``clave`` en cada estación y la dirección (unitaria, ``(n, 3)``) hacia
+    la que se dibuja su valor positivo.
+
+    - ``plano="xy"``: ``Mz`` y ``Vy``, sobre ``y`` local (el momento del lado de la
+      fibra traccionada, ``-y``).
+    - ``plano="xz"``: ``My`` y ``Vz``, sobre ``z`` local (``My`` positivo tracciona
+      ``+z``).
+    - Con ``normal`` (un pórtico): el esfuerzo de flexión en el plano del pórtico, de
+      normal horizontal ``normal``. En cada barra se toma el eje local (``y`` o ``z``)
+      más cercano a la normal con su signo, ``m``; el momento es la proyección del
+      vector ``My·y + Mz·z`` sobre ``m`` y se dibuja del lado traccionado
+      (``x × m``), y el cortante es el del plano. Con barras alineadas da exactamente
+      ``Mz`` y ``Vy`` (o ``My`` y ``Vz``), con su signo.
+    El axil se dibuja sobre la misma dirección que el cortante."""
+    ex, ey, ez = ejes[:, 0], ejes[:, 1], ejes[:, 2]
+    if normal is None:
+        if plano == "xz":
+            v = {"M": d["My"], "V": d["Vz"], "N": d["N"]}[clave]
+            return np.asarray(v, dtype=float), ez.copy()
+        v = {"M": d["Mz"], "V": d["Vy"], "N": d["N"]}[clave]
+        return np.asarray(v, dtype=float), (LADO[clave] * ey)
+    ny, nz = ey @ normal, ez @ normal
+    de_z = np.abs(nz) >= np.abs(ny)
+    s = np.where(np.where(de_z, nz, ny) < 0, -1.0, 1.0)
+    m = s[:, None] * normal[None, :]
+    if clave == "M":
+        my, mz = np.asarray(d["My"], dtype=float), np.asarray(d["Mz"], dtype=float)
+        return my * np.einsum("nk,nk->n", ey, m) + mz * np.einsum("nk,nk->n", ez, m), np.cross(
+            ex, m
+        )
+    p = np.where(de_z[:, None], np.cross(m, ex), np.cross(ex, m))
+    if clave == "N":
+        return np.asarray(d["N"], dtype=float), p
+    vy, vz = np.asarray(d["Vy"], dtype=float), np.asarray(d["Vz"], dtype=float)
+    return vy * np.einsum("nk,nk->n", ey, p) + vz * np.einsum("nk,nk->n", ez, p), p
+
+
+def diagrama_edificio(
+    escena: Escena,
+    mc,
+    resultado,
+    clave: str,
+    valores: bool = True,
+    plano: str = "xy",
+    normal: np.ndarray | None = None,
+) -> None:
+    """Agrega a ``escena`` el diagrama ``clave`` (``N``, ``V`` o ``M``) de todas las
+    barras del edificio, con una sola escala, en el ``plano`` local de cada barra
+    (:data:`PLANOS`) o, con ``normal``, en el plano de un pórtico (ver
+    :func:`_direcciones`). Si la escena es la de un pórtico (:func:`portico`), solo
+    las barras que quedan. Arma todas las estaciones juntas con ``numpy`` (sin un bucle
+    por barra)."""
     escena.rellenos, escena.etiquetas = [], []
     paso = _paso(mc.longitud)
     ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
     d, eje, ejes = _estaciones(escena, mc, resultado)
-    vals = np.asarray(d[ESFUERZO_3D[clave]], dtype=float)
+    vals, direccion = _direcciones(d, ejes, clave, plano, normal)
+    barra = np.asarray(d["barra"], dtype=np.int64)
+    x = np.asarray(d["x"], dtype=float)
+    if escena.visibles is not None:
+        quedan = np.isin(barra, np.fromiter(escena.visibles, dtype=np.int64))
+        vals, direccion, barra, x, eje = (
+            vals[quedan],
+            direccion[quedan],
+            barra[quedan],
+            x[quedan],
+            eje[quedan],
+        )
     maximo = float(np.abs(vals).max()) if vals.size else 0.0
     if maximo <= 1e-12:
         escena.escala_diagrama = 0.0
         return
     largo = ALTURA_DIAGRAMA * escena.tamano / maximo
     escena.escala_diagrama = largo
-    lado = LADO[clave]
-    barra = np.asarray(d["barra"], dtype=np.int64)
     cortes = _por_barra(barra)
-    ordenadas(
-        escena, eje, eje + (lado * vals * largo)[:, None] * ejes[:, 1], vals, barra, d["x"], paso
-    )
+    desplazado = direccion * (vals * largo)[:, None]
+    ordenadas(escena, eje, eje + desplazado, vals, barra, x, paso)
     for signo in (1, -1):
         parte = np.where(signo * vals > 0, vals, 0.0)
-        borde = eje + (lado * parte * largo)[:, None] * ejes[:, 1]
+        borde = eje + direccion * (parte * largo)[:, None]
         ids = barra[np.r_[0, cortes]] if barra.size else []
         for b, e, bo, tiene in zip(
             ids,
@@ -666,7 +739,7 @@ def diagrama_edificio(escena: Escena, mc, resultado, clave: str, valores: bool =
                 escena.rellenos.append(Relleno(int(b), signo, e, bo))
     if not valores or len(escena.barras) > MAX_ROTULOS:
         return
-    rotuladas = ROTULOS_EN[clave]
+    rotuladas = ROTULOS_EN["portico" if normal is not None else plano][clave]
     primeras = barra[np.r_[0, cortes]]
     for b, idx in zip(primeras, np.split(np.arange(len(vals)), cortes), strict=True):
         if mc.origenes[int(b)].lista not in rotuladas:
@@ -676,9 +749,60 @@ def diagrama_edificio(escena: Escena, mc, resultado, clave: str, valores: bool =
             if abs(v[k]) < 0.05 * maximo:
                 continue
             g = idx[k]
-            escena.etiquetas.append(
-                Etiqueta(eje[g] + ejes[g, 1] * (lado * v[k] * largo), float(v[k]))
-            )
+            escena.etiquetas.append(Etiqueta(eje[g] + desplazado[g], float(v[k])))
+
+
+def ejes_portico(mf) -> dict[str, np.ndarray]:
+    """Los pórticos que se pueden mirar de frente: uno por eje de proyecto, con su
+    nombre y la normal horizontal unitaria de su plano."""
+    salida = {}
+    for e in mf.lista("ejes"):
+        t = np.asarray(e["p2"], dtype=float) - np.asarray(e["p1"], dtype=float)
+        largo = float(np.hypot(*t))
+        if largo > 0:
+            salida[str(e["nombre"])] = np.array([-t[1], t[0], 0.0]) / largo
+    return salida
+
+
+def acimut_portico(normal: np.ndarray) -> float:
+    """Acimut de la cámara que mira el pórtico de normal ``normal`` de frente (en
+    ``[-90, 90)``): ``0`` es la vista *Frente* (eje en X) y ``90`` la *Lateral*."""
+    a = float(np.degrees(np.arctan2(-normal[0], normal[1])))
+    return (a + 90.0) % 180.0 - 90.0
+
+
+def portico(escena: Escena, mc, mf, nombre: str) -> np.ndarray | None:
+    """Deja en ``escena`` solo el pórtico del eje ``nombre``: las barras con los dos
+    extremos en el plano vertical del eje, sus nudos y apoyos, sus brazos rígidos y las
+    piezas del edificio de las que salen. Devuelve la normal del plano, o ``None`` si
+    el eje no está."""
+    normal = ejes_portico(mf).get(nombre)
+    if normal is None:
+        return None
+    eje = next(e for e in mf.lista("ejes") if str(e["nombre"]) == nombre)
+    origen = np.array([*eje["p1"], 0.0], dtype=float)
+    tol = 1e-6 * escena.tamano
+    dentro = {
+        b.id
+        for b in escena.barras
+        if abs((b.p_i - origen) @ normal) <= tol and abs((b.p_j - origen) @ normal) <= tol
+    }
+    escena.visibles = dentro
+    escena.barras = [b for b in escena.barras if b.id in dentro]
+    nudos = {n for b in escena.barras if b.id in dentro for n in (b.i, b.j)}
+    escena.nudos = {k: p for k, p in escena.nudos.items() if k in nudos}
+    escena.apoyos = [a for a in escena.apoyos if a.nudo in nudos]
+    escena.brazos = [br for br in escena.brazos if abs((br[0] - origen) @ normal) <= tol]
+    escena.maestros, escena.diafragmas, escena.losas, escena.huecos = [], [], [], []
+    piezas = {(o.lista, o.id) for k, o in enumerate(mc.origenes) if k in dentro}
+    if len(escena.cajas):
+        orden = orden_piezas(mf)
+        quedan = [k for k, (lista, i, _) in enumerate(orden) if (lista, i) in piezas]
+        escena.cajas = escena.cajas[quedan]
+        if escena.colores_cajas:
+            escena.colores_cajas = [escena.colores_cajas[k] for k in quedan]
+    escena.ejes_proyecto = [(n, p) for n, p in escena.ejes_proyecto if n == nombre]
+    return normal
 
 
 def deformada_edificio(escena: Escena, mc, resultado) -> None:
@@ -687,6 +811,10 @@ def deformada_edificio(escena: Escena, mc, resultado) -> None:
     escena.deformada = []
     d, eje, ejes = _estaciones(escena, mc, resultado)
     u = np.column_stack([d["u"], d["v"], d["w"]])
+    barra = np.asarray(d["barra"], dtype=np.int64)
+    if escena.visibles is not None:
+        quedan = np.isin(barra, np.fromiter(escena.visibles, dtype=np.int64))
+        u, eje, ejes, barra = u[quedan], eje[quedan], ejes[quedan], barra[quedan]
     maximo = float(np.linalg.norm(u, axis=1).max()) if len(u) else 0.0
     if maximo <= 1e-15:
         escena.amplificacion = 0.0
@@ -694,7 +822,7 @@ def deformada_edificio(escena: Escena, mc, resultado) -> None:
     amplif = ALTURA_DEFORMADA * escena.tamano / maximo
     escena.amplificacion = amplif
     puntos = eje + amplif * np.einsum("nk,nkj->nj", u, ejes)
-    escena.deformada = np.split(puntos, _por_barra(np.asarray(d["barra"])))
+    escena.deformada = np.split(puntos, _por_barra(barra))
 
 
 def armar_edificio(
@@ -705,13 +833,18 @@ def armar_edificio(
     clave: str = "M",
     mostrar: str = "ambos",
     valores: bool = True,
+    plano: str = "xy",
+    eje: str = "",
 ) -> Escena:
     """Escena completa del edificio (:func:`edificio`) con el diagrama ``clave`` o la
-    deformada (``"D"``) de ``resultado`` (``ResultadoCaso3D``), si hay."""
+    deformada (``"D"``) de ``resultado`` (``ResultadoCaso3D``), si hay, en el
+    ``plano`` local de las barras (:data:`PLANOS`). Con ``eje``, solo el pórtico de
+    ese eje (:func:`portico`), con los diagramas en su plano."""
     escena = edificio(mc, mf, resultados, mostrar)
+    normal = portico(escena, mc, mf, eje) if eje and mf is not None else None
     if resultado is not None and escena.barras:
         if clave == "D":
             deformada_edificio(escena, mc, resultado)
         elif clave in ESFUERZO_3D:
-            diagrama_edificio(escena, mc, resultado, clave, valores)
+            diagrama_edificio(escena, mc, resultado, clave, valores, plano, normal)
     return escena

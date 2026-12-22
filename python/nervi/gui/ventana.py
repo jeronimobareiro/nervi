@@ -55,7 +55,7 @@ from PySide6.QtWidgets import (
 from .. import CondicionamientoError, MecanismoError, formato, normas
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
-from . import ajustes, avisos, camara3d, estilo, iconos, marco, paneles, vista3d
+from . import ajustes, avisos, camara3d, escena3d, estilo, iconos, marco, paneles, vista3d
 from . import diseno_edificio as de_gui
 from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
@@ -101,6 +101,10 @@ ICONO_SUBIR = iconos.CATALOGO["subir"].cuerpo
 ICONO_BAJAR = iconos.CATALOGO["bajar"].cuerpo
 #: Ícono de cada diagrama del selector *Diagrama* (los botones van sin texto).
 ICONOS_DIAGRAMA = {"M": "momento_flector", "V": "cortante", "N": "axil", "D": "deformada"}
+#: Ícono de cada plano local de los diagramas del edificio (U6).
+ICONOS_PLANO = {"xy": "plano_xy", "xz": "plano_xz"}
+#: Primer valor del desplegable *Pórtico* del edificio (U6): sin pórtico elegido.
+TODO_EL_EDIFICIO = "Todo el edificio"
 #: Ícono de cada enganche de las barras de dibujo.
 ICONOS_ENGANCHE = {
     "grilla": "enganche_grilla",
@@ -1035,6 +1039,32 @@ class Ventana(QMainWindow):
             self.botones_diagrama[clave] = b
             g.addWidget(b)
         capa.addWidget(grupo)
+        # Edificio (U6): plano local de los diagramas y pórtico que se mira de frente.
+        self.grupo_plano = QWidget(objectName="grupo")
+        g = QHBoxLayout(self.grupo_plano)
+        g.setContentsMargins(2, 2, 2, 2)
+        g.setSpacing(2)
+        planos = QButtonGroup(self)
+        self.botones_plano: dict[str, QPushButton] = {}
+        for clave, nombre in escena3d.PLANOS.items():
+            b = QPushButton(objectName="segmento", checkable=True, checked=clave == "xy")
+            _solo_icono(b, ICONOS_PLANO[clave], nombre)
+            b.clicked.connect(lambda _=False, c=clave: self.elegir_plano(c))
+            planos.addButton(b)
+            self.botones_plano[clave] = b
+            g.addWidget(b)
+        capa.addWidget(self.grupo_plano)
+        self.combo_portico = QComboBox()
+        self.combo_portico.setToolTip("Pórtico: mirar de frente el pórtico de un eje")
+        self.combo_portico.setAccessibleName("Pórtico")
+        # Angosto, como el caso de la planta (U5): al abrirse muestra los nombres enteros
+        # y la barra de Cálculo sigue entrando en la ventana chica (error E1).
+        self.combo_portico.setMinimumWidth(90)
+        self.combo_portico.addItem(self._icono_portico("vista_3d"), TODO_EL_EDIFICIO, "")
+        self.combo_portico.activated.connect(
+            lambda i: self.elegir_portico(self.combo_portico.itemData(i) or "")
+        )
+        capa.addWidget(self.combo_portico)
         capa.addSpacing(8)
         self.combo = QComboBox()
         self.combo.setToolTip("Combinación o caso de los diagramas")
@@ -1506,6 +1536,8 @@ class Ventana(QMainWindow):
         # Dimensionamiento bajan a otra fila, en el mismo orden.
         fila = self._fila_contexto_2 if self._etapas_compactas else self._fila_contexto
         otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
+        # Compacta, los desplegables de Cálculo se angostan (error E1).
+        self.combo.setMinimumWidth(100 if self._etapas_compactas else 170)
         for w in (self.ctx_calculo, self.ctx_norma):
             if fila.indexOf(w) < 0:
                 otra.removeWidget(w)
@@ -1753,12 +1785,53 @@ class Ventana(QMainWindow):
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.elegir_diagrama(clave)
 
+    def elegir_plano(self, plano: str) -> None:
+        """Plano local de los diagramas del edificio en la vista 3D (U6)."""
+        self.botones_plano[plano].setChecked(True)
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.elegir_plano(plano)
+
+    def elegir_portico(self, eje: str) -> None:
+        """Mira de frente el pórtico del eje ``eje`` del edificio (``""``: todo), en
+        la vista 3D (U6). Con un pórtico, los diagramas van en su plano."""
+        i = self.combo_portico.findData(eje)
+        self.combo_portico.setCurrentIndex(max(i, 0))
+        self.grupo_plano.setEnabled(not eje)
+        if self.vista_visible() != "3d":
+            self.mostrar_vista("3d")
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.elegir_eje(eje)
+
+    def _icono_portico(self, clave: str):
+        return iconos.qicon(clave, estilo.actual, 16, self.devicePixelRatioF())
+
+    def _porticos(self, mf) -> None:
+        """Los ejes del edificio en el desplegable *Pórtico*."""
+        ejes = list(escena3d.ejes_portico(mf))
+        actuales = [self.combo_portico.itemData(i) for i in range(1, self.combo_portico.count())]
+        if actuales == ejes:
+            return
+        eje = self.combo_portico.currentData() or ""
+        self.combo_portico.clear()
+        self.combo_portico.addItem(self._icono_portico("vista_3d"), TODO_EL_EDIFICIO, "")
+        icono = self._icono_portico("vista_alzado")
+        for nombre in ejes:
+            self.combo_portico.addItem(icono, f"Pórtico {nombre}", nombre)
+        if eje not in ejes:
+            eje = ""
+            self.grupo_plano.setEnabled(True)
+            if isinstance(self.vista3d, Vista3D):
+                self.vista3d.eje = ""
+        self.combo_portico.setCurrentIndex(max(self.combo_portico.findData(eje), 0))
+
     def _vista3d(self) -> QWidget:
         """El visor 3D, creado la primera vez (VTK tarda en arrancar)."""
         if self.vista3d is None:
             self.vista3d = vista3d.crear(self.sesion)
             if isinstance(self.vista3d, Vista3D):
                 self.vista3d.mostrar_valores = self.vista.mostrar_valores
+                self.vista3d.plano = next(c for c, b in self.botones_plano.items() if b.isChecked())
+                self.vista3d.eje = self.combo_portico.currentData() or ""
                 self.vista3d.ver_resultados = self.vista.ver_resultados
                 self.vista3d.elegir_diagrama(self.vista.diagrama)
                 self.vista3d.perspectiva = self.botones_proyeccion["perspectiva"].isChecked()
@@ -2128,6 +2201,7 @@ class Ventana(QMainWindow):
             else:
                 self.arbol_edificio.marcar(None, None)
         elif etapa == CALCULO:
+            self._porticos(mf)
             # Panel Cálculo: estado, combinaciones (eligen el diagrama), casos y modelo.
             self.arbol_edificio.mostrar_filas(et.filas_calculo(self.sesion))
             self.arbol_edificio.marcar(None, None)
@@ -2243,6 +2317,8 @@ class Ventana(QMainWindow):
         # y apoyos) y en Cargas (cargas puntuales y repartidas).
         con_dibujo = n == MODELO or (n == CARGAS and not edificio)
         self.barra_dibujo.setVisible(con_dibujo)
+        self.grupo_plano.setVisible(edificio)
+        self.combo_portico.setVisible(edificio)
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
             for clave, b in self.botones_herramienta_calculo.items():
                 b.setVisible(clave in et.HERRAMIENTAS_PORTICO[n])
@@ -2286,6 +2362,17 @@ class Ventana(QMainWindow):
         self._actualizar_explorador()
         self._actualizar_edificio()
         self._actualizar_diseno()
+        # La etapa muestra u oculta controles de la barra contextual: su mínimo nuevo
+        # vale ya, así un achique pedido enseguida no queda en el de la etapa anterior
+        # (error E1).
+        padre: QWidget | None = self.ctx_edificio
+        while padre is not None:
+            capa = padre.layout()
+            if capa is not None:
+                capa.invalidate()
+                capa.activate()
+            padre = padre.parentWidget()
+        self._ajustar_etapas()
 
     def _aplicar_memoria(self, anterior: int) -> None:
         """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la
