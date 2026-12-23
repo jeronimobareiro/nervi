@@ -20,7 +20,7 @@ La propuesta I de la maqueta aprobada: listas más compactas, mejor agrupadas y 
 
 ## Cómo se verificó
 
-- `tests/test_gui_listas.py` (nuevo): títulos que no se eligen, nombre interno intacto, acción al pie, ancho máximo, valores por piso, rótulos de combinaciones de la norma y propias, enganches completos y alto real de las filas en las dos densidades.
+- `tests/test_gui_listas.py` (nuevo): títulos que no se eligen, nombre interno intacto, acción al pie, ancho máximo, valores por piso, rótulos de combinaciones de la norma y propias, enganches completos y alto real de las filas en las dos densidades, con tres letras y tres tamaños (el CI, con otra letra, mostró que el relleno estimado las dejaba 1 px bajas; ahora el alto sale de `min-height`).
 - Suite completa, `ruff` y `mypy`. No cambia ningún cálculo.
 
 ## Decisiones tomadas

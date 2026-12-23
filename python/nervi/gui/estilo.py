@@ -271,8 +271,6 @@ def qss(tema: Tema = CLARO, rutas: dict[str, str] | None = None) -> str:
     t = tema
     i = rutas if rutas is not None else iconos(t)
     r = t.radio
-    # Relleno de las filas de un menú para que midan ``fila`` con la letra elegida.
-    pm = max(round((t.fila - 1.75 * t.tamano) / 2), 1)
     rc = max(r - 2, 2)  # radio de lo que va dentro de otro control
     pv = max((t.alto - 18) // 2 - 1, 2)  # relleno vertical de campos y botones
     alto_int = t.alto - 2 * pv - 2  # alto del contenido
@@ -437,7 +435,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 /* Menús, ayudas, avisos y separadores */
 QMenu {{ background: {t.panel}; border: 1px solid {t.borde}; border-radius: {r}px; padding: 4px; }}
-QMenu::item {{ padding: {pm}px 24px {pm}px 12px; border-radius: {rc}px; color: {t.texto}; }}
+QMenu::item {{ min-height: {t.fila}px; padding: 0 24px 0 12px; border-radius: {rc}px; color: {t.texto}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::item:selected {{ background: {t.acento_suave}; }}
 QMenu::item:disabled {{ color: {t.deshabilitado}; }}

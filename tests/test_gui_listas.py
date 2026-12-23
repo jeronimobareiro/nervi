@@ -165,3 +165,16 @@ def test_densidad_cambia_el_alto_de_las_filas(ventana):  # noqa: F811
         menu = QMenu(v)
         accion = menu.addAction("Fila")
         assert menu.actionGeometry(accion).height() == alto
+
+
+@pytest.mark.parametrize("letra", ["Inter", "DejaVu Sans", "Liberation Sans"])
+@pytest.mark.parametrize("tamano", [9.0, 10.0, 12.0])
+def test_alto_de_las_filas_no_depende_de_la_letra(qtbot, letra, tamano):
+    """El alto de un menú sale de ``Tema.fila`` y no de lo que mida cada letra."""
+    for alto in (24, 28):
+        menu = QMenu()
+        qtbot.addWidget(menu)
+        tema = estilo.con_tamano(estilo.CLARO, tamano, alto)
+        menu.setStyleSheet(f'{estilo.qss(tema)}\n* {{ font-family: "{letra}"; }}')
+        accion = menu.addAction("Fila")
+        assert menu.actionGeometry(accion).height() == alto
