@@ -58,6 +58,8 @@ class Tema:
     aviso_fondo: str
     aviso_borde: str
     aviso_texto: str
+    #: Punto de estado: hay algo por hacer (resultados sin calcular o desactualizados).
+    pendiente: str = "#F59E0B"
     # Dibujos propios (vista 2D, visor 3D)
     estructura: str = "#2B3038"
     positivo: str = "#1D4ED8"
@@ -456,6 +458,13 @@ QFrame#separador_ventana {{ background: {t.borde}; border: 0; }}
 QDockWidget {{ color: {t.texto}; }}
 QStatusBar {{ border-top: 1px solid {t.borde}; color: {t.texto_2}; }}
 QStatusBar QLabel {{ color: {t.texto_2}; padding: 0 6px; }}
+QStatusBar::item {{ border: 0; }}
+QPushButton#pie {{
+    background: transparent; color: {t.texto_2}; border: 1px solid {t.borde}; border-radius: {rc}px;
+    padding: 1px 7px; min-height: 16px;
+}}
+QPushButton#pie:hover {{ background: {t.hover}; border-color: {t.borde_fuerte}; color: {t.texto}; }}
+QPushButton#pie:focus {{ border-color: {t.foco}; }}
 QProgressBar {{ background: {t.hover}; border: 0; border-radius: 3px; color: transparent; max-height: 6px; }}
 QProgressBar::chunk {{ background: {t.acento}; border-radius: 3px; }}
 QDialog#paleta {{ background: {t.panel}; border: 1px solid {t.borde}; border-radius: 8px; }}

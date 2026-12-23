@@ -793,7 +793,7 @@ def test_unidades_de_un_modelo_vacio(ventana):
     dialogo.longitud.setCurrentIndex(dialogo.longitud.findData("cm"))
     assert dialogo.aplicar()
     assert ventana.sesion.modelo["unidades"] == {"fuerza": "tf", "longitud": "cm"}
-    assert ventana.lbl_unidades.text() == "tf · cm"
+    assert ventana.b_unidades.text() == "Unidades: cm · tf ▾"
     dialogo.close()
 
 

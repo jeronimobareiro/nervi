@@ -65,6 +65,14 @@ from .asistente import PanelAsistente
 from .canal import CanalVentana
 from .combinaciones import DialogoCombinaciones
 from .consola import Consola
+from .controles import (
+    TEXTOS_ESTADO,
+    BotonCalcular,
+    BotonPie,
+    EstadoCalculo,
+    FlechaEtapa,
+    PuntoEstado,
+)
 from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
 from .dinamica import PanelDinamica, fase
@@ -648,14 +656,15 @@ class Ventana(QMainWindow):
         #: Ancho mínimo de la fila con el nombre de la etapa activa (``_ajustar_etapas``).
         self._ancho_con_nombre = 0
         self._barra_titulo = barra
-        self._separadores_etapa: list[QLabel] = []
+        #: Flechas entre etapas: en el acento hasta la activa (``_rotular_etapas``).
+        self.flechas_etapa: list[FlechaEtapa] = []
         #: Etapas con su ✓ (``_rotular_etapas``).
         self._etapas_listas: tuple[bool, ...] = ()
         for n, nombre in enumerate(ETAPAS):
             if n:
-                sep = QLabel("·", objectName="tenue")
-                capa.addWidget(sep)
-                self._separadores_etapa.append(sep)
+                flecha = FlechaEtapa()
+                capa.addWidget(flecha, 0, Qt.AlignVCenter)
+                self.flechas_etapa.append(flecha)
             # Solo el ícono; la etapa activa suma su nombre (pedido del 01/12/2026).
             b = QPushButton(nombre, objectName="etapa", checkable=True)
             b.setProperty("icono", et.ICONOS[n])
@@ -683,13 +692,10 @@ class Ventana(QMainWindow):
         buscar.setAccessibleName("Buscar comando o elemento")
         buscar.setFixedWidth(40)
         buscar.clicked.connect(self.abrir_paleta)
-        calcular = QPushButton(objectName="primario")
-        _solo_icono(calcular, "calcular", "Calcular (F5)")
-        calcular.setProperty("sobre_primario", True)
-        calcular.setFixedWidth(44)
-        calcular.clicked.connect(self.calcular)
+        self.b_calcular = BotonCalcular()
+        self.b_calcular.clicked.connect(self.calcular)
         capa.addWidget(buscar)
-        capa.addWidget(calcular)
+        capa.addWidget(self.b_calcular)
         #: Minimizar, maximizar y cerrar, si la fila superior es la barra de título.
         self.botones_ventana: marco.BotonesVentana | None = None
         if marco.usar_propia():
@@ -1459,11 +1465,32 @@ class Ventana(QMainWindow):
         barra.setSizeGripEnabled(False)
         # Recortables: el largo de los textos no fija el ancho mínimo de la ventana (E1).
         self.lbl_estado = EtiquetaRecortable()
-        self.lbl_unidades = EtiquetaRecortable()
+        # El estado es lo primero que tiene que leerse: con poco lugar se recorta el resto.
+        self.lbl_estado.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Preferred)
+        self.punto_estado = PuntoEstado()
+        self.b_unidades = BotonPie("Unidades del proyecto (abre su configuración)")
+        self.b_unidades.clicked.connect(lambda: self.configurar_proyecto("Unidades"))
+        self.b_normas = BotonPie("Normas de cargas y de hormigón (abre su configuración)")
+        self.b_normas.setProperty("icono", "norma")
+        self.b_normas.setIconSize(QSize(12, 12))
+        self.b_normas.clicked.connect(lambda: self.configurar_proyecto("Normas"))
+        self.sesion.diseno_cambiado.connect(self._actualizar_normas)
         self.lbl_tamano = EtiquetaRecortable()
-        barra.addWidget(self.lbl_estado)
-        barra.addWidget(self.lbl_unidades)
-        barra.addWidget(self.lbl_tamano)
+        # Todo en un solo control: QStatusBar lo oculta entero mientras muestra un mensaje y
+        # lo vuelve a mostrar, sin tocar lo que cada pieza tenga oculto por su cuenta.
+        self.pie = QWidget()
+        capa = QHBoxLayout(self.pie)
+        capa.setContentsMargins(0, 0, 0, 0)
+        capa.setSpacing(6)
+        for w in (
+            self.punto_estado,
+            self.lbl_estado,
+            self.b_unidades,
+            self.b_normas,
+            self.lbl_tamano,
+        ):
+            capa.addWidget(w)
+        barra.addWidget(self.pie)
         aviso = EtiquetaRecortable(AVISO_PRELIMINAR, objectName="etiqueta")
         aviso.setToolTip(
             "Análisis lineal elástico verificado contra soluciones analíticas. "
@@ -1487,7 +1514,13 @@ class Ventana(QMainWindow):
         self.lbl_guardado.setText("Sin guardar" if s.modificado or s.ruta is None else "Guardado")
         self.setWindowTitle(f"{'• ' if s.modificado else ''}{s.titulo} — Nervi")
 
+    def _actualizar_normas(self) -> None:
+        """Normas activas de cargas y de hormigón en la barra de estado."""
+        activas = normas.activas(self.sesion.diseno)
+        self.b_normas.setText(f"{activas['cargas'].id} · {activas['hormigon'].id}")
+
     def _actualizar_etapas(self) -> None:
+        self._actualizar_normas()
         if self.modo == "edificio":
             self._actualizar_etapas_edificio()
             return
@@ -1500,7 +1533,7 @@ class Ventana(QMainWindow):
         )
         self._rotular_etapas(listos)
         u = m["unidades"]
-        self.lbl_unidades.setText(f"{u['fuerza']} · {u['longitud']}")
+        self.b_unidades.setText(f"Unidades: {u['longitud']} · {u['fuerza']} ▾")
         n, b = len(m["nudos"]), len(m["barras"])
         self.lbl_tamano.setText(f"{n} nudos · {b} barras · {3 * n} GDL")
 
@@ -1526,10 +1559,18 @@ class Ventana(QMainWindow):
                 b.setText(f"✓ {nombre}" if listo else nombre)
             else:
                 b.setText("✓" if listo else "")
-        # Compacta, la fila también deja los puntos entre etapas y el «Sin guardar» y
+        for n, flecha in enumerate(self.flechas_etapa):
+            flecha.marcar(n < activa)
+        self.b_calcular.poner_compacto(self._etapas_compactas)
+        # Compacta, la fila también deja las flechas entre etapas y el «Sin guardar» y
         # junta un poco los controles.
-        for w in (*self._separadores_etapa, self.lbl_guardado, self._rapidos, self.lbl_tipo):
+        for w in (*self.flechas_etapa, self.lbl_guardado, self._rapidos, self.lbl_tipo):
             w.setVisible(not self._etapas_compactas)
+        # En la barra de estado queda el estado y el tamaño; las unidades y las normas
+        # siguen en Configuración del proyecto.
+        for w in (getattr(self, "b_unidades", None), getattr(self, "b_normas", None)):
+            if w is not None:
+                w.setVisible(not self._etapas_compactas)
         if getattr(self, "_barra_titulo", None) is not None:
             self._barra_titulo.layout().setSpacing(4 if self._etapas_compactas else 10)
         # Los controles de Cálculo (diagrama, combinación, valores) y la norma de
@@ -1546,7 +1587,7 @@ class Ventana(QMainWindow):
 
     def _ajustar_etapas(self) -> None:
         """Si la fila superior no tiene lugar, la etapa activa pierde su nombre (queda en
-        la ayuda emergente), se van los puntos entre etapas, el «Sin guardar» y los botones
+        la ayuda emergente), se van las flechas entre etapas, el «Sin guardar» y los botones
         rápidos, y los controles de Cálculo y la norma de la barra contextual bajan a una
         segunda fila. Así el
         nombre no fija el ancho mínimo de la ventana: en Windows, una distribución de
@@ -1621,15 +1662,17 @@ class Ventana(QMainWindow):
             al_dia, hay = s.al_dia, s.resultados is not None
             vacio = not s.modelo["barras"]
         if vacio:
-            estado = "Modelo vacío"
+            estado = EstadoCalculo.VACIO
         elif al_dia:
-            estado = "● Resultados al día"
+            estado = EstadoCalculo.AL_DIA
         elif hay:
-            estado = "● Resultados desactualizados: calculá de nuevo (F5)"
+            estado = EstadoCalculo.DESACTUALIZADO
         else:
-            estado = "Sin calcular"
-        self.lbl_estado.setText(estado)
-        color = estilo.OK if al_dia else estilo.NEGATIVO if hay else estilo.TEXTO_2
+            estado = EstadoCalculo.SIN_CALCULAR
+        self.lbl_estado.setText(TEXTOS_ESTADO[estado])
+        self.punto_estado.poner(estado)
+        self.b_calcular.poner_estado(estado)
+        color = estilo.OK if estado is EstadoCalculo.AL_DIA else estilo.TEXTO_2
         self.lbl_estado.setStyleSheet(f"color: {color};")
         self._actualizar_etapas()
         self._actualizar_revision()
@@ -2225,7 +2268,7 @@ class Ventana(QMainWindow):
         self.b_bajar.setEnabled(est.puede(-1))
         if self.modo == "edificio":
             n = {k: len(mf.lista(k)) for k in ("pisos", "columnas", "vigas", "losas", "muros")}
-            self.lbl_unidades.setText(f"{mf.longitud} · mm · MPa")
+            self.b_unidades.setText(f"Unidades: {mf.longitud} · kN · MPa ▾")
             texto = (
                 f"{n['pisos']} pisos · {n['columnas']} columnas · {n['vigas']} vigas · "
                 f"{n['losas']} losas · {n['muros']} muros"

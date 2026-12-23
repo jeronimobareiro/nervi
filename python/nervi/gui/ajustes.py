@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import formato, normas
+from ..fisico import ModeloFisico
 from . import estilo, iconos
 
 #: Con un valor, las preferencias se leen y escriben en ese archivo INI en vez del
@@ -532,11 +533,18 @@ class ConfiguracionProyecto(DialogoAjustes):
         u = s.modelo["unidades"]
         _elegir(self.fuerza, u["fuerza"])
         _elegir(self.longitud, u["longitud"])
-        vacio = not s.modelo["nudos"] and not s.modelo["barras"]
+        # Un edificio trabaja siempre en kN y en la longitud de su modelo físico.
+        edificio = s.es_edificio
+        if edificio:
+            _elegir(self.fuerza, "kN")
+            _elegir(self.longitud, ModeloFisico.desde_json(s.fisico or {}).longitud)
+        vacio = not edificio and not s.modelo["nudos"] and not s.modelo["barras"]
         self.fuerza.setEnabled(vacio)
         self.longitud.setEnabled(vacio)
         self.aviso_unidades.setText(
-            "Se eligen al empezar el modelo."
+            "Un edificio se calcula siempre en estas unidades; las resistencias van en MPa."
+            if edificio
+            else "Se eligen al empezar el modelo."
             if vacio
             else "El modelo ya tiene datos en estas unidades. Para cambiarlas hace falta "
             "convertir todos los valores, algo que Nervi todavía no hace."
@@ -607,7 +615,7 @@ class ConfiguracionProyecto(DialogoAjustes):
             s.editar_proyecto(proyecto)
 
         u = {"fuerza": self.fuerza.currentData(), "longitud": self.longitud.currentData()}
-        if u != s.modelo["unidades"]:
+        if not s.es_edificio and u != s.modelo["unidades"]:
             modelo = s.copia_modelo()
             modelo["unidades"] = u
             s.editar(modelo)
