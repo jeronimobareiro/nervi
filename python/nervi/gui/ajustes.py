@@ -125,6 +125,16 @@ PREFERENCIAS: tuple[Preferencia, ...] = (
         grupo="Qué se ve",
     ),
     Preferencia(
+        "interfaz/cotas",
+        "Interfaz",
+        "Cotas en la planta",
+        SI_NO,
+        "si",
+        "Cotas entre ejes y luces de las vigas. También en Ver › Cotas.",
+        control="interruptor",
+        grupo="Qué se ve",
+    ),
+    Preferencia(
         "interfaz/densidad",
         "Interfaz",
         "Filas de listas y menús",
