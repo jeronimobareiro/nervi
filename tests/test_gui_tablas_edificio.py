@@ -2,6 +2,7 @@
 """Propiedades con unidades y cruces de ejes, tablas que siguen a la elección y exportar a
 planilla (aprobado con maqueta el 22/12/2026)."""
 
+import math
 import os
 
 import pytest
@@ -145,3 +146,32 @@ def test_exportar_todas_las_tablas(ventana, tmp_path):  # noqa: F811
     assert v.exportar_tablas(ruta)
     esfuerzos = _leer(ruta, sin_resultados + 1)
     assert esfuerzos["B1"] == "Viga" and isinstance(esfuerzos["D2"], float)
+
+
+def test_cargas_en_planta_sin_redondear_y_en_la_planilla(ventana):  # noqa: F811
+    """Las cargas en planta (U19) siguen la misma regla: se leen cortas, se editan
+    completas y confirmar una celda sin cambiarla no toca el modelo."""
+    v = ventana
+    v.ir_a_etapa(CARGAS)
+    piso = v.edificio.piso
+    p1, p2 = [1.23456789, 1.0], [4.0, 1.00000012]
+    v.edificio.aplicar(
+        lambda mf: mf.agregar_carga(piso, "permanente", 3.14159265, valor_fin=6.0, p1=p1, p2=p2),
+        "Lineal",
+    )
+    antes = dict(v.edificio.modelo().lista("cargas")[0])
+    v.edificio.elegir("cargas", antes["id"])
+    t = v.tablas_edificio
+    assert t.currentWidget() is t.editores["cargas"]
+    tabla = t.editores["cargas"].modelo
+    claves = [c.clave for c in COLUMNAS["cargas"]]
+    for clave in ("valor", "valor_fin", "puntos"):
+        i = tabla.index(0, claves.index(clave))
+        assert not tabla.setData(i, i.data(Qt.EditRole))
+    assert v.edificio.modelo().lista("cargas")[0] == antes
+    assert tabla.index(0, claves.index("valor")).data() == "3,14159"
+    hoja = next(h for h in t.planillas() if h.nombre == "Cargas en planta")
+    fila = dict(zip(hoja.titulos, hoja.filas[0], strict=True))
+    assert fila["Valor"] == 3.14159265 and fila["Valor fin"] == 6.0
+    assert fila["Resultante [kN]"] == pytest.approx((3.14159265 + 6) / 2 * math.dist(p1, p2))
+    v.sesion.modificado = False

@@ -16,7 +16,7 @@ Las propuestas E (Propiedades) y F (tablas) de la maqueta aprobada.
 - `gui/edificio.py`: columnas *Inicio*, *Fin* y *Ubicación* en lugar de las coordenadas sueltas; *Largo*, *b × h* y *Piso* calculados; unidad en cada valor; `FiltroElementos`; `TablasEdificio` con *Más ▾* y la pestaña que sigue a la elección.
 - `gui/resultados_edificio.py`: Vigas, Columnas y Muros como pestañas de primer nivel.
 - `gui/ventana.py` y `gui/paneles.py`: ícono del filtro en el título del árbol, *Exportar tablas a planilla*.
-- **Corregido:** las tablas y Propiedades mostraban los números con seis cifras también al editar, y confirmar un campo sin cambiarlo podía redondear el valor guardado. Ahora se edita el valor completo.
+- **Corregido:** las tablas y Propiedades mostraban los números con seis cifras también al editar, y confirmar un campo sin cambiarlo podía redondear el valor guardado. Ahora se edita el valor completo. Al unir main con las cargas en planta (U19) se extendió a su tabla y a los contornos de losas y huecos.
 
 ## Cómo se verificó
 

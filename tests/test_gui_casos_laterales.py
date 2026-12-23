@@ -243,7 +243,7 @@ def test_propiedades_del_muro_con_el_empuje(ventana):
     assert v.edificio.modelo().elemento("muros", muro)["empuje"] == [0.0, -30.0]
     # El muro sigue mostrando lo que recibe de las losas.
     textos = [w.text() for w in _widgets(v.prop_edificio.form, QLabel)]
-    assert "CARGAS DE LOSAS" in textos
+    assert "CARGAS QUE RECIBE" in textos
 
 
 # --- Planta -------------------------------------------------------------------------------
@@ -288,7 +288,7 @@ def test_planta_dibuja_viento_y_empuje(ventana, caso):
     assert not imagen.isNull()
     # Un muro elegido con un caso lateral muestra lo que recibe en el total.
     v.edificio.elegir("muros", muro)
-    assert "CARGAS DE LOSAS" in [w.text() for w in _widgets(v.prop_edificio.form, QLabel)]
+    assert "CARGAS QUE RECIBE" in [w.text() for w in _widgets(v.prop_edificio.form, QLabel)]
 
 
 def test_sin_el_caso_vuelve_al_total(ventana):

@@ -8,6 +8,7 @@ global: lo que reciben las vigas es lo que pesan las losas.
     python scripts/medir_reparto.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_reparto.py --vanos 4 --pisos 3
     python scripts/medir_reparto.py --huecos          # con un hueco en cada losa (#148)
+    python scripts/medir_reparto.py --cargas          # cargas en planta en cada losa (U19)
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from itertools import pairwise
 from nervi.fisico import ModeloFisico
 
 
-def edificio(vanos: int, pisos: int, huecos: bool = False) -> ModeloFisico:
+def edificio(vanos: int, pisos: int, huecos: bool = False, cargas: bool = False) -> ModeloFisico:
     mf = ModeloFisico()
     mf.agregar_piso("PB", 0.0)
     h = mf.agregar_material("H-25", "hormigon", fc=25.0)
@@ -38,6 +39,19 @@ def edificio(vanos: int, pisos: int, huecos: bool = False) -> ModeloFisico:
         for x1, x2 in pairwise(xs):
             for y1, y2 in pairwise(ys):
                 mf.agregar_losa(p, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], 120.0, h)
+                if cargas:
+                    # Un tabique oblicuo, una zona y una fuerza en cada losa (U19).
+                    mf.agregar_carga(
+                        p, "permanente", 6.0, p1=(x1 + 0.5, y1 + 4.0), p2=(x1 + 5.5, y1 + 3.0)
+                    )
+                    zona = [
+                        (x1 + 3.5, y1 + 0.5),
+                        (x1 + 5.5, y1 + 0.5),
+                        (x1 + 5.5, y1 + 2.5),
+                        (x1 + 3.5, y1 + 2.5),
+                    ]
+                    mf.agregar_carga(p, "sobrecarga", 3.0, contorno=zona)
+                    mf.agregar_carga(p, "permanente", 10.0, punto=(x1 + 2.0, y1 + 2.0))
                 if huecos:
                     # Hueco en L de 2,5 m² cerca de una esquina de cada losa (#148).
                     hx, hy = x1 + 1.0, y1 + 1.0
@@ -61,8 +75,9 @@ def main() -> None:
     ap.add_argument("--pisos", type=int, default=20)
     ap.add_argument("--repeticiones", type=int, default=5)
     ap.add_argument("--huecos", action="store_true", help="un hueco en L en cada losa")
+    ap.add_argument("--cargas", action="store_true", help="cargas en planta en cada losa")
     a = ap.parse_args()
-    mf = edificio(a.vanos, a.pisos, a.huecos)
+    mf = edificio(a.vanos, a.pisos, a.huecos, a.cargas)
     n_losas, n_vigas = len(mf.lista("losas")), len(mf.lista("vigas"))
     tiempos = []
     for _ in range(a.repeticiones):
@@ -70,9 +85,11 @@ def main() -> None:
         r = mf.repartir_cargas()
         tiempos.append(time.perf_counter() - t0)
     for caso in r.casos:
-        assert math.isclose(r.total(caso), r.total_losas(caso), rel_tol=1e-12), caso
+        total = r.total_losas(caso) + r.total_cargas(caso)
+        assert math.isclose(r.total(caso), total, rel_tol=1e-12), caso
     print(
         f"{n_losas} losas, {n_vigas} vigas, {len(mf.lista('huecos'))} huecos, "
+        f"{len(mf.lista('cargas'))} cargas en planta, "
         f"{len(r.tramos)} tramos de carga: "
         f"mejor {min(tiempos):.3f} s, mediana {sorted(tiempos)[len(tiempos) // 2]:.3f} s "
         f"({a.repeticiones} repeticiones). Equilibrio exacto en {len(r.casos)} casos."

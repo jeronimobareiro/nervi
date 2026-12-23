@@ -93,7 +93,9 @@ def test_etapa_cargas_y_caso(ventana):
     assert not v.edificio.cargas_visibles and not v.combo_caso.isVisible()
     v.ir_a_etapa(etapas.CARGAS)
     assert v.edificio.cargas_visibles and v.combo_caso.isVisible()
-    assert not v.barra_dibujo.isVisible()  # en Cargas no se dibuja la geometría
+    # En Cargas no se dibuja la geometría: la barra tiene solo las cargas en planta (U19).
+    visibles = {c for c, b in v.botones_herramienta.items() if b.isVisible()}
+    assert visibles == {"seleccionar", "carga_puntual", "carga_lineal", "carga_zona"}
     i = v.combo_caso.findData("sobrecarga")
     v.combo_caso.setCurrentIndex(i)
     v.combo_caso.activated.emit(i)
@@ -120,7 +122,7 @@ def test_viga_elegida_muestra_lo_que_recibe(ventana):
     assert max(q for _, q in puntos) == pytest.approx(15.0)
     assert puntos[0][1] == pytest.approx(0.0) and puntos[-1][1] == pytest.approx(0.0)
     textos = _textos(v.prop_edificio)
-    assert "CARGAS DE LOSAS" in textos and "37,5" in textos and "15,00" in textos
+    assert "CARGAS QUE RECIBE" in textos and "37,5" in textos and "15,00" in textos
     assert "12,50 m²" in textos
     assert v.prop_edificio.findChildren(DiagramaCarga)
     v.planta.grab()
@@ -150,9 +152,9 @@ def test_cada_etapa_muestra_lo_suyo_en_propiedades(ventana):
     def campos():
         return set(_campos(prop.form))
 
-    assert "CARGAS DE LOSAS" not in _textos(prop) and "p1" in campos()
+    assert "CARGAS QUE RECIBE" not in _textos(prop) and "p1" in campos()
     v.ir_a_etapa(etapas.CARGAS)
-    assert "CARGAS DE LOSAS" in _textos(prop) and not campos()
+    assert "CARGAS QUE RECIBE" in _textos(prop) and not campos()
     v.ir_a_etapa(etapas.CALCULO)
     assert prop.etapa == "lectura" and not campos()
     assert v.calcular()
@@ -166,7 +168,8 @@ def test_tablas_de_cargas_pisos_losas_y_muros(ventana):
     v = ventana
     t = v.tablas_edificio
     visibles = [k for k in range(t.count()) if t.isTabVisible(k)]
-    # Cinco tablas, *Más ▾* con las que se usan menos y la Revisión de geometría.
+    # Cinco tablas, *Más ▾* con las que se usan menos y la Revisión de geometría; las
+    # cargas en planta (U19) se ven solo en Cargas.
     assert len(visibles) == 7 and t.isTabVisible(t.indexOf(t.mas))
     losas = t.editores["losas"].tabla
     col = [c.clave for c in edificio.COLUMNAS["losas"]].index("sobrecarga")
@@ -176,6 +179,7 @@ def test_tablas_de_cargas_pisos_losas_y_muros(ventana):
         "pisos",
         "losas",
         "muros",  # empuje de suelo (#150)
+        "cargas",  # cargas en planta (U19)
     ]
     assert not losas.isColumnHidden(col)
     assert losas.isColumnHidden([c.clave for c in edificio.COLUMNAS["losas"]].index("contorno"))

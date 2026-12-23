@@ -162,6 +162,8 @@ TITULOS_ESTADO_LIMITE = {
 GRUPOS_EDIFICIO = {
     "Elementos": ("columnas", ("ejes", "columnas", "vigas", "losas", "muros", "huecos")),
     "Generar": ("grilla_ejes", ("grilla_ejes", "vigas_auto", "losas_auto")),
+    # Las cargas en planta (U19): solo se ven en Cargas, donde no se ve lo de Modelo.
+    "Cargas": ("carga_zona", ("carga_puntual", "carga_lineal", "carga_zona")),
     "Editar": ("mover", ("mover", "copiar", "articular")),
 }
 #: Los de la estructura de barras.
@@ -508,8 +510,8 @@ class Ventana(QMainWindow):
     def _ver_barra_dibujo(self) -> bool:
         """La barra de dibujo se ve en las etapas que dibujan. También después de recuperar
         una distribución, que guarda la barra como estaba en otra etapa."""
-        n, edificio = self._etapa, self.modo == "edificio"
-        con_dibujo = n == MODELO or (n == CARGAS and not edificio)
+        # En el edificio, Cargas dibuja las cargas en planta (U19).
+        con_dibujo = self._etapa in (MODELO, CARGAS)
         self.barra_dibujo.setVisible(con_dibujo)
         self._ajustar_dibujo()
         return con_dibujo
@@ -2673,6 +2675,9 @@ class Ventana(QMainWindow):
             if est.eleccion is not None and est.eleccion[0] == "losas":
                 losa = mf.elemento("losas", est.eleccion[1])
                 self.arbol_edificio.marcar("losas", nombre_elemento("losas", losa))
+            elif est.eleccion is not None and est.eleccion[0] == "cargas":
+                carga = mf.elemento("cargas", est.eleccion[1])
+                self.arbol_edificio.marcar("cargas_planta", et.nombre_carga(carga))
             elif est.piso is not None:
                 self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
             else:
@@ -2794,9 +2799,11 @@ class Ventana(QMainWindow):
             self._salir_de_memoria()
         self._mostrar_etapa(n)
         editable = et.editable(n)
-        # Dibujar: en el edificio solo en Modelo; en el pórtico, en Modelo (nudos, barras
-        # y apoyos) y en Cargas (cargas puntuales y repartidas).
+        # Dibujar: en Modelo (geometría; nudos, barras y apoyos) y en Cargas (cargas en
+        # planta del edificio, U19; cargas puntuales y repartidas del pórtico).
         con_dibujo = self._ver_barra_dibujo()
+        if edificio and n in (MODELO, CARGAS):
+            self._herramientas_de_etapa(n)
         self.grupo_plano.setVisible(edificio)
         self.combo_portico.setVisible(edificio)
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
@@ -2859,6 +2866,18 @@ class Ventana(QMainWindow):
             padre = padre.parentWidget()
         self._ajustar_etapas()
         self._ajustar_dibujo()
+
+    def _herramientas_de_etapa(self, n: int) -> None:
+        """Herramientas de la planta del edificio que se ven en la etapa ``n``: la
+        geometría en Modelo y las cargas en planta en Cargas (U19)."""
+        for grupo in self.dibujo_edificio.grupos.values():
+            for b in grupo.botones:
+                clave = next((c for c, x in self.botones_herramienta.items() if x is b), None)
+                if clave is not None:
+                    grupo.poner_en_etapa(b, et.herramienta_visible(clave, n))
+        self._ajustar_dibujo()
+        if not et.herramienta_visible(self.planta.dibujo.herramienta, n):
+            self.planta.dibujo.elegir("seleccionar")
 
     def _aplicar_memoria(self, anterior: int) -> None:
         """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la

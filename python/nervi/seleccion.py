@@ -4,7 +4,9 @@
 :func:`en_rectangulo` da los elementos del piso que elige un rectángulo arrastrado en
 la planta: **ventana** (de izquierda a derecha, los que quedan enteros dentro) o
 **cruce** (de derecha a izquierda, los que lo tocan). Las columnas cuentan con su
-contorno en planta, las vigas y los muros con su eje y las losas con su contorno.
+contorno en planta, las vigas y los muros con su eje y las losas con su contorno. En la
+etapa Cargas también se eligen las cargas en planta (U19): la puntual con su punto, la
+lineal con su segmento y la zona con su contorno.
 
 La cuenta va en Rust (``nervi_core::planta::en_rectangulo``); acá se arman las formas.
 """
@@ -15,7 +17,7 @@ from . import _core
 
 Elemento = tuple[str, int]
 #: Orden de las listas en la elección (el de la planta: columnas arriba).
-LISTAS = ("columnas", "vigas", "muros", "losas", "huecos")
+LISTAS = ("cargas", "columnas", "vigas", "muros", "losas", "huecos")
 _MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 
 
@@ -52,13 +54,38 @@ def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
     return elementos, formas, cerradas
 
 
+def formas_cargas(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]]:
+    """Cargas en planta del piso ``piso`` (U19) con su forma y si es cerrada."""
+    elementos: list[Elemento] = []
+    formas: list[list] = []
+    cerradas: list[bool] = []
+    for c in mf.en_piso(piso)["cargas"]:
+        elementos.append(("cargas", c["id"]))
+        if c.get("contorno") is not None:
+            formas.append([tuple(q) for q in c["contorno"]])
+            cerradas.append(True)
+        elif c.get("punto") is not None:
+            formas.append([tuple(c["punto"]), tuple(c["punto"])])
+            cerradas.append(False)
+        else:
+            formas.append([tuple(c["p1"]), tuple(c["p2"])])
+            cerradas.append(False)
+    return elementos, formas, cerradas
+
+
 def en_rectangulo(
-    mf, piso: int, esquina1: tuple[float, float], esquina2: tuple[float, float], cruce: bool
+    mf,
+    piso: int,
+    esquina1: tuple[float, float],
+    esquina2: tuple[float, float],
+    cruce: bool,
+    cargas: bool = False,
 ) -> list[Elemento]:
     """Los elementos del piso ``piso`` que elige el rectángulo de esquinas ``esquina1`` y
     ``esquina2`` (coordenadas del modelo): enteros dentro, o con ``cruce``, los que lo
-    tocan. En el orden de :data:`LISTAS`."""
-    elementos, formas, cerradas = formas_planta(mf, piso)
+    tocan. En el orden de :data:`LISTAS`. Con ``cargas`` (etapa Cargas), solo las
+    cargas en planta: la geometría no se elige donde no se edita."""
+    elementos, formas, cerradas = (formas_cargas if cargas else formas_planta)(mf, piso)
     if not elementos:
         return []
     rect = (

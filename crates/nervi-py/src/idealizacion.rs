@@ -5,8 +5,8 @@
 //! cálculo generado. Lo usa `nervi.idealizacion`; no es API pública.
 
 use nervi_core::idealizacion::{
-    idealizar, Cargado, ColumnaIdeal, Entrada, MotivoIdeal, MuroIdeal, TipoBarra, TramoIdeal,
-    VigaIdeal,
+    idealizar, Cargado, ColumnaIdeal, Entrada, MotivoIdeal, MuroIdeal, PuntualIdeal, TipoBarra,
+    TramoIdeal, VigaIdeal,
 };
 use nervi_core::numeros::piso_usize;
 use numpy::ndarray::{Array1, Array2};
@@ -18,7 +18,7 @@ use pyo3::types::PyDict;
 use crate::{indice_i64, verificar_forma};
 
 /// Versión del contrato de datos del modelo de cálculo generado.
-pub const VERSION_CONTRATO_IDEALIZACION: u32 = 3;
+pub const VERSION_CONTRATO_IDEALIZACION: u32 = 4;
 
 fn indice(nombre: &str, v: f64) -> PyResult<usize> {
     if v.fract() != 0.0 || v < 0.0 {
@@ -57,12 +57,13 @@ fn motivo(m: MotivoIdeal) -> &'static str {
 /// `x1 y1 x2 y2 z1 z2 espesor`), `vigas` (V×5: `x1 y1 x2 y2 z`), `niveles` (L),
 /// `base`, `diafragmas` (índices de nivel), `tramos` (T×5: `tipo` 0 viga y 1 muro,
 /// `elemento`, `nivel`, `a`, `b`), `cargas` (T×K×2: carga en `a` y en `b` de cada
-/// caso, hacia abajo) y `tol`. Devuelve `nudos` (N×3), `barras` (B×10: `tipo` 0
+/// caso, hacia abajo), `puntuales` (P×4: `tipo elemento nivel s`, U19),
+/// `cargas_puntuales` (P×K: fuerza hacia abajo en cada caso) y `tol`. Devuelve `nudos` (N×3), `barras` (B×10: `tipo` 0
 /// columna, 1 muro y 2 viga, `origen i j s0 s1 brazo_i brazo_j ex ey`, con `ex ey`
 /// el brazo horizontal de los dos extremos de una columna excéntrica), `apoyos`,
 /// `origen_apoyos` (×2: `tipo origen` del elemento que arranca en cada apoyo),
 /// `diafragmas` (lista de `(nivel, nudos)`), `cargas_barra` (×6: `barra caso a b
-/// q_a q_b`), `cargas_nudo` (×5: `nudo caso fz mx my`) y `avisos` (lista de
+/// q_a q_b`), `cargas_puntuales` (×4: `barra caso a p`), `cargas_nudo` (×5: `nudo caso fz mx my`) y `avisos` (lista de
 /// `(viga, otro o None, motivo)`).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -77,6 +78,8 @@ pub fn idealizar_edificio<'py>(
     diafragmas: PyReadonlyArray1<'py, i64>,
     tramos: PyReadonlyArray2<'py, f64>,
     cargas: PyReadonlyArray3<'py, f64>,
+    puntuales: PyReadonlyArray2<'py, f64>,
+    cargas_puntuales: PyReadonlyArray2<'py, f64>,
     tol: f64,
 ) -> PyResult<Bound<'py, PyDict>> {
     if version != VERSION_CONTRATO_IDEALIZACION {
@@ -98,6 +101,9 @@ pub fn idealizar_edificio<'py>(
     verificar_forma("tramos", t.shape(), &[t.nrows(), 5])?;
     let n_casos = q.shape()[1];
     verificar_forma("cargas", q.shape(), &[t.nrows(), n_casos, 2])?;
+    let (pu, qp) = (puntuales.as_array(), cargas_puntuales.as_array());
+    verificar_forma("puntuales", pu.shape(), &[pu.nrows(), 4])?;
+    verificar_forma("cargas_puntuales", qp.shape(), &[pu.nrows(), n_casos])?;
     let mut e = Entrada {
         columnas: (0..c.nrows())
             .map(|k| ColumnaIdeal {
@@ -135,20 +141,29 @@ pub fn idealizar_edificio<'py>(
             .map(|&k| indice("diafragmas", k as f64))
             .collect::<PyResult<_>>()?,
         tramos: Vec::with_capacity(t.nrows()),
+        puntuales: Vec::with_capacity(pu.nrows()),
         n_casos,
         tol,
     };
+    let cargado = |nombre: &str, tipo: f64, el: f64, nivel: f64| -> PyResult<Cargado> {
+        let el = indice(nombre, el)?;
+        match tipo {
+            0.0 => Ok(Cargado::Viga(el)),
+            1.0 => Ok(Cargado::Muro(el, indice(nombre, nivel)?)),
+            x => Err(PyValueError::new_err(format!(
+                "tipo de elemento cargado {x} desconocido en '{nombre}'"
+            ))),
+        }
+    };
+    for k in 0..pu.nrows() {
+        e.puntuales.push(PuntualIdeal {
+            elemento: cargado("puntuales", pu[[k, 0]], pu[[k, 1]], pu[[k, 2]])?,
+            s: pu[[k, 3]],
+            p: (0..n_casos).map(|j| qp[[k, j]]).collect(),
+        });
+    }
     for k in 0..t.nrows() {
-        let el = indice("tramos", t[[k, 1]])?;
-        let elemento = match t[[k, 0]] {
-            0.0 => Cargado::Viga(el),
-            1.0 => Cargado::Muro(el, indice("tramos", t[[k, 2]])?),
-            x => {
-                return Err(PyValueError::new_err(format!(
-                    "tipo de tramo {x} desconocido"
-                )))
-            }
-        };
+        let elemento = cargado("tramos", t[[k, 0]], t[[k, 1]], t[[k, 2]])?;
         e.tramos.push(TramoIdeal {
             elemento,
             a: t[[k, 3]],
@@ -193,6 +208,15 @@ pub fn idealizar_edificio<'py>(
             cb[[k, j]] = y;
         }
     }
+    let mut cp = Array2::<f64>::zeros((r.cargas_puntuales.len(), 4));
+    for (k, x) in r.cargas_puntuales.iter().enumerate() {
+        for (j, y) in [x.barra as f64, x.caso as f64, x.a, x.p]
+            .into_iter()
+            .enumerate()
+        {
+            cp[[k, j]] = y;
+        }
+    }
     let mut cn = Array2::<f64>::zeros((r.cargas_nudo.len(), 5));
     for (k, x) in r.cargas_nudo.iter().enumerate() {
         for (j, y) in [x.nudo as f64, x.caso as f64, x.fz, x.mx, x.my]
@@ -229,6 +253,7 @@ pub fn idealizar_edificio<'py>(
     out.set_item("origen_apoyos", origen_apoyos.into_pyarray(py))?;
     out.set_item("diafragmas", diafragmas)?;
     out.set_item("cargas_barra", cb.into_pyarray(py))?;
+    out.set_item("cargas_puntuales", cp.into_pyarray(py))?;
     out.set_item("cargas_nudo", cn.into_pyarray(py))?;
     out.set_item("avisos", avisos)?;
     Ok(out)

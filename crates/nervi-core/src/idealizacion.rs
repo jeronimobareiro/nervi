@@ -108,6 +108,15 @@ pub struct TramoIdeal {
     pub q: Vec<[f64; 2]>,
 }
 
+/// Fuerza vertical concentrada (hacia abajo, positiva) sobre un elemento en la
+/// abscisa `s` (desde `p1`), con su valor `p[c]` en cada caso `c` (U19).
+#[derive(Clone, Debug)]
+pub struct PuntualIdeal {
+    pub elemento: Cargado,
+    pub s: f64,
+    pub p: Vec<f64>,
+}
+
 /// Lo que se idealiza.
 #[derive(Clone, Debug, Default)]
 pub struct Entrada {
@@ -121,6 +130,8 @@ pub struct Entrada {
     /// Niveles (índices en `niveles`) con diafragma rígido.
     pub diafragmas: Vec<usize>,
     pub tramos: Vec<TramoIdeal>,
+    /// Cargas concentradas sobre vigas y muros (de las cargas en planta, U19).
+    pub puntuales: Vec<PuntualIdeal>,
     pub n_casos: usize,
     pub tol: f64,
 }
@@ -161,6 +172,16 @@ pub struct CargaBarraIdeal {
     pub b: f64,
     pub q_a: f64,
     pub q_b: f64,
+}
+
+/// Fuerza vertical concentrada (hacia abajo, positiva) sobre la parte flexible de
+/// una barra, en `a` medida desde el fin del brazo del nudo `i`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CargaPuntualIdeal {
+    pub barra: usize,
+    pub caso: usize,
+    pub a: f64,
+    pub p: f64,
 }
 
 /// Carga en un nudo, en ejes globales: fuerza vertical `fz` (positiva hacia
@@ -204,6 +225,7 @@ pub struct ModeloIdeal {
     /// Nivel (índice en `niveles`) y nudos de cada diafragma.
     pub diafragmas: Vec<(usize, Vec<usize>)>,
     pub cargas_barra: Vec<CargaBarraIdeal>,
+    pub cargas_puntuales: Vec<CargaPuntualIdeal>,
     pub cargas_nudo: Vec<CargaNudoIdeal>,
     pub avisos: Vec<AvisoIdeal>,
 }
@@ -370,6 +392,20 @@ fn validar(e: &Entrada) -> Result<(), ErrorNervi> {
             }
             Cargado::Muro(m, n) if m >= e.muros.len() || n >= e.niveles.len() => {
                 return malo(format!("un tramo de carga referencia el muro {m}"))
+            }
+            _ => {}
+        }
+    }
+    for t in &e.puntuales {
+        if t.p.len() != e.n_casos || !t.s.is_finite() {
+            return malo("una carga puntual no tiene sus casos o su abscisa".into());
+        }
+        match t.elemento {
+            Cargado::Viga(v) if v >= e.vigas.len() => {
+                return malo(format!("una carga puntual referencia la viga {v}"))
+            }
+            Cargado::Muro(m, n) if m >= e.muros.len() || n >= e.niveles.len() => {
+                return malo(format!("una carga puntual referencia el muro {m}"))
             }
             _ => {}
         }
@@ -793,6 +829,74 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
             }
         }
     }
+    // Cargas concentradas: a la barra que contiene la abscisa (la primera, si cae en
+    // un nudo), sobre su parte flexible o, si cae en un brazo rígido, al nudo con el
+    // momento de su excentricidad (estática exacta).
+    let mut cargas_puntuales = Vec::new();
+    for t in &e.puntuales {
+        let (nudo_muro, p1, d) = match t.elemento {
+            Cargado::Viga(v) => {
+                let viga = &e.vigas[v];
+                let (d, _) = direccion(viga.p1, viga.p2);
+                match sobre_muro[v] {
+                    Some(m) => {
+                        let n = nudos_muro[m]
+                            .iter()
+                            .find(|(k, _)| (e.niveles[*k] - viga.z).abs() <= tol)
+                            .map(|&(_, n)| n);
+                        (Some(n), viga.p1, d)
+                    }
+                    None => (None, viga.p1, d),
+                }
+            }
+            Cargado::Muro(m, nivel) => {
+                let muro = &e.muros[m];
+                let (d, _) = direccion(muro.p1, muro.p2);
+                let n = nudos_muro[m]
+                    .iter()
+                    .find(|(k, _)| *k == nivel)
+                    .map(|&(_, n)| n);
+                (Some(n), muro.p1, d)
+            }
+        };
+        if let Some(n) = nudo_muro {
+            // Al muro (o la viga apoyada en él): al nudo del muro en su nivel.
+            let Some(n) = n else { continue };
+            let pn = [nudos[n][0], nudos[n][1]];
+            for (c, &p) in t.p.iter().enumerate() {
+                cargas_nudo.push(a_nudo(n, c, pn, p1, d, t.s, p, 0.0));
+            }
+            continue;
+        }
+        let Cargado::Viga(v) = t.elemento else {
+            continue;
+        };
+        let barras_viga = de_viga.get(&v).map(Vec::as_slice).unwrap_or(&[]);
+        let Some(&k) = barras_viga
+            .iter()
+            .find(|&&k| barras[k].s0 - tol <= t.s && t.s <= barras[k].s1 + tol)
+        else {
+            continue;
+        };
+        let b = barras[k];
+        let (f0, f1) = (b.s0 + b.brazo_i, b.s1 - b.brazo_j);
+        for (c, &p) in t.p.iter().enumerate() {
+            if t.s < f0 {
+                let pi = [nudos[b.i][0], nudos[b.i][1]];
+                cargas_nudo.push(a_nudo(b.i, c, pi, p1, d, t.s, p, 0.0));
+            } else if t.s > f1 {
+                let pj = [nudos[b.j][0], nudos[b.j][1]];
+                cargas_nudo.push(a_nudo(b.j, c, pj, p1, d, t.s, p, 0.0));
+            } else {
+                cargas_puntuales.push(CargaPuntualIdeal {
+                    barra: k,
+                    caso: c,
+                    a: t.s - f0,
+                    p,
+                });
+            }
+        }
+    }
     avisos.sort_by_key(|a| (a.viga, a.motivo as u8));
     avisos.dedup();
     Ok(ModeloIdeal {
@@ -802,6 +906,7 @@ pub fn idealizar(e: &Entrada) -> Result<ModeloIdeal, ErrorNervi> {
         origen_apoyos,
         diafragmas,
         cargas_barra,
+        cargas_puntuales,
         cargas_nudo,
         avisos,
     })
