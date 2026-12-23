@@ -94,6 +94,13 @@ def fisico_6_a_7(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def fisico_7_a_8(datos: Datos) -> Datos:
+    """``fisico`` 7 → 8: la versión 8 solo suma la lista ``cargas`` (cargas puntuales,
+    lineales y en zonas en la planta, U19). Sin ella no hay cargas en planta, como en
+    la versión 7: el ``fisico.json`` no cambia."""
+    return dict(datos)
+
+
 def edificio_1_a_2(datos: Datos) -> Datos:
     """``edificio`` 1 → 2: la versión 2 solo admite más casos en las combinaciones
     propias y en la masa (``Lr``, ``S``, ``H``, ``Wx`` y ``Wy``, issue #150), así que un
@@ -129,6 +136,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
         4: fisico_4_a_5,
         5: fisico_5_a_6,
         6: fisico_6_a_7,
+        7: fisico_7_a_8,
     },
     "edificio": {1: edificio_1_a_2},
     "calco": {},

@@ -8,8 +8,8 @@
 //! modelo armado a mano) está en `tests/test_idealizacion.py`.
 
 use nervi_core::idealizacion::{
-    idealizar, Cargado, ColumnaIdeal, Entrada, ModeloIdeal, MotivoIdeal, MuroIdeal, TipoBarra,
-    TramoIdeal, VigaIdeal,
+    idealizar, Cargado, ColumnaIdeal, Entrada, ModeloIdeal, MotivoIdeal, MuroIdeal, PuntualIdeal,
+    TipoBarra, TramoIdeal, VigaIdeal,
 };
 
 const TOL: f64 = 1e-6;
@@ -73,6 +73,17 @@ fn resultantes(m: &ModeloIdeal) -> [f64; 3] {
         r[0] -= f;
         r[1] -= y * f;
         r[2] += x * f;
+    }
+    for c in &m.cargas_puntuales {
+        let b = &m.barras[c.barra];
+        let (pi, pj) = (m.nudos[b.i], m.nudos[b.j]);
+        let l = ((pj[0] - pi[0]).powi(2) + (pj[1] - pi[1]).powi(2)).sqrt();
+        let d = [(pj[0] - pi[0]) / l, (pj[1] - pi[1]) / l];
+        let s = b.brazo_i + c.a;
+        let (x, y) = (pi[0] + d[0] * s, pi[1] + d[1] * s);
+        r[0] -= c.p;
+        r[1] -= y * c.p;
+        r[2] += x * c.p;
     }
     r
 }
@@ -371,4 +382,73 @@ fn excentricidad_no_finita() {
         ..columna(0.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0)
     }];
     assert!(idealizar(&e).is_err());
+}
+
+#[test]
+fn cargas_puntuales_por_estatica_exacta() {
+    // U19. Viga de 6 m entre columnas de 0.4 (brazos de 0.2), partida por una
+    // columna en x = 3: una fuerza en la parte flexible (x = 1.5), una en el brazo
+    // del extremo (x = 0.1, al nudo con su momento) y una en el nudo del medio
+    // (x = 3, a la primera barra). La fuerza y los momentos totales no cambian.
+    let mut e = base();
+    e.n_casos = 2;
+    e.columnas = vec![
+        columna(0.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0),
+        columna(3.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0),
+        columna(6.0, 0.0, 0.0, 3.0, 0.4, 0.4, 0.0),
+    ];
+    e.vigas = vec![viga([0.0, 0.0], [6.0, 0.0], 3.0)];
+    let fuerzas = [(1.5, [10.0, 4.0]), (0.1, [7.0, 0.0]), (3.0, [5.0, 2.0])];
+    e.puntuales = fuerzas
+        .iter()
+        .map(|&(s, p)| PuntualIdeal {
+            elemento: Cargado::Viga(0),
+            s,
+            p: p.to_vec(),
+        })
+        .collect();
+    let m = idealizar(&e).unwrap();
+    let r = resultantes(&m);
+    let (mut f, mut my) = (0.0, 0.0);
+    for (s, p) in fuerzas {
+        for q in p {
+            f -= q;
+            my += s * q;
+        }
+    }
+    assert!(
+        cerca(r[0], f) && cerca(r[1], 0.0) && cerca(r[2], my),
+        "{r:?}"
+    );
+    // La de x = 1.5 queda en la barra, a 1.3 del fin del brazo.
+    let b = de(&m, TipoBarra::Viga, 0)[0];
+    assert!(m
+        .cargas_puntuales
+        .iter()
+        .any(|c| c.barra == b && c.caso == 0 && cerca(c.a, 1.3) && cerca(c.p, 10.0)));
+    // La de x = 0.1 cae en el brazo: al nudo.
+    assert!(m.cargas_nudo.iter().any(|c| cerca(c.fz, -7.0)));
+}
+
+#[test]
+fn carga_puntual_en_muro() {
+    let mut e = base();
+    e.muros = vec![MuroIdeal {
+        p1: [0.0, 0.0],
+        p2: [0.0, 5.0],
+        z1: 0.0,
+        z2: 6.0,
+        espesor: 0.2,
+    }];
+    e.puntuales = vec![PuntualIdeal {
+        elemento: Cargado::Muro(0, 2),
+        s: 4.0,
+        p: vec![6.0],
+    }];
+    let m = idealizar(&e).unwrap();
+    let r = resultantes(&m);
+    assert!(
+        cerca(r[0], -6.0) && cerca(r[1], -24.0) && cerca(r[2], 0.0),
+        "{r:?}"
+    );
 }

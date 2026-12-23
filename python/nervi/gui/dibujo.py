@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Dibujo con el mouse en la planta del edificio (#73 segunda parte, #31).
 
-Herramientas: *Eje*, *Columna*, *Viga*, *Losa* y *Muro*, con enganche a puntos,
+Herramientas: *Eje*, *Columna*, *Viga*, *Losa* y *Muro* (etapa Modelo) y *Carga
+puntual*, *Carga lineal* y *Carga en zona* (etapa Cargas, U19), con enganche a puntos,
 extremos, medios, cruces, ejes, líneas polares y grilla (``nervi.enganche``, en
 Rust), Orto (F8), entrada de largo y ángulo junto al cursor y un Ctrl+Z por tramo.
 
@@ -14,6 +15,9 @@ Rust), Orto (F8), entrada de largo y ángulo junto al cursor y un Ctrl+Z por tra
 - **Losa**: un clic dentro de un paño cerrado por vigas y muros crea la losa con su
   contorno (``nervi.enganche.pano_en``). Fuera de un paño, los clics dibujan el
   contorno a mano; un clic en el primer punto o Enter lo cierran.
+- **Cargas en planta** (U19): la puntual con un clic, la lineal con dos (encadenadas,
+  como un tabique) y la zona como una losa. Se reparten a vigas y muros
+  (:mod:`nervi.reparto`).
 
 La geometría (enganche, paños, cruces y cortes) va en Rust; este módulo es la
 interfaz: lee el mouse y el teclado, dibuja la vista previa y aplica los cambios con
@@ -25,7 +29,7 @@ from __future__ import annotations
 import math
 import string
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
@@ -51,6 +55,7 @@ from ..formato.fisico import FIJOS, dimensiones, excentricidad
 from ..generacion import contornos_losas, fijo_automatico, tramos_vigas
 from . import ajustes, estilo, iconos
 from .avisos import IconoAyuda
+from .etapas import SIMBOLO_CASO, UNIDAD_CARGA
 from .navegacion import METROS
 
 #: Herramientas de la planta, con su ícono del catálogo y su nombre.
@@ -72,10 +77,28 @@ HERRAMIENTAS = {
     "copiar": ("copiar", "Copiar"),
     # Articular o volver continuo el extremo de una viga (U5): clic cerca de la punta.
     "articular": ("articulacion", "Articulación"),
+    # Cargas en planta (U19), solo en la etapa Cargas: se reparten a vigas y muros.
+    "carga_puntual": ("carga_puntual", "Carga puntual"),
+    "carga_lineal": ("carga_lineal_losa", "Carga lineal"),
+    "carga_zona": ("carga_zona", "Carga en zona"),
 }
 #: Herramientas que dibujan un contorno cerrado: con un clic dentro de un paño o
 #: vértice por vértice.
-CERRADAS = ("losas", "huecos")
+CERRADAS = ("losas", "huecos", "carga_zona")
+#: Herramientas de cargas en planta (U19) y la forma de la carga que dibujan.
+CARGAS_PLANTA = {"carga_puntual": "puntual", "carga_lineal": "lineal", "carga_zona": "zona"}
+#: Casos de las cargas en planta: los de superficie, con su símbolo y su nombre.
+CASOS_CARGA = {
+    caso: (SIMBOLO_CASO[caso], nombre)
+    for caso, nombre in (
+        ("permanente", "Permanente"),
+        ("sobrecarga", "Sobrecarga"),
+        ("techo", "Techo"),
+        ("nieve", "Nieve"),
+    )
+}
+#: Valor con que arranca cada carga en planta nueva: kN, kN/m y kN/m².
+VALOR_CARGA = {"puntual": 10.0, "lineal": 5.0, "zona": 2.0}
 #: Herramientas de generación automática: muestran lo que agregarían y lo agregan
 #: con un botón (o Enter), sin enganche ni clics en la planta.
 AUTOMATICAS = ("grilla_ejes", "vigas_auto", "losas_auto")
@@ -138,6 +161,11 @@ class OpcionesDibujo:
     #: Punto fijo de las columnas nuevas (#144); ``None``: automático según los ejes
     #: extremos (:func:`nervi.generacion.fijo_automatico`).
     fijo: str | None = None
+    #: Cargas en planta nuevas (U19): caso, valor de cada forma y, en la lineal, el
+    #: valor al final (``None``: uniforme).
+    caso_carga: str = "permanente"
+    valor_carga: dict[str, float] = field(default_factory=lambda: dict(VALOR_CARGA))
+    valor_fin: float | None = None
 
     #: Grupo de las preferencias donde se guardan los enganches.
     grupo: str = "dibujo"
@@ -829,6 +857,14 @@ class DibujoEdificio(Dibujo):
                 self._transformar(p[0] - self.puntos[0][0], p[1] - self.puntos[0][1])
         elif h == "columnas":
             self._crear_columnas([p])
+        elif h == "carga_puntual":
+            self._crear_carga(punto=p)
+        elif h == "carga_lineal":
+            if not self.puntos:
+                self.puntos.append(p)
+            elif not _cerca(p, self.puntos[-1]):
+                if self._crear_carga(p1=self.puntos[-1], p2=p):
+                    self.puntos = [p] if self.opciones.encadenar else []
         elif h in CERRADAS:
             if not self.puntos:
                 pano = self._pano_en(p)
@@ -1065,10 +1101,25 @@ class DibujoEdificio(Dibujo):
         return self._crear_columnas(sorted(dentro, key=lambda p: (p[1], p[0])))
 
     def _crear_cerrado(self, contorno: list[Punto]) -> bool:
-        """Losa o hueco (según la herramienta) con ``contorno``."""
+        """Losa, hueco o carga en zona (según la herramienta) con ``contorno``."""
         if self.herramienta == "huecos":
             return self._crear_hueco(contorno)
+        if self.herramienta == "carga_zona":
+            return self._crear_carga(contorno=contorno)
         return self._crear_losa(contorno)
+
+    def _crear_carga(self, **geometria) -> bool:
+        """Carga en planta (U19) con la geometría dada (``punto``, ``p1`` y ``p2`` o
+        ``contorno``) y el caso y el valor del panel de la herramienta; un Ctrl+Z."""
+        piso, o = self.estado.piso, self.opciones
+        forma = CARGAS_PLANTA[self.herramienta]
+        fin = o.valor_fin if forma == "lineal" else None
+
+        def cambio(mf: ModeloFisico) -> None:
+            mf.agregar_carga(piso, o.caso_carga, o.valor_carga[forma], valor_fin=fin, **geometria)
+
+        nombre = HERRAMIENTAS[self.herramienta][1]
+        return self.estado.aplicar(cambio, f"Dibujar {nombre[0].lower()}{nombre[1:]}")
 
     def _crear_hueco(self, contorno: list[Punto]) -> bool:
         piso = self.estado.piso
@@ -1217,6 +1268,9 @@ TITULOS_NUEVO = {
     "mover": "MOVER",
     "copiar": "COPIAR",
     "articular": "ARTICULACIÓN",
+    "carga_puntual": "CARGA PUNTUAL",
+    "carga_lineal": "CARGA LINEAL",
+    "carga_zona": "CARGA EN ZONA",
 }
 AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
@@ -1248,7 +1302,48 @@ AYUDAS = {
     "articular": "Clic sobre una viga, cerca de la punta: la articula o la vuelve "
     "continua. La rótula se marca con un círculo hueco en la cara de la columna. Cada "
     "clic se deshace con Ctrl+Z; Esc termina.",
+    "carga_puntual": "Clic donde va la fuerza. Sobre una viga o un muro la recibe ese "
+    "elemento; sobre una losa va al borde apoyado más cercano, como la carga de la losa. "
+    "Cada carga se deshace con Ctrl+Z; Esc termina.",
+    "carga_lineal": "Clic en el inicio y en el fin, como un tabique; escribí el largo y "
+    "Enter para fijarlo. Sobre una viga o un muro la recibe entera; sobre una losa, cada "
+    "tramo va al borde apoyado más cercano. Esc o clic derecho terminan.",
+    "carga_zona": "Clic dentro de un paño cerrado por vigas y muros para cargarlo entero, "
+    "o clic en cada vértice y en el primero (o Enter) para cerrar. Se suma a la carga de "
+    "la losa y se reparte a sus bordes apoyados.",
 }
+
+
+def _numero_texto(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def _leer_numero(texto: str) -> float | None:
+    """Número escrito con coma o punto decimal; ``None`` si está vacío."""
+    texto = texto.strip().replace(",", ".")
+    if not texto:
+        return None
+    v = float(texto)
+    if not math.isfinite(v):
+        raise ValueError(f"valor {texto!r}")
+    return v
+
+
+def _campo_numero(marcador: str = "") -> tuple[QLineEdit, QWidget, QLabel]:
+    """Campo de número alineado a la derecha con su unidad al lado (P7)."""
+    caja = QWidget()
+    h = QHBoxLayout(caja)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(6)
+    campo = QLineEdit()
+    campo.setAlignment(Qt.AlignRight)
+    campo.setPlaceholderText(marcador)
+    campo.setFixedWidth(70)
+    unidad = QLabel(objectName="tenue")
+    h.addWidget(campo)
+    h.addWidget(unidad)
+    h.addStretch()
+    return campo, caja, unidad
 
 
 class PanelHerramienta(QWidget):
@@ -1291,6 +1386,17 @@ class PanelHerramienta(QWidget):
         )
         llenar_fijos(self.fijo, automatico=True)
         self.form.addRow("Punto fijo", self.fijo)
+        # Cargas en planta (U19): caso y valor (en la lineal, al inicio y al fin).
+        self.caso = QComboBox()
+        for clave, (simbolo, nombre) in CASOS_CARGA.items():
+            self.caso.addItem(f"{simbolo}   {nombre}", clave)
+        self.caso.setToolTip("Caso de carga de la carga nueva")
+        self.form.addRow("Caso", self.caso)
+        self.valor, caja_valor, self.unidad = _campo_numero()
+        self.valor_fin, caja_fin, _ = _campo_numero("= inicio")
+        self.valor_fin.setToolTip("Vacío: la carga es uniforme")
+        self.form.addRow("q", caja_valor)
+        self.form.addRow("q fin", caja_fin)
         self.lbl_cuenta = QLabel(objectName="tenue")
         capa.addWidget(self.lbl_cuenta)
         self.encadenar = QCheckBox("Encadenar tramos")
@@ -1311,6 +1417,11 @@ class PanelHerramienta(QWidget):
         )
         self.encadenar.toggled.connect(lambda v: setattr(dibujo.opciones, "encadenar", v))
         self.partir.toggled.connect(lambda v: setattr(dibujo.opciones, "partir_en_columnas", v))
+        self.caso.activated.connect(
+            lambda i: setattr(dibujo.opciones, "caso_carga", self.caso.itemData(i))
+        )
+        self.valor.editingFinished.connect(self._elegir_valor)
+        self.valor_fin.editingFinished.connect(self._elegir_valor_fin)
         dibujo.cambiado.connect(self.actualizar)
         dibujo.estado.cambiado.connect(self.actualizar)
         self.actualizar()
@@ -1342,9 +1453,26 @@ class PanelHerramienta(QWidget):
         self.espesor.setValue(o.espesor_losa if lista == "losas" else o.espesor_muro)
         self.espesor.blockSignals(False)
         self.form.setRowVisible(self.seccion, lista in ("vigas", "columnas"))
+        carga = CARGAS_PLANTA.get(h)
         self.form.setRowVisible(
-            self.material, h not in ("ejes", "grilla_ejes", "huecos", "articular", *TRANSFORMAR)
+            self.material,
+            h not in ("ejes", "grilla_ejes", "huecos", "articular", *TRANSFORMAR, *CARGAS_PLANTA),
         )
+        self.form.setRowVisible(self.caso, carga is not None)
+        self.form.setRowVisible(self.valor.parentWidget(), carga is not None)
+        self.form.setRowVisible(self.valor_fin.parentWidget(), carga == "lineal")
+        if carga is not None:
+            self.caso.setCurrentIndex(max(self.caso.findData(o.caso_carga), 0))
+            self.valor.setText(_numero_texto(o.valor_carga[carga]))
+            self.unidad.setText(UNIDAD_CARGA[carga])
+            etiqueta = self.form.labelForField(self.valor.parentWidget())
+            if isinstance(etiqueta, QLabel):
+                etiqueta.setText(
+                    "q inicio" if carga == "lineal" else "P" if carga == "puntual" else "q"
+                )
+            fin = o.valor_fin
+            self.valor_fin.setText("" if fin is None else _numero_texto(fin))
+            self.valor_fin.parentWidget().findChild(QLabel).setText(UNIDAD_CARGA[carga])
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
         self.form.setRowVisible(self.fijo, lista == "columnas")
         self.fijo.setCurrentIndex(max(self.fijo.findData(o.fijo), 0))
@@ -1358,10 +1486,36 @@ class PanelHerramienta(QWidget):
         self.agregar.setText(
             f"Agregar {n} {'viga' if lista == 'vigas' else 'losa'}{'' if n == 1 else 's'}"
         )
-        self.encadenar.setVisible(h in ("vigas", "muros"))
+        self.encadenar.setVisible(h in ("vigas", "muros", "carga_lineal"))
         self.encadenar.setChecked(o.encadenar)
         self.partir.setVisible(h == "vigas")
         self.partir.setChecked(o.partir_en_columnas)
+
+    def _elegir_valor(self) -> None:
+        carga = CARGAS_PLANTA.get(self.dibujo.herramienta)
+        if carga is None:
+            return
+        o = self.dibujo.opciones
+        try:
+            v = _leer_numero(self.valor.text())
+        except ValueError:
+            v = None
+        if v is None or v < 0:
+            self.valor.setText(_numero_texto(o.valor_carga[carga]))
+            return
+        o.valor_carga[carga] = v
+
+    def _elegir_valor_fin(self) -> None:
+        o = self.dibujo.opciones
+        texto = self.valor_fin.text().strip()
+        try:
+            v = _leer_numero(texto) if texto else None
+        except ValueError:
+            v = o.valor_fin
+        if v is not None and v < 0:
+            v = o.valor_fin
+        o.valor_fin = v
+        self.valor_fin.setText("" if v is None else _numero_texto(v))
 
     def _elegir_seccion(self, i: int) -> None:
         h = self.dibujo.herramienta

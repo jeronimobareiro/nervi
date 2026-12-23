@@ -58,6 +58,7 @@ ICONOS_ARBOL = {
 #: lo que no cumple, las vigas y las columnas.
 ICONO_SECCION = {
     "huecos": "abertura",
+    "cargas_planta": "carga_lineal_losa",
     "no_cumplen": "aviso",
     "dim_vigas": "vigas",
     "dim_columnas": "columnas",
@@ -96,6 +97,9 @@ TABLAS = {
 
 #: Secciones del árbol del modelo físico; el título abre la tabla de la misma lista.
 TABLAS_EDIFICIO = ("pisos", "ejes", "columnas", "vigas", "losas", "huecos", "muros", "materiales")
+#: Secciones del árbol del edificio cuya lista del modelo físico tiene otro nombre: las
+#: cargas en planta (U19) van en ``cargas``, que en el árbol es la sección de los casos.
+LISTA_DE_SECCION = {"cargas_planta": "cargas"}
 
 #: Secciones abiertas al empezar (como en la muestra aprobada).
 ABIERTAS = frozenset({"barras", "cargas", "combinaciones", "ok"})
@@ -441,9 +445,12 @@ class ArbolModelo(QTreeWidget):
                 self.elegido.emit("tabla", TABLAS[fila.clave])
             elif item.isExpanded() and not en_chevron and fila.clave in TABLAS_EDIFICIO:
                 self.elegido.emit("tabla_edificio", fila.clave)
+            elif item.isExpanded() and not en_chevron and fila.clave in LISTA_DE_SECCION:
+                self.elegido.emit("tabla_edificio", LISTA_DE_SECCION[fila.clave])
             return
         if fila.ref is not None:
-            self.elegido.emit("edificio", (fila.clave, fila.ref))
+            lista = LISTA_DE_SECCION.get(fila.clave, fila.clave)
+            self.elegido.emit("edificio", (lista, fila.ref))
             return
         if fila.clave == "barras":
             self.elegido.emit("barra", int(fila.codigo[1:]))

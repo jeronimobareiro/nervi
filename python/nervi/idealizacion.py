@@ -68,7 +68,8 @@ def casos_de(mf) -> list[str]:
     """Casos del modelo generado desde ``mf`` (:class:`nervi.fisico.ModeloFisico` o
     el diccionario de ``fisico.json``), en
     el orden de :data:`CASOS`: ``D`` y ``L`` siempre y los demás solo si alguna carga
-    del edificio los usa (``techo`` o ``nieve`` de pisos o losas distintos de cero,
+    del edificio los usa (``techo`` o ``nieve`` de pisos, losas o cargas en planta
+    distintos de cero,
     ``viento`` de un piso o ``empuje`` de un muro). Así un edificio sin esas cargas
     tiene los mismos casos y combinaciones que antes del issue #150.
 
@@ -86,6 +87,10 @@ def casos_de(mf) -> list[str]:
                 hay.add("Lr")
             if el.get("nieve"):
                 hay.add("S")
+    # Cargas en planta (U19) de techo o nieve.
+    for c in datos.get("cargas", ()):
+        if c["valor"] or c.get("valor_fin"):
+            hay |= {"techo": {"Lr"}, "nieve": {"S"}}.get(c["caso"], set())
     for p in datos.get("pisos", ()):
         fx, fy = p.get("viento") or (0.0, 0.0)
         if fx:
@@ -466,6 +471,21 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         if len(piezas)
         else np.zeros((0, len(de_losas), 2))
     )
+    # Fuerzas concentradas de las cargas en planta (U19), en kN: tipo, fila, nivel y s.
+    pu = reparto._puntuales
+    a_puntual = pu[:, 0].astype(np.int64) if len(pu) else np.zeros(0, dtype=np.int64)
+    f_puntuales = np.column_stack([destino[a_puntual], pu[:, 1]]) if len(pu) else np.zeros((0, 4))
+    q_puntuales = (
+        np.stack(
+            [
+                reparto._fuerzas_puntuales[:, [orden_casos.index(x) for x in CASOS[c]]].sum(axis=1)
+                for c in de_losas
+            ],
+            axis=1,
+        )
+        if len(pu)
+        else np.zeros((0, len(de_losas)))
+    )
     props: dict[int, dict] = {}
     areas: dict[tuple[str, int], float] = {}
     pesos: dict[tuple[str, int], float] = {}
@@ -507,6 +527,8 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         np.array(con_losa, dtype=np.int64),
         f_tramos,
         f_cargas,
+        f_puntuales,
+        q_puntuales,
         float(tol),
     )
 
@@ -615,6 +637,18 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
         filas[:, 4:6] = cb[:, 2:4]
         filas[:, 8] = -cb[:, 4]
         filas[:, 11] = -cb[:, 5]
+        m._cargas_barra.extend(map(tuple, filas.tolist()))
+    # Fuerzas concentradas sobre las barras (U19), en el mismo formato.
+    cp = s["cargas_puntuales"]
+    if len(cp):
+        filas = np.zeros((len(cp), 12))
+        indices = np.array([m._indice_caso(c) for c in de_losas], dtype=float)
+        filas[:, 0] = indices[cp[:, 1].astype(np.int64)]
+        filas[:, 1] = cp[:, 0]
+        filas[:, 2] = 1  # puntual
+        filas[:, 3] = 1  # ejes globales
+        filas[:, 4] = cp[:, 2]
+        filas[:, 8] = -cp[:, 3]
         m._cargas_barra.extend(map(tuple, filas.tolist()))
     # Cargas en nudos: se suman por nudo y caso antes de pasarlas.
     cn = s["cargas_nudo"]

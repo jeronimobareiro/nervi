@@ -57,7 +57,7 @@ Son las de la barra lateral, aprobadas el 19/11/2026 junto con la [línea de dis
 Para no confundir las cargas de la planta con las de las barras, la familia sigue una regla de dibujo (aprobada el 27/11/2026 junto con el botón *Cargas* del modo Edificio, hoy la etapa *Cargas*):
 
 - **Cargas en barras y nudos** (modo Cálculo): flechas sobre una **línea sola**, la barra: `carga_puntual`, `carga_repartida`, `carga_trapezoidal`, `momento` y `temperatura`.
-- **Cargas en losas** (modo Edificio): sobre una **losa en planta**, un rectángulo, nunca sobre una línea sola: `cargas_planta` (losa con sus líneas de quiebre: cargas de superficie y su reparto, ícono de la etapa *Cargas*) y `carga_lineal_losa` (tabique sobre la losa).
+- **Cargas en losas** (modo Edificio): sobre una **losa en planta**, un rectángulo, nunca sobre una línea sola: `cargas_planta` (losa con sus líneas de quiebre: cargas de superficie y su reparto, ícono de la etapa *Cargas*) y `carga_lineal_losa` (tabique sobre la losa) y `carga_zona` (zona rayada dentro de la losa). La carga puntual en la planta usa `carga_puntual`, como en la vista 2D.
 - **Genéricas:** `cargas` es la sección del árbol del modelo; `combinaciones` y `envolvente`, las combinaciones.
 
 ## Lista completa
@@ -214,11 +214,12 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
 | `cargas` | Cargas | en uso | Árbol del modelo; carga puntual |
-| `carga_puntual` | Carga puntual | en uso | Barra Dibujar de la vista 2D: carga puntual en nudos y barras |
+| `carga_puntual` | Carga puntual | en uso | Barra Dibujar de la vista 2D: carga puntual en nudos y barras; etapa Cargas del edificio: carga puntual en la planta (U19) |
 | `carga_repartida` | Carga repartida | en uso | Barra Dibujar de la vista 2D: carga repartida en barras |
 | `carga_trapezoidal` | Carga trapezoidal | reservado | Cargas trapezoidales en barras (#2, #31) |
 | `cargas_planta` | Cargas de la planta | en uso | Etapa Cargas |
-| `carga_lineal_losa` | Carga lineal en losa | reservado | Tabiques y cargas lineales sobre losas (#78, #79) |
+| `carga_lineal_losa` | Carga lineal en losa | en uso | Etapa Cargas del edificio: carga lineal en la planta, tabiques (U19, #78) |
+| `carga_zona` | Carga en zona | en uso | Etapa Cargas del edificio: carga de superficie en una zona de la losa (U19, #78) |
 | `momento` | Momento concentrado | reservado | Momentos puntuales (#3, #31) |
 | `temperatura` | Temperatura | reservado | Cargas térmicas (#4) |
 | `uso` | Cargas por uso | reservado | Cargas por uso del local (#79) |

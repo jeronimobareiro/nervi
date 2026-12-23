@@ -1086,7 +1086,8 @@ _LISTA = (
         "Carga puntual",
         "Cargas",
         '<path d="M3 20h18"/><path d="M12 3v13"/><path d="M8 12l4 4 4-4"/>',
-        "Barra Dibujar de la vista 2D: carga puntual en nudos y barras",
+        "Barra Dibujar de la vista 2D: carga puntual en nudos y barras; etapa Cargas del "
+        "edificio: carga puntual en la planta (U19)",
         True,
     ),
     _I(
@@ -1119,7 +1120,17 @@ _LISTA = (
         "Carga lineal en losa",
         "Cargas",
         '<path d="M3 5h18v14H3z"/><path d="M6 11h12M6 13h12"/>',
-        "Tabiques y cargas lineales sobre losas (#78, #79)",
+        "Etapa Cargas del edificio: carga lineal en la planta, tabiques (U19, #78)",
+        True,
+    ),
+    _I(
+        "carga_zona",
+        "Carga en zona",
+        "Cargas",
+        '<rect x="3" y="4" width="18" height="16" rx="1"/>'
+        '<path d="M8 8.5h9v7H8z"/><path d="M8 12.5l4-4M8 15.5l7-7M11 15.5l6-6M14 15.5l3-3"/>',
+        "Etapa Cargas del edificio: carga de superficie en una zona de la losa (U19, #78)",
+        True,
     ),
     _I(
         "momento",

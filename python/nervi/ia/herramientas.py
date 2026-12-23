@@ -517,8 +517,8 @@ class Herramientas:
         """Los datos completos de una parte del proyecto, como se guardan en el .nrv:
         "modelo" (estructura de barras: nudos, barras, apoyos, cargas, casos y
         combinaciones), "fisico" (edificio: pisos, ejes, materiales, secciones,
-        columnas, vigas, losas, muros y huecos), "diseno" (normas, acero y criterios de
-        diseño), "edificio" (combinaciones y análisis modal del edificio) o
+        columnas, vigas, losas, muros, huecos y cargas), "diseno" (normas, acero y
+        criterios de diseño), "edificio" (combinaciones y análisis modal del edificio) o
         "dinamica" (masas y espectros de la estructura de barras). Si el proyecto no
         tiene la parte, da los datos por defecto con "por_defecto": true. Formato en
         docs/formato-nrv.md."""
@@ -885,12 +885,15 @@ class Herramientas:
         el mismo lote. Coordenadas y niveles en la unidad del edificio (m por omisión),
         secciones y espesores en mm, resistencias en MPa, cargas de superficie en kN/m².
         Las listas son pisos, ejes, materiales, secciones, columnas, vigas, losas, muros
-        y huecos (aberturas de escalera, ascensor, ductos o rampas: descuentan área,
+        huecos (aberturas de escalera, ascensor, ductos o rampas: descuentan área,
         peso y cargas de las losas que tocan; no se usan elementos sin peso para
-        armarlos). Con el proyecto propio el cambio se aplica (y se puede deshacer); con
-        la ventana queda como propuesta. ``descripcion`` dice en pocas palabras qué
-        hace. Devuelve lo que dio cada operación (ids creados) y el resumen.
-        Operaciones:"""
+        armarlos) y cargas (en planta: agregar_carga con punto en kN, p1 y p2 en kN/m
+        para tabiques y cerramientos, o contorno en kN/m², en el caso permanente,
+        sobrecarga, techo o nieve; se reparten solas a vigas y muros, no se usan
+        materiales con peso inflado ni vigas ficticias). Con el proyecto propio el
+        cambio se aplica (y se puede deshacer); con la ventana queda como propuesta.
+        ``descripcion`` dice en pocas palabras qué hace. Devuelve lo que dio cada
+        operación (ids creados) y el resumen. Operaciones:"""
         p = self._editable()
         if not p.es_edificio:
             raise ErrorConsulta(

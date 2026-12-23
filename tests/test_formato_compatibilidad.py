@@ -360,10 +360,49 @@ def test_referencia_del_modulo_fisico_v7():
 
     esperado = _esperado(DATOS / "fisico-v7.nrv")
     doc = formato.abrir(DATOS / "fisico-v7.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    # Desde fisico 8 (cargas en planta, U19) se migra 7 → 8 sin cambios.
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 7}
     mf = ModeloFisico.desde_json(doc.fisico)
     fijos = [c.get("fijo", "centro") for c in mf.lista("columnas")]
     assert fijos.count("centro") == 1 and fijos.count("y-") == 1
+    assert "cargas" not in doc.fisico
+    _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_referencia_del_modulo_fisico_v8():
+    # fisico-v8.nrv (cargas en planta, U19): el edificio de fisico-v7.nrv con ocho
+    # cargas dibujadas en la planta: en el Piso 1 una lineal sobre V104, un tabique a lo
+    # ancho de L101, una zona en L102, una puntual sobre V106 y otra en la escalera (no
+    # llega a ningún apoyo); en el Piso 2 un tabique oblicuo de 4 a 8 kN/m de
+    # sobrecarga; en el Piso 3 una zona de techo que pisa el hueco y una puntual de
+    # nieve sobre el borde. El reparto da los mismos totales, lo que recibe cada viga y
+    # lo que no se reparte, y el modelo generado las mismas reacciones y
+    # desplazamientos.
+    from nervi.fisico import ModeloFisico
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "fisico-v8.nrv")
+    doc = formato.abrir(DATOS / "fisico-v8.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    assert len(mf.lista("cargas")) == 8
+    r = mf.repartir_cargas()
+    e = esperado["reparto"]
+    for caso in r.casos:
+        assert r.total(caso) == pytest.approx(e["totales"][caso], rel=1e-12, abs=1e-12)
+        assert r.total_cargas(caso) == pytest.approx(e["cargas"][caso], rel=1e-12, abs=1e-12)
+        # Equilibrio: lo que reciben vigas y muros es lo de las losas y las cargas.
+        assert r.total(caso) == pytest.approx(r.total_losas(caso) + r.total_cargas(caso))
+    assert {str(k): v for k, v in r.sin_repartir.items()} == pytest.approx(e["sin_repartir"])
+    for k, filas in e["de_carga"].items():
+        recibe = r.de_carga(int(k))
+        assert len(recibe) == len(filas)
+        for fila in filas:
+            assert recibe[(fila["lista"], fila["id"])] == pytest.approx(fila["fuerza"], rel=1e-12)
+    for fila in e["resultantes"]:
+        apoyo = (fila["lista"], fila["id"])
+        for caso in r.casos:
+            assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
     _calculo_igual(Proyecto(doc), esperado["calculo"])
 
 
