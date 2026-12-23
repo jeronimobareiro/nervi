@@ -59,6 +59,7 @@ from . import (
     ajustes,
     avisos,
     camara3d,
+    diagramas_planta,
     escena3d,
     estilo,
     iconos,
@@ -86,6 +87,7 @@ from .controles import (
     PuntoEstado,
     TituloMenu,
 )
+from .diagramas_planta import DiagramaPlanta
 from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
 from .dinamica import PanelDinamica, fase
@@ -126,10 +128,14 @@ ICONO_SUBIR = iconos.CATALOGO["subir"].cuerpo
 ICONO_BAJAR = iconos.CATALOGO["bajar"].cuerpo
 #: Ícono de cada diagrama del selector *Diagrama* (los botones van sin texto).
 ICONOS_DIAGRAMA = {"M": "momento_flector", "V": "cortante", "N": "axil", "D": "deformada"}
+LETRAS_DIAGRAMA = {"M": "M", "V": "V", "N": "N", "D": "δ"}
 #: Ícono de cada plano local de los diagramas del edificio (U6).
 ICONOS_PLANO = {"xy": "plano_xy", "xz": "plano_xz"}
 #: Primer valor del desplegable *Pórtico* del edificio (U6): sin pórtico elegido.
 TODO_EL_EDIFICIO = "Todo el edificio"
+AYUDA_ENVOLVENTE = (
+    "El máximo y el mínimo de cada esfuerzo entre sus combinaciones; no son simultáneos"
+)
 #: Ícono de cada enganche de las barras de dibujo.
 ICONOS_ENGANCHE = {
     "grilla": "enganche_grilla",
@@ -351,6 +357,8 @@ class Ventana(QMainWindow):
         self._ajustando_dibujo = False
         #: Vista que eligió la persona en cada etapa (se recuerda durante la sesión).
         self._vista_etapa: dict[int, str] = {}
+        #: El último diagrama de la planta, con los datos de los que salió.
+        self._diagrama_guardado: tuple[tuple, DiagramaPlanta] | None = None
         #: Filas de la lista *Caso* que se ven, para no rehacerla sin cambios.
         self._filas_casos: list[FilaCaso] = []
         #: Etapa que se ve (la última aplicada); -1 antes de armar la ventana.
@@ -1396,6 +1404,8 @@ class Ventana(QMainWindow):
         for clave, nombre in DIAGRAMAS.items():
             b = QPushButton(objectName="segmento", checkable=True)
             _solo_icono(b, ICONOS_DIAGRAMA[clave], f"{nombre} ({clave})")
+            # Con su letra, como en los planos (22/12/2026): M, V, N y δ.
+            b.setText(LETRAS_DIAGRAMA[clave])
             b.clicked.connect(lambda _=False, c=clave: self.elegir_diagrama(c))
             self.segmentos.addButton(b)
             self.botones_diagrama[clave] = b
@@ -1488,6 +1498,8 @@ class Ventana(QMainWindow):
         combo.clear()
         if s.es_edificio:
             grupo = ""
+            for nombre, juntas in s.envolventes_edificio().items():
+                combo.agregar(nombre, dato=f"{len(juntas)} comb.", ayuda=AYUDA_ENVOLVENTE)
             for nombre, r in s.rotulos_combinacion().items():
                 if r.estado != grupo:
                     combo.titulo(TITULOS_ESTADO_LIMITE[r.estado])
@@ -2017,6 +2029,9 @@ class Ventana(QMainWindow):
         otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
         # Compacta, los desplegables de Cálculo se angostan (error E1).
         self.combo.setMinimumWidth(100 if self._etapas_compactas else 170)
+        # Compacta, los diagramas quedan solo con su ícono.
+        for clave, b in self.botones_diagrama.items():
+            b.setText("" if self._etapas_compactas else LETRAS_DIAGRAMA[clave])
         for w in (self.ctx_calculo, self.ctx_norma):
             if fila.indexOf(w) < 0:
                 otra.removeWidget(w)
@@ -2088,6 +2103,8 @@ class Ventana(QMainWindow):
     def _actualizar_resultados(self) -> None:
         s = self.sesion
         self._llenar_combinaciones()
+        self._seguir_combinacion()
+        self.planta.update()
         if self.modo == "edificio":
             al_dia, hay = s.edificio_al_dia, s.resultados_edificio is not None
             vacio = not s.es_edificio or len(self.edificio.modelo()) == 0
@@ -2249,31 +2266,35 @@ class Ventana(QMainWindow):
         self.botones_diagrama[clave].setChecked(True)
 
     def _valores(self, activo: bool) -> None:
-        self.vista.mostrar_valores = activo
+        self.vista.mostrar_valores = self.planta.mostrar_valores = activo
         self.vista.update()
+        self.planta.update()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.mostrar_valores = activo
             self.vista3d.actualizar()
 
     def elegir_diagrama(self, clave: str) -> None:
-        """Mismo diagrama en la vista 2D y en la 3D."""
+        """Mismo diagrama en la planta, en la vista de frente y en la 3D."""
         self.vista.elegir_diagrama(clave)
+        self.planta.update()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.elegir_diagrama(clave)
 
     def elegir_plano(self, plano: str) -> None:
-        """Plano local de los diagramas del edificio en la vista 3D (U6)."""
+        """Plano local de los diagramas del edificio (U6), en la planta y en 3D."""
         self.botones_plano[plano].setChecked(True)
+        self.planta.update()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.elegir_plano(plano)
 
     def elegir_portico(self, eje: str) -> None:
-        """Mira de frente el pórtico del eje ``eje`` del edificio (``""``: todo), en
-        la vista 3D (U6). Con un pórtico, los diagramas van en su plano."""
+        """Mira de frente el pórtico del eje ``eje`` del edificio en la vista 3D (U6), con
+        los diagramas en su plano. Con ``""`` vuelve a todo el edificio en la vista que
+        se tiene."""
         i = self.combo_portico.findData(eje)
         self.combo_portico.setCurrentIndex(max(i, 0))
         self.grupo_plano.setEnabled(not eje)
-        if self.vista_visible() != "3d":
+        if eje and self.vista_visible() != "3d":
             self.mostrar_vista("3d")
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.elegir_eje(eje)
@@ -2348,10 +2369,11 @@ class Ventana(QMainWindow):
         if nombre in ("planta", "frente"):
             nombre = "planta" if edificio else "frente"
         actual = self.vistas.currentWidget()
-        # El diagrama y la combinación son de los resultados: solo en Cálculo, y en un
-        # edificio solo en 3D (no van en la planta).
+        # El diagrama y la combinación son de los resultados: solo en Cálculo.
         en_calculo = self.etapas.checkedId() == CALCULO
-        self.ctx_calculo.setVisible(en_calculo and (not edificio or nombre == "3d"))
+        self.ctx_calculo.setVisible(en_calculo)
+        if nombre == "planta" and self.combo_portico.currentData():
+            self.elegir_portico("")  # la planta es de todo el edificio
         en_cargas = self.etapas.checkedId() == CARGAS and nombre == "planta"
         self.combo_caso.setVisible(en_cargas)
         self._actualizar_calco(nombre)
@@ -2669,7 +2691,7 @@ class Ventana(QMainWindow):
                     est.piso,
                     self.sesion.combinaciones_edificio(),
                     normas.activas(self.sesion.diseno)["cargas"].id,
-                    propias=self.sesion.edificio.get("combinaciones") is not None,
+                    propias=self.sesion.edificio.get("combinaciones"),
                 )
             )
             if est.eleccion is not None and est.eleccion[0] == "losas":
@@ -2724,16 +2746,60 @@ class Ventana(QMainWindow):
                     pass
             self.lbl_tamano.setText(texto)
 
-    def _esfuerzos_edificio(self, lista: str, id: int):
+    def _ir_a_piso_con_vigas(self) -> None:
+        """Cálculo muestra los diagramas de las vigas: si la planta que se ve no tiene (la
+        base), pasa a la más baja que tenga."""
+        datos = self.sesion.fisico or {}
+        con_vigas = {v["piso"] for v in datos.get("vigas", ())}
+        pisos = [p for p in datos.get("pisos", ()) if p["id"] in con_vigas]
+        if pisos and self.edificio.piso not in con_vigas:
+            self.edificio.ir_a_piso(min(pisos, key=lambda p: p["nivel"])["id"])
+
+    def _diagrama_planta(self, piso: int) -> tuple[DiagramaPlanta | None, str]:
+        """El diagrama elegido en la planta ``piso`` y su rótulo. Se guarda el último: la
+        planta se vuelve a pintar con cada movimiento."""
+        s = self.sesion
+        res = s.envolvente_edificio() or s.resultado_edificio()
+        if res is None or s.resultados_edificio is None:
+            return None, "sin resultados: calculá con F5"
+        clave = self.vista.diagrama
+        plano = next(c for c, b in self.botones_plano.items() if b.isChecked())
+        datos = (res, piso, clave, plano)
+        if self._diagrama_guardado is None or self._diagrama_guardado[0] != datos:
+            mc, mf = s.modelo_calculo(), self.edificio.modelo()
+            d = diagramas_planta.armar(mc, mf, piso, res, s.resultados_edificio.ejes, clave, plano)
+            self._diagrama_guardado = (datos, d)
+        nombre = "δ" if clave == "D" else escena3d.ESFUERZO_PLANO[plano][clave]
+        unidad = {"M": "kN·m", "D": "mm"}.get(clave, "kN")
+        return self._diagrama_guardado[1], f"{nombre} · {s.rotulo_resultado()} · {unidad}"
+
+    def _seguir_combinacion(self) -> None:
+        """Una envolvente no tiene deformada (cada combinación tiene la suya): su botón se
+        apaga y, si estaba elegida, se pasa al momento."""
+        envolvente = self.modo == "edificio" and (
+            self.sesion.combinacion in self.sesion.envolventes_edificio()
+        )
+        b = self.botones_diagrama["D"]
+        b.setEnabled(not envolvente)
+        b.setToolTip(
+            "Deformada: elegí una combinación, una envolvente no tiene"
+            if envolvente
+            else f"{DIAGRAMAS['D']} (δ)"
+        )
+        if envolvente and self.vista.diagrama == "D":
+            self.elegir_diagrama("M")
+
+    def _esfuerzos_edificio(self, lista: str, id: int) -> list[tuple[str, list]]:
         """Esfuerzos del elemento del edificio en la combinación que se ve (Propiedades
         en Cálculo); en Dimensionamiento, el resumen de su diseño (U7)."""
         if self._etapa == DIMENSIONAMIENTO:
             s = self.sesion
             if s.diseno_edificio is None or not s.diseno_edificio_al_dia:
-                return None
-            return de_gui.propiedades(
+                return []
+            diseno = de_gui.propiedades(
                 s.diseno_edificio, self.edificio.modelo(), lista, id, self.edificio.piso
             )
+            return [] if diseno is None else [diseno]
         return self.res_edificio.esfuerzos(lista, id)
 
     def _marcar_arbol_edificio(self, mf) -> None:
@@ -2827,6 +2893,9 @@ class Ventana(QMainWindow):
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
         en_calculo = n == CALCULO
         self.vista.ver_resultados = en_calculo
+        self.planta.resultados = self._diagrama_planta if edificio and en_calculo else None
+        if edificio and en_calculo:
+            self._ir_a_piso_con_vigas()
         self.vista.update()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.ver_resultados = en_calculo
@@ -2840,10 +2909,11 @@ class Ventana(QMainWindow):
         self.b_filtro.setVisible(edificio and n == MODELO)
         titulo = et.TITULOS_PANEL.get(n, "Edificio" if edificio else "Estructura")
         self.paneles["estructura"].setWindowTitle(titulo)
-        # Cada etapa recuerda su vista: Cálculo abre en 3D en un edificio.
+        # Cada etapa recuerda su vista; en un edificio, Cálculo abre en la planta con el
+        # diagrama (22/12/2026).
         vista = self._vista_etapa.get(n)
         if vista is None:
-            vista = "3d" if edificio and en_calculo else "planta" if edificio else "frente"
+            vista = "planta" if edificio else "frente"
         nuevo_3d = vista == "3d" and self.vista3d is None
         if vista == "3d" and not isinstance(self._vista3d(), Vista3D):
             vista = "planta" if edificio else "frente"
@@ -3375,10 +3445,12 @@ class Ventana(QMainWindow):
                     f"Editar {titulo.lower()}", "Tabla", "", lambda l=lista: self.mostrar_tabla(l)
                 )
             )
+        cortos = self.sesion.rotulos_combinacion() if self.sesion.es_edificio else {}
         for nombre in self.sesion.nombres_resultado():
+            r = cortos.get(nombre)
             entradas.append(
                 Entrada(
-                    f"Ver resultados de {nombre}",
+                    f"Ver resultados de {f'{r.corto} · {r.nombre}' if r else nombre}",
                     "Combinación",
                     "",
                     lambda t=nombre: self.combo.setCurrentText(t),
@@ -3554,7 +3626,7 @@ class Ventana(QMainWindow):
 
 
 def _num(v: float, fmt: str = ".2f") -> str:
-    return format(float(v), fmt).replace("-", "−")
+    return format(float(v), fmt).replace(".", ",").replace("-", "−")
 
 
 def _valor(texto: str) -> QLabel:

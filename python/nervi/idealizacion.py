@@ -31,6 +31,7 @@ su carga pasa al muro.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -236,6 +237,8 @@ class ModeloCalculo:
         self._de: dict[tuple[str, int], list[int]] = {}
         for k, o in enumerate(origenes):
             self._de.setdefault((o.lista, o.id), []).append(k)
+        #: Abscisa sobre el eje del elemento donde empieza la parte flexible de cada barra.
+        self._inicio = np.array([o.s0 + o.brazo_i for o in origenes], dtype=np.float64)
 
     def centro_diafragma(self, piso: int) -> tuple[float, float] | None:
         """Planta ``(x, y)`` del nudo maestro del diafragma del piso ``piso``, donde se
@@ -254,18 +257,20 @@ class ModeloCalculo:
         combinaciones: dict[str, dict[str, float]] | None = None,
         n_estaciones: int = 11,
         envolvente: bool = False,
-    ):
+        grupos: dict[str, Sequence[str]] | None = None,
+    ) -> Resultados3D:
         """Resuelve los casos (:attr:`casos`) y las ``combinaciones`` (``{nombre:
         {caso: factor}}``; por omisión las de :func:`combinaciones` con los casos del
         modelo) en Rust, en una sola llamada. Los resultados de una combinación se piden con
         ``res[nombre]`` como los de un caso y sus diagramas son exactos
         (:meth:`nervi.Modelo3D.resolver`). Con ``envolvente=True`` calcula además
         la envolvente de las combinaciones en la misma llamada, para
-        :meth:`envolvente`."""
+        :meth:`envolvente`; ``grupos`` agrega la de cada grupo de combinaciones
+        (:meth:`nervi.Modelo3D.resolver`)."""
         if combinaciones is None:
             combinaciones = globals()["combinaciones"](casos=self.casos)
         return self.modelo.resolver(
-            n_estaciones, combinaciones=combinaciones, envolvente=envolvente
+            n_estaciones, combinaciones=combinaciones, envolvente=envolvente, grupos=grupos
         )
 
     def modal(
@@ -333,43 +338,51 @@ class ModeloCalculo:
         al principio (``E_i``, en ``p1`` o en la base), al final (``E_j``), el máximo
         (``E_max``) y el mínimo (``E_min``) sobre el eje. ``V_max`` es el cortante
         resultante ``hypot(Vy, Vz)`` más grande. En vigas, ``Mz`` es el momento de
-        flexión vertical (negativo sobre los apoyos). Sin bucles por barra: agrupa
-        las estaciones de todas las barras con ``numpy``."""
-        d = resultado.diagramas
-        barra = np.asarray(d["barra"], dtype=np.int64)
-        de_lista = np.array([o.lista == lista for o in self.origenes], dtype=bool)
-        ids_barra = np.array([o.id for o in self.origenes], dtype=np.int64)
-        inicio = np.array([o.s0 + o.brazo_i for o in self.origenes], dtype=float)
-        vacio = {"id": np.zeros(0, dtype=np.int64), "barras": np.zeros(0, dtype=np.int64)}
+        flexión vertical (negativo sobre los apoyos). Lo recorre el motor en Rust."""
+        r = self._resumir([resultado.diagramas], lista)
+        salida = {"id": r["id"], "barras": r["barras"]}
         for e in ESFUERZOS:
-            for sufijo in ("_i", "_j", "_max", "_min"):
-                vacio[e + sufijo] = np.zeros(0)
-        vacio["V_max"] = np.zeros(0)
-        if not de_lista.any() or barra.size == 0:
-            return vacio
-        sel = de_lista[barra]
-        if not sel.any():
-            return vacio
-        b = barra[sel]
-        elemento = ids_barra[b]
-        s = np.asarray(d["x"], dtype=float)[sel] + inicio[b]
-        orden = np.lexsort((s, elemento))
-        elemento = elemento[orden]
-        ids, primero, cuantas = np.unique(elemento, return_index=True, return_counts=True)
-        ultimo = primero + cuantas - 1
-        salida = {"id": ids}
-        salida["barras"] = np.bincount(
-            np.searchsorted(ids, ids_barra[de_lista]), minlength=len(ids)
-        ).astype(np.int64)
-        for e in ESFUERZOS:
-            v = np.asarray(d[e], dtype=float)[sel][orden]
-            salida[e + "_i"] = v[primero]
-            salida[e + "_j"] = v[ultimo]
-            salida[e + "_max"] = np.maximum.reduceat(v, primero)
-            salida[e + "_min"] = np.minimum.reduceat(v, primero)
-        v = np.hypot(np.asarray(d["Vy"])[sel], np.asarray(d["Vz"])[sel])[orden]
-        salida["V_max"] = np.maximum.reduceat(v, primero)
+            salida[e + "_i"] = r[e + "_i_max"]
+            salida[e + "_j"] = r[e + "_j_max"]
+            salida[e + "_max"] = r[e + "_max"]
+            salida[e + "_min"] = r[e + "_min"]
+        salida["V_max"] = r["V_max"]
         return salida
+
+    def resumen_envolvente(
+        self, resultados: Resultados3D, lista: str, combinaciones: Sequence[str] | None = None
+    ) -> dict[str, np.ndarray]:
+        """Los extremos de :meth:`resumen` sobre las ``combinaciones`` (por omisión todas
+        las resueltas) y la combinación que da cada uno.
+
+        Por elemento, ordenado por ``id``: ``id``, ``barras`` y, por cada esfuerzo ``E``,
+        ``E_i_max`` y ``E_i_min`` (en el principio), ``E_j_max`` y ``E_j_min`` (en el
+        final), ``E_max`` y ``E_min`` (sobre el eje), cada uno con su ``…_comb``, el
+        nombre de la combinación; y ``V_max`` con ``V_max_comb``. A igual valor manda la
+        primera. Compara los diagramas exactos de cada combinación, que tienen
+        estaciones en sus máximos: no interpola ni compone cortantes de combinaciones
+        distintas."""
+        nombres = list(resultados.combinaciones if combinaciones is None else combinaciones)
+        if not nombres:
+            raise ValueError("la envolvente necesita al menos una combinación")
+        r = self._resumir([resultados[n].diagramas for n in nombres], lista)
+        de = np.array(nombres, dtype=object)
+        return {k: de[v] if k.endswith("_comb") else v for k, v in r.items()}
+
+    def _resumir(self, diagramas: list[dict[str, np.ndarray]], lista: str) -> dict[str, np.ndarray]:
+        """:func:`nervi._core.resumir_elementos_3d` de los elementos de ``lista``."""
+        ids = sorted({i for de_lista, i in self._de if de_lista == lista})
+        elemento = np.full(self.n_barras, -1, dtype=np.int64)
+        for k, i in enumerate(ids):
+            elemento[self._de[(lista, i)]] = k
+        crudo = _core.resumir_elementos_3d(diagramas, elemento, self._inicio, len(ids))
+        con = crudo.pop("estaciones") > 0
+        barras = np.array([len(self._de[(lista, i)]) for i in ids], dtype=np.int64)
+        return {
+            "id": np.array(ids, dtype=np.int64)[con],
+            "barras": barras[con],
+            **{k: v[con] for k, v in crudo.items()},
+        }
 
 
 def _tolerancia(mf) -> float:

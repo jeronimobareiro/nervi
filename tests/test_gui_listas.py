@@ -132,7 +132,10 @@ def test_lista_de_combinaciones_con_nombre_corto(ventana):  # noqa: F811
     assert v.calcular()
     c = v.combo
     assert _titulos(c) == ["Resistencia (ELU)", "Casos solos"]
-    assert c.currentText() == "2.3.1(1): 1.4·D" and c.rotulo() == "ELU 1 · 1,4 D"
+    # La envolvente va primera y es lo que se ve al calcular.
+    assert c.currentText() == c.itemText(0) == "Envolvente ELU"
+    c.setCurrentText("2.3.1(1): 1.4·D")
+    assert c.rotulo() == "ELU 1 · 1,4 D"
     c.setCurrentText("D")
     assert v.sesion.combinacion == "D" and c.rotulo() == "D  Permanente"
 

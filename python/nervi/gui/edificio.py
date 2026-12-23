@@ -82,6 +82,8 @@ from ..planilla import Hoja
 from ..reparto import CASOS, RepartoCargas, resultante_carga
 from . import arbol, avisos, cotas, estilo, iconos
 from .cruces import CrucesDeEjes
+from .diagramas_planta import DiagramaPlanta
+from .diagramas_planta import pintar as pintar_diagrama
 from .dibujo import RADIO_ROTULA, DibujoEdificio, columna_en, punto_rotula
 from .etapas import (
     COLUMNAS_CARGA,
@@ -706,6 +708,10 @@ class PlantaEdificio(Navegable, QWidget):
         #: Etapa Dimensionamiento (U7): ``(lista, id, piso) -> (estado, relación)`` del
         #: diseño al día, o ``None``. Pinta vigas y columnas según cumplan.
         self.estados: Callable[[str, int, int | None], tuple[str, float | None]] | None = None
+        #: Etapa Cálculo: el diagrama de un piso (``diagramas_planta.armar``), o ``None``
+        #: sin resultados, y lo que se lee abajo a la izquierda (qué se ve y su unidad).
+        self.resultados: Callable[[int], tuple[DiagramaPlanta | None, str]] | None = None
+        self.mostrar_valores = True
         self.dibujo = DibujoEdificio(self, estado)
         #: Rectángulo de elección que se arrastra con Seleccionar: inicio, fin (píxeles)
         #: y modo (``"reemplazar"``, ``"sumar"`` o ``"quitar"``).
@@ -813,7 +819,12 @@ class PlantaEdificio(Navegable, QWidget):
         self._tiradores(p, t, mf, piso)
         self._marca(p, t, piso)
         self._pintar_rectangulo(p)
-        self._leyenda(p, mf, piso, en)
+        rotulo = ""
+        if self.resultados is not None:
+            diagrama, rotulo = self.resultados(piso)
+            if diagrama is not None:
+                pintar_diagrama(p, t.a_pantalla, t.escala, diagrama, self.mostrar_valores)
+        self._leyenda(p, mf, piso, en, rotulo)
         if self.estados is not None:
             self._leyenda_estados(p)
         self.dibujo.pintar(p, t)
@@ -1415,11 +1426,13 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawText(QRectF(x + 14, r.top(), 200, r.height()), Qt.AlignVCenter, texto)
             x += fm.horizontalAdvance(texto) + 26
 
-    def _leyenda(self, p, mf, piso, en) -> None:
+    def _leyenda(self, p, mf, piso, en, rotulo: str = "") -> None:
         pisos = {q["id"]: q for q in mf.lista("pisos")}
         n = sum(len(v) for v in en.values())
         q = pisos[piso]
         texto = f"{q['nombre']} · nivel {_nivel(q['nivel'])} {mf.longitud} · {n} elementos"
+        if rotulo:
+            texto = f"{q['nombre']} · {rotulo}"
         r = QRectF(14, self.height() - 36, p.fontMetrics().horizontalAdvance(texto) + 24, 24)
         p.setPen(QPen(QColor(estilo.BORDE), 1))
         p.setBrush(QColor(estilo.PANEL))
@@ -2782,8 +2795,8 @@ class PropiedadesEdificio(QWidget):
         #: ``"lectura"`` (Cálculo y Dimensionamiento: nada se edita).
         self.etapa = "modelo"
         #: En ``"lectura"``: función ``(lista, id) -> (título, [(nombre, valor)])`` con
-        #: los esfuerzos del elemento, o ``None`` si no hay resultados.
-        self.esfuerzos: Callable[[str, int], tuple | None] | None = None
+        #: las secciones con los esfuerzos del elemento; vacío si no hay resultados.
+        self.esfuerzos: Callable[[str, int], list[tuple[str, list]]] | None = None
         #: Elemento al que se le eligió *Elástico* y todavía no tiene resortes (U5).
         self._elastico_pendiente: tuple[str, int] | None = None
         capa = QVBoxLayout(self)
@@ -2922,9 +2935,7 @@ class PropiedadesEdificio(QWidget):
         if etapa == "cargas" and lista in ("vigas", "muros"):
             self._cargas_apoyo(mf, (lista, id))
         if etapa == "lectura":
-            r = self.esfuerzos(lista, id) if self.esfuerzos is not None else None
-            if r is not None:
-                titulo, filas = r
+            for titulo, filas in self.esfuerzos(lista, id) if self.esfuerzos else ():
                 self._titulo_seccion(titulo)
                 for nombre, valor in filas:
                     self.form.addRow(nombre, QLabel(valor))
@@ -3569,6 +3580,8 @@ def _centro_de_masa(p: QPainter, c: QPointF, r: float) -> None:
 def _rotulo(
     p: QPainter, centro: QPointF, texto: str, fuente: QFont, borde: QColor | None = None
 ) -> None:
+    """Texto con fondo y borde; deja la letra de ``p`` como estaba."""
+    anterior = p.font()
     p.setFont(fuente)
     r = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 10, 17)
     r.moveCenter(centro)
@@ -3577,6 +3590,7 @@ def _rotulo(
     p.drawRoundedRect(r, 3, 3)
     p.setPen(QColor(estilo.TEXTO))
     p.drawText(r, Qt.AlignCenter, texto)
+    p.setFont(anterior)
 
 
 class DiagramaEmpuje(QWidget):

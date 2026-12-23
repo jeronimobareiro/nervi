@@ -428,6 +428,7 @@ class Modelo3D:
         combinaciones: dict[str, dict[str, float]] | None = None,
         envolvente: bool = False,
         segundo_orden: bool = False,
+        grupos: dict[str, Sequence[str]] | None = None,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -442,7 +443,11 @@ class Modelo3D:
         Con ``envolvente=True`` calcula además, en la misma llamada, la
         envolvente de esfuerzos de cada barra sobre las ``combinaciones``
         (:meth:`Resultados3D.envolvente`): en la unión de las estaciones de todas
-        ellas, cada combinación evaluada exacta.
+        ellas, cada combinación evaluada exacta. ``grupos`` (``{nombre:
+        combinaciones}``) agrega la envolvente de cada grupo por separado, por ejemplo
+        la de resistencia y la de servicio (:meth:`Resultados3D.envolvente_grupo`); la
+        de un grupo con todas las combinaciones es la misma y no se calcula dos veces.
+        En el análisis de segundo orden no hay grupos.
 
         Con ``segundo_orden=True`` cada combinación se resuelve con un análisis
         P-Δ (matriz geométrica con los axiles de esa combinación, iterado hasta
@@ -460,9 +465,21 @@ class Modelo3D:
             raise ValueError("la envolvente necesita al menos una combinación")
         if segundo_orden and not combinaciones:
             raise ValueError("el análisis de segundo orden necesita al menos una combinación")
+        lugar = {nombre: k for k, nombre in enumerate(combinaciones)}
+        propios: dict[str, list[int]] = {}
+        for grupo, miembros in (grupos or {}).items():
+            if segundo_orden or not envolvente:
+                raise ValueError("'grupos' va con 'envolvente=True' y sin segundo orden")
+            if not miembros or any(n not in lugar for n in miembros):
+                raise ValueError(f"el grupo {grupo!r} no lleva combinaciones del modelo")
+            propios[grupo] = sorted({lugar[n] for n in miembros})
+        # Un grupo con todas es la envolvente que ya se calcula.
+        parciales = {g: k for g, k in propios.items() if len(k) < len(lugar)}
         arreglos = self.arreglos()
         superponer = bool(combinaciones) and not segundo_orden
         extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if superponer else {}
+        if parciales:
+            extra["grupos"] = list(parciales.values())
         crudo = _core.resolver_portico_3d(
             _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
         )
@@ -481,6 +498,9 @@ class Modelo3D:
             if envolvente:
                 crudo["envolvente"] = pdelta["envolvente"]
             iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
+        if propios:
+            de_grupo = dict(zip(parciales, crudo.get("envolventes_grupo", ()), strict=True))
+            crudo["grupos"] = {g: de_grupo.get(g, crudo["envolvente"]) for g in propios}
         return Resultados3D(
             nombres, crudo, _pisos(arreglos), combinaciones, iteraciones, n_estaciones
         )
@@ -807,6 +827,7 @@ class Resultados3D:
             for k, nombre in enumerate(self._factores)
         }
         self._envolvente: dict[str, np.ndarray] | None = crudo.get("envolvente")
+        self._grupos: dict[str, dict[str, np.ndarray]] = crudo.get("grupos", {})
 
     @property
     def casos(self) -> list[str]:
@@ -861,6 +882,17 @@ class Resultados3D:
             [np.arange(r.start, r.stop) for r in map(self._rango_envolvente, barras)]
         )
         return self._envolvente_en(indices, con_barra=True)
+
+    @property
+    def grupos(self) -> list[str]:
+        """Grupos de combinaciones con envolvente propia."""
+        return list(self._grupos)
+
+    def envolvente_grupo(self, grupo: str) -> dict[str, np.ndarray]:
+        """La envolvente de todas las barras sobre las combinaciones de ``grupo``, con
+        las columnas de :meth:`envolvente`; ``E_max_comb`` y ``E_min_comb`` son la
+        posición en :attr:`combinaciones`."""
+        return dict(self._grupos[grupo])
 
     def _rango_envolvente(self, barra: int) -> slice:
         b = self._envolvente["barra"]

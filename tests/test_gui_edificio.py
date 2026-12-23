@@ -124,6 +124,7 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
     assert v.panel_inferior.currentWidget() is v.res_edificio
     assert "al día" in v.lbl_estado.text()
     assert v.combo.textos() == [
+        "Envolvente ELU",
         "2.3.1(1): 1.4·D",
         "2.3.1(2): 1.2·D + 1.6·L",
         "D",
@@ -139,6 +140,7 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
     d = mc.diagrama(s.resultado_edificio(), "vigas", mf.lista("vigas")[0]["id"])
     assert t.valores[fila, 0] == pytest.approx(d["Mz"][0])
     assert t.valores[fila, 1] == pytest.approx(d["Mz"].max())
+    assert "Gobierna" not in t.titulos
     # Elegir una fila elige el elemento del edificio.
     v.res_edificio.tabla_elementos.clicked.emit(t.index(fila, 0))
     assert v.edificio.eleccion == ("vigas", mf.lista("vigas")[0]["id"])

@@ -20,6 +20,9 @@ la ventana (:mod:`nervi.gui.ventana`) las aplica.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
+from .. import rotulos
 from . import arbol
 
 #: Nombre de cada etapa, en orden. *Memoria* está encendida desde U10 (22/12/2026).
@@ -119,11 +122,15 @@ def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[
 
 
 def filas_cargas(
-    mf, piso: int | None, combinaciones=None, norma: str = "", propias: bool = False
+    mf,
+    piso: int | None,
+    combinaciones=None,
+    norma: str = "",
+    propias: Sequence[Mapping] | None = None,
 ) -> list[arbol.Fila]:
     """Panel *Cargas* de un edificio: casos, cargas por piso, losas y cargas en planta
-    del piso que se ve, combinaciones (las de la norma de cargas ``norma`` o, con
-    ``propias``, las del proyecto) y variables del proyecto."""
+    del piso que se ve, combinaciones (las de la norma de cargas ``norma`` o las
+    ``propias`` del proyecto) y variables del proyecto."""
     from .. import normas
     from ..idealizacion import casos_de
     from ..idealizacion import combinaciones as generar
@@ -180,7 +187,9 @@ def filas_cargas(
             )
         )
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
-    s += [F("combinaciones", nombre, "propia" if propias else norma) for nombre in combinaciones]
+    s += filas_combinaciones(
+        rotulos.combinaciones(combinaciones, propias or ()), norma if propias is None else "propia"
+    )
     s.append(F("preferencias", "Variables del proyecto", grupo=True, cantidad=2))
     s += [
         F("preferencias", "Unidades", f"{mf.longitud} · kN · MPa"),
@@ -189,20 +198,38 @@ def filas_cargas(
     return s
 
 
+def filas_combinaciones(
+    combinaciones: Mapping[str, rotulos.RotuloCombinacion], origen: str = ""
+) -> list[arbol.Fila]:
+    """Las combinaciones del edificio con su rótulo corto («ELU 2» · «1,2 D + 1,6 L»); el
+    artículo de la norma va en la ayuda emergente."""
+    return [
+        arbol.Fila("combinaciones", r.corto, r.nombre, origen, interno=nombre, ayuda=r.ayuda)
+        for nombre, r in combinaciones.items()
+    ]
+
+
 def filas_calculo(sesion) -> list[arbol.Fila]:
     """Panel *Cálculo* de un edificio: estado, combinaciones (eligen el diagrama),
     casos y el modelo de cálculo generado."""
     F = arbol.Fila
     if sesion.edificio_al_dia:
-        estado = ("Al día", "resultados de todas las combinaciones")
+        estado = ("Al día", rotulos.cantidad(len(sesion.combinaciones_edificio())))
     elif sesion.resultados_edificio is not None:
         estado = ("Desactualizado", "calculá de nuevo con F5")
     else:
         estado = ("Sin calcular", "calculá con F5")
     s = [F("ok", "Estado", grupo=True), F("ok", *estado)]
-    casos, combinaciones = sesion.casos_edificio(), list(sesion.combinaciones_edificio())
+    casos, combinaciones = (
+        sesion.casos_edificio(),
+        filas_combinaciones(sesion.rotulos_combinacion()),
+    )
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
-    s += [F("combinaciones", n) for n in combinaciones]
+    for nombre, juntas in sesion.envolventes_edificio().items():
+        s.append(
+            F("combinaciones", "Env.", nombre, interno=nombre, ayuda=rotulos.cantidad(len(juntas)))
+        )
+    s += combinaciones
     s.append(F("cargas", "Casos", grupo=True, cantidad=len(casos)))
     s += [F("cargas", n, arbol.NOMBRES_CASO.get(n.upper(), "")) for n in casos]
     try:

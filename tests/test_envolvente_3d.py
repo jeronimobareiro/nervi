@@ -17,6 +17,7 @@ import pytest
 from test_idealizacion import edificio
 
 from nervi import Modelo3D
+from nervi.envolvente import EnvolventeEdificio
 from nervi.idealizacion import combinaciones
 
 ESFUERZOS = ("N", "Vy", "Vz", "T", "My", "Mz")
@@ -145,3 +146,74 @@ def test_envolvente_por_elemento_fisico_del_edificio():
                         assert lo <= v.min() and v.max() <= hi
             _comprobar(completa, res, barras)
     assert mc.envolvente(res, "vigas", 10**6) == {}
+
+
+def test_resumen_de_la_envolvente_es_el_extremo_de_los_de_cada_combinacion():
+    mc = edificio().modelo_calculo()
+    combs = {**combinaciones(), "0.9D": {"D": 0.9}, "D+L": {"D": 1.0, "L": 1.0}}
+    res = mc.resolver(combs)
+    for lista in ("vigas", "columnas", "muros"):
+        r = mc.resumen_envolvente(res, lista)
+        cada = {n: mc.resumen(res[n], lista) for n in combs}
+        for e in ESFUERZOS:
+            for clave, de in ((f"{e}_i", f"{e}_i"), (f"{e}_j", f"{e}_j"), (e, None)):
+                for lado, extremo in (("max", np.max), ("min", np.min)):
+                    todos = [c[de or f"{e}_{lado}"] for c in cada.values()]
+                    np.testing.assert_array_equal(r[f"{clave}_{lado}"], extremo(todos, axis=0))
+                    # La combinación que dice es la que da ese valor.
+                    for k, n in enumerate(r[f"{clave}_{lado}_comb"]):
+                        assert cada[n][de or f"{e}_{lado}"][k] == r[f"{clave}_{lado}"][k]
+        # El cortante resultante se compone dentro de cada combinación.
+        np.testing.assert_array_equal(r["V_max"], np.max([c["V_max"] for c in cada.values()], 0))
+
+
+def test_resumen_igual_al_que_se_hacia_con_numpy():
+    mc = edificio().modelo_calculo()
+    res = mc.resolver(combinaciones())
+    for resultado in (res["D"], res[next(iter(combinaciones()))]):
+        r = mc.resumen(resultado, "vigas")
+        for k, i in enumerate(r["id"].tolist()):
+            d = mc.diagrama(resultado, "vigas", i)
+            assert r["barras"][k] == len(mc.barras_de("vigas", i))
+            for e in ESFUERZOS:
+                assert (r[f"{e}_i"][k], r[f"{e}_j"][k]) == (d[e][0], d[e][-1])
+                assert (r[f"{e}_max"][k], r[f"{e}_min"][k]) == (d[e].max(), d[e].min())
+            assert r["V_max"][k] == np.hypot(d["Vy"], d["Vz"]).max()
+
+
+def test_grupos_de_combinaciones():
+    mc = edificio().modelo_calculo()
+    combs = {**combinaciones(), "D+L": {"D": 1.0, "L": 1.0}}
+    elu = list(combinaciones())
+    res = mc.resolver(combs, envolvente=True, grupos={"ELU": elu, "ELS": ["D+L"], "T": [*combs]})
+    assert res.grupos == ["ELU", "ELS", "T"]
+    sola = mc.resolver(combinaciones(), envolvente=True).envolvente()
+    de_grupo = res.envolvente_grupo("ELU")
+    for e in ESFUERZOS:
+        np.testing.assert_array_equal(de_grupo[f"{e}_max"], sola[f"{e}_max"])
+        nombres = np.array(res.combinaciones, dtype=object)[de_grupo[f"{e}_max_comb"]]
+        np.testing.assert_array_equal(nombres, sola[f"{e}_max_comb"])
+    # La de todas es la misma que ya se calcula.
+    np.testing.assert_array_equal(res.envolvente_grupo("T")["Mz_min"], res.envolvente()["Mz_min"])
+    with pytest.raises(ValueError, match="no lleva combinaciones"):
+        mc.resolver(combs, envolvente=True, grupos={"X": ["no está"]})
+    with pytest.raises(ValueError, match="envolvente=True"):
+        mc.resolver(combs, grupos={"ELU": elu})
+
+
+def test_extremos_por_nudo_y_por_piso():
+    mc = edificio().modelo_calculo()
+    combs = {**combinaciones(), "0.9D": {"D": 0.9}}
+    res = mc.resolver(combs, envolvente=True, grupos={"ELU": list(combs)})
+    env = EnvolventeEdificio("ELU", mc, res, list(combs))
+    apoyos = np.array(mc.apoyos)
+    r = env.reacciones(apoyos)
+    todas = np.stack([res[n].reacciones[apoyos] for n in combs])
+    np.testing.assert_array_equal(r["max"], todas.max(axis=0))
+    np.testing.assert_array_equal(r["min"], todas.min(axis=0))
+    assert res[r["max_comb"][0, 2]].reacciones[apoyos[0], 2] == r["max"][0, 2]
+    pisos, d = env.derivas()
+    assert d["max"].shape == (len(pisos["z"]), 4)
+    np.testing.assert_array_equal(
+        d["max"][:, 2], np.max([res.derivas(n)["deriva_x"] for n in combs], 0)
+    )

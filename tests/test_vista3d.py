@@ -641,10 +641,11 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     # Mostrar Físico · Analítico · Ambos va en Cálculo (Idea 10): en Modelo se ve el
     # edificio que se dibuja.
     assert not w.grupo_mostrar.isVisible() and not w.b_cargas.isVisible()
-    # Diagrama y Combinación: en la etapa Cálculo y, en un edificio, en 3D.
+    # Diagrama y Combinación: en la etapa Cálculo, que abre en la planta.
     assert not v.ctx_calculo.isVisible()
     v.ir_a_etapa(etapas.CALCULO)
-    assert v.vista_visible() == "3d" and v.ctx_calculo.isVisible()
+    assert v.vista_visible() == "planta" and v.ctx_calculo.isVisible()
+    v.mostrar_vista("3d")
     assert w.grupo_mostrar.isVisible()
     assert len(w.escena.cajas) and not w.escena.rellenos  # sin calcular todavía
     assert v.calcular()
@@ -677,7 +678,7 @@ def test_edificio_en_3d_con_mostrar_y_resultados(ventana_edificio):
     v._vista_desde_brujula("-Y")
     assert v.vista_visible() == "3d"
     v.mostrar_vista("planta")
-    assert v.vistas.currentWidget() is v.planta and not v.ctx_calculo.isVisible()
+    assert v.vistas.currentWidget() is v.planta and v.ctx_calculo.isVisible()
 
 
 # --- Idea 9: estilo A · Técnico lineal ---------------------------------------------------

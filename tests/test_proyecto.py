@@ -304,14 +304,17 @@ def test_con_edificio_manda_el_edificio():
     mf = _edificio()
     p.editar_fisico(mf.a_json())
     assert p.es_edificio
-    assert p.nombres_resultado() == [*_NOMBRES_ASCE, "D", "L"]
+    assert p.nombres_resultado() == ["Envolvente ELU", *_NOMBRES_ASCE, "D", "L"]
     assert p.avisos[0].nivel == "ok" and "barras" in p.avisos[0].texto
     assert any("sobre el muro" in a.texto for a in p.avisos)
     eventos = []
     p.suscribir(eventos.append)
     p.calcular()
     assert p.edificio_al_dia and "resultados" in eventos
-    assert p.combinacion == _NOMBRES_ASCE[0]
+    # Se empieza por la envolvente, que no es un resultado: son dos curvas.
+    assert p.combinacion == "Envolvente ELU" and p.resultado_edificio() is None
+    assert p.envolvente_edificio().combinaciones == list(_NOMBRES_ASCE)
+    p.elegir_combinacion(_NOMBRES_ASCE[0])
     directo = mf.modelo_calculo().modelo.resolver()
     np.testing.assert_allclose(
         p.resultado_edificio().desplazamientos,

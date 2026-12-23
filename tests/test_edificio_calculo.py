@@ -246,7 +246,7 @@ def _proyecto():
 def test_proyecto_calcula_con_las_combinaciones_propias(tmp_path):
     p = _proyecto()
     p.calcular_edificio()
-    assert p.nombres_resultado()[:2] == list(combinaciones())
+    assert p.nombres_resultado()[:3] == ["Envolvente ELU", *combinaciones()]
     propias = {
         "combinaciones": [
             {"nombre": "1.2D+1.6L", "factores": {"D": 1.2, "L": 1.6}},
@@ -259,7 +259,9 @@ def test_proyecto_calcula_con_las_combinaciones_propias(tmp_path):
         "1.2D+1.6L": {"D": 1.2, "L": 1.6},
         "D+L": {"D": 1.0, "L": 1.0},
     }
-    assert p.nombres_resultado() == ["1.2D+1.6L", "D+L", "D", "L"]
+    envolventes = {"Envolvente ELU": ["1.2D+1.6L"], "Envolvente ELS": ["D+L"]}
+    assert p.envolventes_edificio() == envolventes
+    assert p.nombres_resultado() == [*envolventes, "1.2D+1.6L", "D+L", "D", "L"]
     # Antes de volver a calcular, la combinación nueva se arma con los casos.
     p.combinacion = "D+L"
     antes = p.resultado_edificio()
@@ -360,3 +362,33 @@ def test_resolver_del_ejemplo_tiene_todos_los_pisos():
     assert len(mc.apoyos) == len(XS) * len(YS)
     assert all(not any(b["liberaciones"]) for b in mc.modelo._barras)
     assert len(mc.maestros) == N
+
+
+def test_envolvente_sigue_a_las_combinaciones_sin_volver_a_calcular():
+    p = _proyecto()
+    p.calcular()
+    antes = p.envolvente_edificio()
+    assert antes is p.envolvente_edificio()  # guardada mientras no cambie nada
+    propias = [
+        {"nombre": "2D", "factores": {"D": 2.0}},
+        {"nombre": "Servicio", "factores": {"D": 1.0}, "estado": "servicio"},
+    ]
+    p.editar_edificio({"combinaciones": propias}, "Combinaciones propias")
+    env = p.envolvente_edificio()
+    assert env is not antes and env.combinaciones == ["2D"]
+    d = p.modelo_calculo().resolver({"2D": {"D": 2.0}})["2D"].diagramas
+    np.testing.assert_array_equal(env.minima.diagramas["Mz"], d["Mz"])
+    # La de servicio es aparte, y sin resultados al día no hay ninguna.
+    p.elegir_combinacion("Envolvente ELS")
+    assert p.envolvente_edificio().combinaciones == ["Servicio"]
+    p.editar_fisico(edificio().a_json())
+    assert p.envolvente_edificio() is None
+
+
+def test_combinacion_propia_que_se_llama_como_la_envolvente():
+    p = _proyecto()
+    propia = {"nombre": "Envolvente ELU", "factores": {"D": 1.0}}
+    p.editar_edificio({"combinaciones": [propia]}, "Combinaciones propias")
+    p.calcular()
+    assert p.envolventes_edificio() == {} and p.envolvente_edificio() is None
+    assert p.resultado_edificio() is not None

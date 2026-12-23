@@ -26,7 +26,7 @@ UNIDAD = {"M": "{f}·{l}", "V": "{f}", "N": "{f}"}
 
 
 def _fmt(v: float) -> str:
-    return f"{v:.2f}".replace("-", "−")
+    return f"{v:.2f}".replace(".", ",").replace("-", "−")
 
 
 class Vista2D(Navegable, QWidget):

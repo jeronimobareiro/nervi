@@ -26,6 +26,8 @@ from .rotulos import RotuloCombinacion
 
 if TYPE_CHECKING:
     from .dinamica_plana import ResultadoEspectroPlano
+    from .envolvente import EnvolventeEdificio
+    from .modelo3d import Resultados3D
 
 
 @dataclass(frozen=True)
@@ -339,6 +341,8 @@ class Proyecto:
         self.edificio_al_dia = False
         self._calculo_edificio = None
         self._combinadas: dict = {}
+        #: La última envolvente pedida, con la clave que dice si sigue siendo esa.
+        self._envolvente: tuple[tuple, EnvolventeEdificio] | None = None
         #: Edificio (C4): el último análisis modal del modelo de cálculo generado.
         self.modal_edificio = None
         #: Edificio (U7): el último dimensionamiento de vigas y columnas
@@ -412,6 +416,7 @@ class Proyecto:
         self.edificio_al_dia = False
         self._calculo_edificio = None
         self._combinadas.clear()
+        self._envolvente = None
         self.modal_edificio = None
         self.diseno_edificio = None
         self.diseno_edificio_al_dia = False
@@ -511,10 +516,14 @@ class Proyecto:
         return avisos
 
     def nombres_resultado(self) -> list[str]:
-        """Casos y combinaciones disponibles para mostrar (en un edificio, los del
-        modelo de cálculo generado)."""
+        """Casos y combinaciones disponibles para mostrar (en un edificio, los del modelo
+        de cálculo generado, con las envolventes primero)."""
         if self.es_edificio:
-            return [*self.combinaciones_edificio(), *self.casos_edificio()]
+            return [
+                *self.envolventes_edificio(),
+                *self.combinaciones_edificio(),
+                *self.casos_edificio(),
+            ]
         m = self.modelo
         nombres = [c["nombre"] for c in m.get("combinaciones", [])]
         nombres += [c["nombre"] for c in m["casos"]]
@@ -526,10 +535,9 @@ class Proyecto:
         """Resuelve el modelo. Lanza ``FormatoError``, ``ValueError``, ``MecanismoError`` o
         ``CondicionamientoError``.
         En un edificio resuelve el modelo de cálculo generado desde él
-        (:meth:`calcular_edificio`); si ya se dimensionó, con la envolvente de las
-        combinaciones, para que dimensionar de nuevo no tenga que volver a resolver."""
+        (:meth:`calcular_edificio`)."""
         if self.es_edificio:
-            self.calcular_edificio(envolvente=self.diseno_edificio is not None)
+            self.calcular_edificio()
             return
         try:
             modelo, indices = formato.construir_modelo(self.modelo)
@@ -709,6 +717,7 @@ class Proyecto:
         self.modificado = True
         self._calculo_edificio = None
         self._combinadas.clear()
+        self._envolvente = None
         self.edificio_al_dia = False
         self.modal_edificio = None
         self.diseno_edificio_al_dia = False
@@ -779,16 +788,22 @@ class Proyecto:
         self.avisos = avisos
         return avisos
 
-    def calcular_edificio(self, envolvente: bool = False) -> None:
+    def calcular_edificio(self) -> None:
         """Genera el modelo de cálculo del edificio y lo resuelve con sus casos
-        (:meth:`casos_edificio`) y las combinaciones de :meth:`combinaciones_edificio`,
-        todo en Rust y en una sola llamada. Con ``envolvente=True`` calcula además, en
-        la misma llamada, la envolvente de las combinaciones que usa el
-        dimensionamiento (:meth:`disenar_edificio`). Lanza ``ValueError``,
-        ``MecanismoError`` o ``CondicionamientoError``."""
+        (:meth:`casos_edificio`), las combinaciones de :meth:`combinaciones_edificio` y
+        sus envolventes, todo en Rust y en una sola llamada: la de todas, que usa el
+        dimensionamiento (:meth:`disenar_edificio`), y las de :meth:`envolventes_edificio`,
+        que se muestran. Lanza ``ValueError``, ``MecanismoError`` o
+        ``CondicionamientoError``."""
         mc = self.modelo_calculo()
-        self.resultados_edificio = mc.resolver(self.combinaciones_edificio(), envolvente=envolvente)
+        combinaciones = self.combinaciones_edificio()
+        self.resultados_edificio = mc.resolver(
+            combinaciones,
+            envolvente=bool(combinaciones),
+            grupos=self.envolventes_edificio(),
+        )
         self._combinadas.clear()
+        self._envolvente = None
         self.edificio_al_dia = True
         nombres = self.nombres_resultado()
         if self.combinacion not in nombres:
@@ -914,6 +929,7 @@ class Proyecto:
         self.doc.edificio = nuevo
         self.modificado = True
         self._combinadas.clear()
+        self._envolvente = None
         self.modal_edificio = None
         self.diseno_edificio_al_dia = False
         nombres = self.nombres_resultado()
@@ -945,16 +961,14 @@ class Proyecto:
         if not self.es_edificio:
             raise ValueError("el proyecto no tiene modelo físico")
         res = self.resultados_edificio
-        combinaciones = self.combinaciones_edificio()
         vigente = (
             self.edificio_al_dia
             and res is not None
             and res.tiene_envolvente
-            and list(res.combinaciones) == list(combinaciones)
-            and all(res.factores(n) == f for n, f in combinaciones.items())
+            and self._mismas_combinaciones(res)
         )
         if not vigente:
-            self.calcular_edificio(envolvente=True)
+            self.calcular_edificio()
             self._avisar("resultados")
             res = self.resultados_edificio
         mf = ModeloFisico.desde_json(self.doc.fisico or {})
@@ -1022,6 +1036,28 @@ class Proyecto:
             self.combinaciones_edificio(), self.edificio.get("combinaciones") or ()
         )
 
+    def rotulo_resultado(self) -> str:
+        """Cómo se lee en las vistas y las tablas lo elegido en un edificio: «ELU 2 · 1,2 D
+        + 1,6 L», «Envolvente ELU» o «D · Permanente»."""
+        nombre = self.combinacion
+        r = self.rotulos_combinacion().get(nombre)
+        if r is not None:
+            return f"{r.corto} · {r.nombre}"
+        caso = rotulos.NOMBRES_CASO.get(nombre)
+        return f"{nombre} · {caso}" if caso else nombre
+
+    def envolventes_edificio(self) -> dict[str, list[str]]:
+        """Las envolventes que se pueden mostrar: la de las combinaciones de resistencia
+        (ELU) y, si el edificio tiene propias de servicio, la de esas (ELS), con los
+        nombres de sus combinaciones. Una combinación propia que se llame igual manda."""
+        salida: dict[str, list[str]] = {}
+        rotulos_comb = self.rotulos_combinacion()
+        for estado, nombre in rotulos.ENVOLVENTES.items():
+            de_estado = [n for n, r in rotulos_comb.items() if r.estado == estado]
+            if de_estado and nombre not in rotulos_comb:
+                salida[nombre] = de_estado
+        return salida
+
     def combinaciones_norma_edificio(self) -> dict[str, dict[str, float]]:
         """Las combinaciones que genera la norma de cargas del proyecto para los casos
         del edificio, aunque el edificio tenga las suyas (para partir de ellas)."""
@@ -1054,7 +1090,8 @@ class Proyecto:
 
     def resultado_edificio(self):
         """Resultado del edificio (``ResultadoCaso3D``) en el caso o la combinación
-        activa, si está al día."""
+        activa, si está al día. Con una envolvente es ``None``: no es un resultado, son
+        dos curvas (:meth:`envolvente_edificio`)."""
         res = self.resultados_edificio
         if not self.edificio_al_dia or res is None or not self.combinacion:
             return None
@@ -1068,6 +1105,34 @@ class Proyecto:
                 self._combinadas[nombre] = res.combinar(nombre, combinaciones[nombre])
             return self._combinadas[nombre]
         return res[nombre] if nombre in res.casos else None
+
+    def envolvente_edificio(self) -> EnvolventeEdificio | None:
+        """La envolvente que se ve, si es la elegida y los resultados están al día."""
+        from .envolvente import EnvolventeEdificio
+
+        nombre, grupos = self.combinacion, self.envolventes_edificio()
+        res = self.resultados_edificio
+        if not self.edificio_al_dia or res is None or nombre not in grupos:
+            return None
+        combinaciones = self.combinaciones_edificio()
+        clave = (nombre, tuple(grupos[nombre]))
+        if self._envolvente is not None and self._envolvente[0] == (clave, combinaciones):
+            return self._envolvente[1]
+        mc = self.modelo_calculo()
+        if nombre not in res.grupos or not self._mismas_combinaciones(res):
+            # Las combinaciones cambiaron después de calcular (la norma de cargas o las
+            # propias): el modelo es el mismo y solo falta su envolvente.
+            res = mc.resolver(combinaciones, envolvente=True, grupos=grupos)
+        env = EnvolventeEdificio(nombre, mc, res, grupos[nombre])
+        self._envolvente = ((clave, combinaciones), env)
+        return env
+
+    def _mismas_combinaciones(self, res: Resultados3D) -> bool:
+        """Si ``res`` se resolvió con las combinaciones que tiene hoy el edificio."""
+        combinaciones = self.combinaciones_edificio()
+        return list(res.combinaciones) == list(combinaciones) and all(
+            res.factores(n) == f for n, f in combinaciones.items()
+        )
 
     # --- Diseño --------------------------------------------------------------------
     @property
@@ -1189,11 +1254,10 @@ class Proyecto:
             self.edificio_al_dia
             and res is not None
             and res.tiene_envolvente
-            and list(res.combinaciones) == list(combinaciones)
-            and all(res.factores(n) == f for n, f in combinaciones.items())
+            and self._mismas_combinaciones(res)
         )
         if not vigente:
-            self.calcular_edificio(envolvente=True)
+            self.calcular_edificio()
             res = self.resultados_edificio
         if res is None:
             raise ValueError("el edificio no tiene resultados")

@@ -37,6 +37,7 @@ pub mod dinamica;
 pub mod elemento;
 pub mod modelo;
 pub(crate) mod restricciones;
+pub mod resumen;
 pub mod segundo_orden;
 
 pub use analisis::{analizar_3d, PuntoEnvolvente3d, Resultados3d, ResultadosCaso3d, Seccion3d};
