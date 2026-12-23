@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 
 from nervi import formato
 from nervi.gui import etapas
+from nervi.gui.controles import TituloMenu
 from nervi.gui.paleta import filtrar
 from nervi.gui.sesion import Seleccion, Sesion, documento_ejemplo
 from nervi.gui.ventana import Ventana
@@ -196,6 +197,7 @@ def test_paleta_de_comandos(ventana):
     assert [e.texto for e in filtrar(entradas, "calcul")] == [
         "Calcular",
         "Exportar memoria de cálculo (PDF)",
+        "Revisar el modelo antes de calcular",
         "Ir a Cálculo",
     ]
     assert [e.texto for e in filtrar(entradas, "memoria pdf")] == [
@@ -674,10 +676,11 @@ def test_barra_lateral_abre_cada_menu(ventana, qtbot):
     assert set(ventana.botones_riel) == {
         "archivo",
         "editar",
-        "modelo",
-        "calcular",
         "ver",
-        "herramientas",
+        "modelo",
+        "cargas",
+        "calcular",
+        "memoria",
         "ia",
         "ayuda",
         "preferencias",
@@ -685,7 +688,12 @@ def test_barra_lateral_abre_cada_menu(ventana, qtbot):
     for clave, menu in ventana.menus_riel.items():
         # Solo acciones que existen: ninguna gris ni sin texto. Las ocultas (Planta en
         # un pórtico, Frente en un edificio) no se ven en el menú.
-        acciones = [a for a in menu.actions() if not a.isSeparator() and a.isVisible()]
+        # Los títulos de grupo se leen, no se eligen.
+        acciones = [
+            a
+            for a in menu.actions()
+            if not a.isSeparator() and a.isVisible() and not isinstance(a, TituloMenu)
+        ]
         # Deshacer y Rehacer quedan inactivos mientras no hay nada que deshacer.
         activas = acciones if clave != "editar" else []
         assert acciones and all(a.text() for a in acciones), clave
@@ -698,7 +706,7 @@ def test_barra_lateral_abre_cada_menu(ventana, qtbot):
         menu.hide()
         assert not ventana.botones_riel[clave].isChecked()
     editar = ventana.menus_riel["editar"].actions()
-    assert [a.text() for a in editar] == ["Deshacer", "Rehacer"]
+    assert [a.text() for a in editar[:2]] == ["Deshacer", "Rehacer"]
     m = ventana.sesion.copia_modelo()
     m["nudos"][1]["y"] += 0.5
     ventana.sesion.editar(m, descripcion="Mover N2")
@@ -713,6 +721,7 @@ def test_preferencias_cambian_tema_y_letra(ventana):
     dialogo = ventana.abrir_preferencias()
     assert [dialogo.lista.item(k).text() for k in range(dialogo.lista.count())] == [
         "General",
+        "Interfaz",
         "Apariencia",
     ]
     dialogo.controles["interfaz/tema"].setCurrentIndex(1)

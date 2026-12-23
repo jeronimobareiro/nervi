@@ -62,6 +62,7 @@ from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
 from .arbol import ArbolModelo
 from .arbol import filas as arbol_filas
 from .asistente import PanelAsistente
+from .ayuda import AtajosTeclado, PrimerosPasos
 from .canal import CanalVentana
 from .combinaciones import DialogoCombinaciones
 from .consola import Consola
@@ -72,6 +73,7 @@ from .controles import (
     EstadoCalculo,
     FlechaEtapa,
     PuntoEstado,
+    TituloMenu,
 )
 from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
@@ -95,6 +97,7 @@ from .paleta import Entrada, Paleta
 from .paneles import EtiquetaRecortable, crear_panel
 from .resolver import DialogoResolver
 from .resultados_edificio import PanelModeloCalculo, PanelResultadosEdificio
+from .riel import Riel
 from .sesion import Seleccion, Sesion, documento_ejemplo
 from .tablas import LISTAS, EditorLista, TablaResultados, vista_tabla
 from .vista2d import DIAGRAMAS, Vista2D
@@ -204,17 +207,54 @@ HOLGURA_ETAPAS = 24
 CLAVE_TEMA = "interfaz/tema"
 URL_REPOSITORIO = "https://github.com/jeronimobareiro/nervi"
 
-#: Menús de la barra lateral: clave del ícono y nombre, arriba y abajo.
-MENUS_RIEL = (
-    ("archivo", "Archivo"),
-    ("editar", "Editar"),
-    ("modelo", "Modelo"),
-    ("calcular", "Calcular"),
-    ("ver", "Ver"),
-    ("herramientas", "Herramientas"),
-    ("ia", "Asistente de IA"),
-)
-MENUS_RIEL_ABAJO = (("ayuda", "Ayuda"), ("preferencias", "Preferencias"))
+#: Ícono del catálogo de cada acción que va en un menú (atributo de la ventana).
+ICONOS_ACCION = {
+    "a_nuevo": "plantas",
+    "a_nuevo_portico": "barras",
+    "a_abrir": "abrir",
+    "a_guardar": "guardar",
+    "a_importar_dxf": "importar",
+    "a_resultados": "exportar",
+    "a_configuracion": "preferencias",
+    "a_deshacer": "deshacer",
+    "a_rehacer": "rehacer",
+    "a_elegir_todo": "seleccionar",
+    "a_elegir_filtro": "filtro",
+    "a_mover": "mover",
+    "a_copiar": "copiar",
+    "a_articular": "articulacion",
+    "a_borrar": "borrar",
+    "a_buscar": "buscar",
+    "a_planta": "vista_planta",
+    "a_vista2d": "vista_alzado",
+    "a_vista3d": "vista_3d",
+    "a_plantas": "plantas",
+    "a_grilla": "grilla_ejes",
+    "a_vigas_auto": "vigas_auto",
+    "a_losas_auto": "losas_auto",
+    "a_materiales": "materiales",
+    "a_revision_geometria": "revision_geometria",
+    "a_cargas_piso": "pisos",
+    "a_viento": "viento",
+    "a_combinaciones": "combinaciones",
+    "a_calcular": "calcular",
+    "a_dinamica": "modal",
+    "a_disenar": "dimensionar",
+    "a_revision": "revision_geometria",
+    "a_ver_memoria": "memoria",
+    "a_memoria": "exportar",
+    "a_primeros_pasos": "ayuda",
+}
+#: Ícono de las tablas de una estructura de barras en los menús.
+ICONOS_TABLA = {
+    "nudos": "nudos",
+    "barras": "barras",
+    "apoyos": "apoyos",
+    "casos": "cargas",
+    "cargas_nodales": "carga_puntual",
+    "cargas_barra": "carga_repartida",
+    "combinaciones": "combinaciones",
+}
 
 
 def tema_guardado() -> str:
@@ -361,6 +401,7 @@ class Ventana(QMainWindow):
         self.botones_etapa[MODELO].setChecked(True)
         self._actualizar_todo()
         self._modo_del_proyecto()
+        self._aplicar_experiencia()
         paneles.recuperar(self)
 
     def _barra_fija(self, clave: str, widget: QWidget, area) -> QToolBar:
@@ -418,12 +459,13 @@ class Ventana(QMainWindow):
         menu = self.menu_paneles
         menu.clear()
         for clave in ("estructura", "propiedades", "inferior", "consola", "asistente"):
+            if clave == "consola" and not self.a_consola.isVisible():
+                continue
             menu.addAction(self.paneles[clave].toggleViewAction())
         menu.addAction(self.barra_dibujo.toggleViewAction())
         menu.addSeparator()
         menu.addAction(self.a_guardar_distribucion)
         menu.addMenu(self.menu_distribuciones)
-        menu.addAction(self.a_restablecer_distribucion)
 
     def _llenar_distribuciones(self) -> None:
         m = self.menu_distribuciones
@@ -492,7 +534,7 @@ class Ventana(QMainWindow):
         self.a_deshacer = self._accion("Deshacer", self.deshacer, QKeySequence.Undo)
         self.a_rehacer = self._accion("Rehacer", self.rehacer, QKeySequence.Redo)
         self.a_calcular = self._accion("Calcular", self.calcular, "F5")
-        self.a_disenar = self._accion("Diseñar elementos de hormigón armado", self.disenar, "F6")
+        self.a_disenar = self._accion("Dimensionar vigas y columnas", self.disenar, "F6")
         self.a_dinamica = self._accion("Análisis modal y espectral", self.analizar_dinamica)
         self.a_memoria = self._accion(
             "Exportar memoria de cálculo (PDF)", self.exportar_memoria, "Ctrl+P"
@@ -512,7 +554,7 @@ class Ventana(QMainWindow):
             "Configuración del proyecto", self.configurar_proyecto, "Ctrl+Shift+,"
         )
         self.a_consola = self._accion("Consola Python", self.mostrar_consola)
-        self.a_revision = self._accion("Revisión del modelo", self.mostrar_revision)
+        self.a_revision = self._accion("Revisar el modelo antes de calcular", self.mostrar_revision)
         self.a_acerca = self._accion("Acerca de Nervi", self.acerca_de)
         self.a_informar = self._accion(
             "Informar un error",
@@ -526,7 +568,7 @@ class Ventana(QMainWindow):
         for clave, nombre in DIAGRAMAS.items():
             atajo = {"M": "M", "V": "V", "N": "N", "D": "D"}[clave]
             self.a_diagramas[clave] = self._accion(
-                f"Mostrar {nombre.lower()}",
+                f"{nombre} {'δ' if clave == 'D' else clave}",
                 lambda _=False, c=clave: self.elegir_diagrama(c),
                 atajo,
             )
@@ -542,7 +584,7 @@ class Ventana(QMainWindow):
         self.a_restablecer_distribucion = self._accion(
             "Restablecer distribución", self.restablecer_distribucion
         )
-        self.a_plantas = self._accion("Plantas", self.gestionar_plantas)
+        self.a_plantas = self._accion("Gestor de plantas", self.gestionar_plantas)
         self.a_combinaciones = self._accion(
             "Combinaciones del edificio", lambda: self.editar_combinaciones()
         )
@@ -560,6 +602,7 @@ class Ventana(QMainWindow):
             self._accion(f"Ir a {nombre}", lambda _=False, n=n: self.ir_a_etapa(n), f"Ctrl+{n + 1}")
             for n, nombre in enumerate(ETAPAS)
         ]
+        self._acciones_por_etapa()
         self.a_temas = {}
         grupo_temas = QActionGroup(self)
         for clave, tema in estilo.TEMAS.items():
@@ -570,6 +613,69 @@ class Ventana(QMainWindow):
             a.setChecked(clave == tema_guardado())
             grupo_temas.addAction(a)
             self.a_temas[clave] = a
+
+    def _acciones_por_etapa(self) -> None:
+        """Acciones de los menús Editar, Modelo, Cargas, Memoria y Ayuda que antes solo
+        estaban en una barra o en una tabla."""
+
+        def herramienta(texto: str, clave: str) -> QAction:
+            return self._accion(texto, lambda: self.elegir_herramienta(clave))
+
+        self.a_elegir_todo = self._accion("Seleccionar todo el piso", self.elegir_todo)
+        self.a_elegir_filtro = self._accion("Seleccionar por filtro", self.elegir_por_filtro)
+        self.a_mover = herramienta("Mover", "mover")
+        self.a_copiar = herramienta("Copiar", "copiar")
+        self.a_articular = herramienta("Articular un extremo de viga", "articular")
+        self.a_borrar = self._accion("Borrar lo elegido", self.borrar_eleccion)
+        # Atajos del lienzo: se leen en el menú, pero los atiende la planta o la vista,
+        # para que Ctrl+A y Supr sigan siendo de las tablas y los campos.
+        self.a_elegir_todo.setShortcut(QKeySequence.SelectAll)
+        self.a_borrar.setShortcut(QKeySequence.Delete)
+        for a in (self.a_elegir_todo, self.a_borrar):
+            a.setShortcutContext(Qt.WidgetShortcut)
+        self.planta.addAction(self.a_elegir_todo)
+        self.a_grilla = herramienta("Grilla de ejes", "grilla_ejes")
+        self.a_vigas_auto = herramienta("Vigas automáticas", "vigas_auto")
+        self.a_losas_auto = herramienta("Losas automáticas", "losas_auto")
+        self.a_materiales = self._accion(
+            "Materiales y secciones", lambda: self.mostrar_tabla_edificio("materiales")
+        )
+        self.a_revision_geometria = self._accion(
+            "Revisión de geometría", lambda: self.mostrar_tabla_edificio("revision")
+        )
+        self.a_cargas_piso = self._accion(
+            "Cargas por piso", lambda: self.mostrar_cargas("permanente")
+        )
+        self.a_viento = self._accion("Viento por piso", lambda: self.mostrar_cargas("viento"))
+        self.a_ver_memoria = self._accion(
+            "Vista previa de la memoria", lambda: self.ir_a_etapa(MEMORIA)
+        )
+        self.a_caratula = self._accion(
+            "Datos de la carátula", lambda: self.configurar_proyecto("Datos del proyecto")
+        )
+        self.a_primeros_pasos = self._accion("Primeros pasos", self.mostrar_primeros_pasos, "F1")
+        self.a_atajos = self._accion("Atajos de teclado", self.mostrar_atajos)
+        #: Acciones que solo tienen sentido en un edificio.
+        self._solo_edificio = (
+            self.a_plantas,
+            self.a_elegir_todo,
+            self.a_elegir_filtro,
+            self.a_mover,
+            self.a_copiar,
+            self.a_articular,
+            self.a_grilla,
+            self.a_vigas_auto,
+            self.a_losas_auto,
+            self.a_materiales,
+            self.a_revision_geometria,
+            self.a_cargas_piso,
+            self.a_viento,
+            self.a_combinaciones,
+        )
+        for atributo, clave in ICONOS_ACCION.items():
+            getattr(self, atributo).setProperty("icono", clave)
+        for clave, a in self.a_diagramas.items():
+            a.setProperty("icono", ICONOS_DIAGRAMA[clave])
 
     def _barra_superior(self) -> QWidget:
         barra = QWidget(objectName="barra")
@@ -653,6 +759,8 @@ class Ventana(QMainWindow):
         self.botones_etapa: list[QPushButton] = []
         #: Con la ventana angosta, la etapa activa muestra solo su ícono (E1).
         self._etapas_compactas = False
+        #: Preferencias, apartado Interfaz: con nombres (guiado) o solo íconos (experto).
+        self._guiado = True
         #: Ancho mínimo de la fila con el nombre de la etapa activa (``_ajustar_etapas``).
         self._ancho_con_nombre = 0
         self._barra_titulo = barra
@@ -690,8 +798,8 @@ class Ventana(QMainWindow):
         buscar = QPushButton(objectName="buscar")
         _solo_icono(buscar, "buscar", "Buscar comando o elemento (Ctrl+K)")
         buscar.setAccessibleName("Buscar comando o elemento")
-        buscar.setFixedWidth(40)
         buscar.clicked.connect(self.abrir_paleta)
+        self.b_buscar = buscar
         self.b_calcular = BotonCalcular()
         self.b_calcular.clicked.connect(self.calcular)
         capa.addWidget(buscar)
@@ -710,48 +818,26 @@ class Ventana(QMainWindow):
 
     # --- Barra lateral de menús -------------------------------------------------------
     def _riel(self) -> QWidget:
-        """Barra de íconos a la izquierda: cada ícono abre su menú hacia la derecha.
-
-        Los menús solo tienen acciones que ya existen; el resto se agrega cuando llega
+        """Riel de menús a la izquierda (``nervi.gui.riel``): cada botón abre su menú
+        hacia la derecha. Los menús solo tienen acciones que ya existen
         (``docs/diseno-interfaz.md`` §Menús y ajustes)."""
-        riel = QWidget(objectName="riel")
-        riel.setAttribute(Qt.WA_StyledBackground)
-        riel.setFixedWidth(52)
-        capa = QVBoxLayout(riel)
-        capa.setContentsMargins(6, 8, 6, 8)
-        capa.setSpacing(4)
         self.menus_riel = self._menus_riel()
-        self.botones_riel: dict[str, QToolButton] = {}
-        for grupo in (MENUS_RIEL, MENUS_RIEL_ABAJO):
-            if grupo is MENUS_RIEL_ABAJO:
-                capa.addStretch()
-            for clave, nombre in grupo:
-                b = QToolButton(objectName="menu_riel")
-                b.setFixedSize(40, 40)
-                b.setIconSize(QSize(20, 20))
-                b.setCheckable(True)
-                b.setToolTip(nombre)
-                b.setAccessibleName(nombre)
-                b.clicked.connect(lambda _=False, c=clave: self.abrir_menu_riel(c))
-                if clave in self.menus_riel:
-                    self.menus_riel[clave].aboutToHide.connect(lambda b=b: b.setChecked(False))
-                self.botones_riel[clave] = b
-                capa.addWidget(b, 0, Qt.AlignHCenter)
+        self.riel = Riel(self.menus_riel, self.abrir_menu_riel)
+        self.botones_riel = self.riel.botones
+        self.insignia_ia = self.riel.insignia
         self._iconos_riel()
-        # Cuántas propuestas de la IA esperan, sobre el ícono del asistente.
-        self.insignia_ia = QLabel(self.botones_riel["ia"], objectName="insignia")
-        self.insignia_ia.setAlignment(Qt.AlignCenter)
-        self.insignia_ia.setFixedSize(14, 14)
-        self.insignia_ia.move(24, 2)
-        self.insignia_ia.hide()
-        return riel
+        return self.riel
 
     def _menus_riel(self) -> dict[str, QMenu]:
-        def menu(*items) -> QMenu:
+        """Un menú por botón. ``None`` separa grupos y un texto les pone título."""
+
+        def menu(*items: QAction | QMenu | str | None) -> QMenu:
             m = QMenu(self)
             for a in items:
                 if a is None:
                     m.addSeparator()
+                elif isinstance(a, str):
+                    m.addAction(TituloMenu(a, m))
                 elif isinstance(a, QMenu):
                     m.addMenu(a)
                 else:
@@ -760,18 +846,21 @@ class Ventana(QMainWindow):
 
         self.menu_recientes = QMenu("Abrir reciente", self)
         self.menu_recientes.aboutToShow.connect(self._llenar_recientes)
-        modelo = QMenu(self)
-        modelo.addAction(self.a_plantas)
+        self.menu_norma_cargas = QMenu("Norma de cargas", self)
+        self.menu_norma_cargas.aboutToShow.connect(self._llenar_norma_cargas)
         #: Tablas del modelo de cálculo armado a mano: solo en una estructura de barras.
-        self._acciones_tablas = [modelo.addSeparator()]
+        self._acciones_tablas: list[QAction] = []
+        tablas: dict[int, list[QAction]] = {MODELO: [], CARGAS: []}
         for lista, (titulo, _cols) in LISTAS.items():
-            self._acciones_tablas.append(
-                modelo.addAction(titulo, lambda l=lista: self.mostrar_tabla(l))
-            )
-        modelo.addSeparator()
-        modelo.addAction(self.a_revision)
-        modelo.addAction(self.a_configuracion)
-        return {
+            a = QAction(titulo, self)
+            a.triggered.connect(lambda _=False, l=lista: self.mostrar_tabla(l))
+            if lista in ICONOS_TABLA:
+                a.setProperty("icono", ICONOS_TABLA[lista])
+            self._acciones_tablas.append(a)
+            tablas[CARGAS if lista in LISTAS_CARGAS else MODELO].append(a)
+        #: Grupo del menú Ayuda que se prende en Preferencias, apartado Interfaz.
+        self._titulo_desarrolladores = TituloMenu("Para desarrolladores", self)
+        menus = {
             "archivo": menu(
                 self.a_nuevo,
                 self.a_nuevo_portico,
@@ -779,32 +868,171 @@ class Ventana(QMainWindow):
                 self.menu_recientes,
                 self.a_ejemplo,
                 None,
-                self.a_importar_dxf,
-                None,
                 self.a_guardar,
                 self.a_guardar_como,
                 None,
-                self.a_memoria,
+                "Intercambio",
+                self.a_importar_dxf,
+                self.a_resultados,
                 None,
                 self.a_configuracion,
                 None,
                 self.a_salir,
             ),
-            "editar": menu(self.a_deshacer, self.a_rehacer),
-            "modelo": modelo,
-            "calcular": menu(self.a_calcular, self.a_dinamica, self.a_disenar),
+            "editar": menu(
+                self.a_deshacer,
+                self.a_rehacer,
+                None,
+                self.a_elegir_todo,
+                self.a_elegir_filtro,
+                None,
+                self.a_mover,
+                self.a_copiar,
+                self.a_articular,
+                self.a_borrar,
+                None,
+                self.a_buscar,
+            ),
             "ver": menu(
+                "Vista",
                 self.a_planta,
                 self.a_vista2d,
                 self.a_vista3d,
                 None,
+                "Diagramas (Cálculo)",
                 *self.a_diagramas.values(),
                 None,
                 self._menu_paneles(),
+                self.a_restablecer_distribucion,
             ),
-            "herramientas": menu(self.a_buscar, self.a_consola),
-            "ayuda": menu(self.a_codigo, self.a_informar, None, self.a_acerca),
+            "modelo": menu(
+                self.a_plantas,
+                self.a_grilla,
+                self.a_vigas_auto,
+                self.a_losas_auto,
+                None,
+                self.a_materiales,
+                self.a_revision_geometria,
+                *tablas[MODELO],
+            ),
+            "cargas": menu(
+                self.a_cargas_piso,
+                self.a_viento,
+                self.a_combinaciones,
+                *tablas[CARGAS],
+                None,
+                self.menu_norma_cargas,
+            ),
+            "calcular": menu(
+                self.a_calcular,
+                self.a_dinamica,
+                None,
+                self.a_disenar,
+                None,
+                self.a_revision,
+            ),
+            "memoria": menu(self.a_ver_memoria, self.a_memoria, None, self.a_caratula),
+            "ayuda": menu(
+                self.a_primeros_pasos,
+                self.a_atajos,
+                self.a_ejemplo,
+                None,
+                self.a_informar,
+                self.a_acerca,
+                None,
+                self._titulo_desarrolladores,
+                self.a_codigo,
+                self.a_consola,
+                self.a_configurar_ia,
+            ),
         }
+        menus["editar"].aboutToShow.connect(self._actualizar_editar)
+        menus["cargas"].aboutToShow.connect(self._rotular_norma_cargas)
+        return menus
+
+    def _actualizar_editar(self) -> None:
+        """*Seleccionar todo* y *Borrar* solo cuando hay sobre qué actuar."""
+        edificio = self.modo == "edificio"
+        en_modelo = self._etapa == MODELO
+        self.a_elegir_todo.setEnabled(edificio and bool(self.edificio.del_piso()))
+        if edificio:
+            self.a_borrar.setEnabled(en_modelo and bool(self.edificio.elegidos))
+        else:
+            self.a_borrar.setEnabled(
+                (en_modelo or self._etapa == CARGAS) and self.sesion.seleccion is not None
+            )
+
+    def _rotular_norma_cargas(self) -> None:
+        self.menu_norma_cargas.setTitle(
+            f"Norma de cargas: {normas.activas(self.sesion.diseno)['cargas'].id}"
+        )
+
+    def _llenar_norma_cargas(self) -> None:
+        """Las normas de cargas registradas, con la activa marcada."""
+        menu = self.menu_norma_cargas
+        menu.clear()
+        activa = normas.activas(self.sesion.diseno)["cargas"].id
+        for n in normas.disponibles("cargas"):
+            a = menu.addAction(n.id if n.implementada else f"{n.id} · en preparación")
+            a.setCheckable(True)
+            a.setChecked(n.id == activa)
+            a.setEnabled(n.implementada)
+            a.triggered.connect(lambda _=False, i=n.id: self._poner_norma("cargas", i))
+        menu.addSeparator()
+        menu.addAction("Configurar normas", lambda: self.configurar_proyecto("Normas"))
+
+    def elegir_todo(self) -> None:
+        """Elige todos los elementos del piso que se ve (Ctrl+A)."""
+        if self.modo != "edificio":
+            return
+        self.elegir_herramienta("seleccionar")
+        self.edificio.elegir_varios(self.edificio.del_piso())
+
+    def elegir_por_filtro(self) -> None:
+        """Lleva a *Elegir por filtro*, que está en Propiedades sin nada elegido."""
+        if self.modo != "edificio":
+            return
+        self.ir_a_etapa(MODELO)
+        self.elegir_herramienta("seleccionar")
+        self.edificio.elegir(None)
+        dock = self.paneles["propiedades"]
+        dock.show()
+        dock.raise_()
+        self.prop_edificio.enfocar_filtro()
+
+    def borrar_eleccion(self) -> bool:
+        """Borra lo elegido, como Supr en el lienzo; solo en las etapas que editan."""
+        self._actualizar_editar()
+        if not self.a_borrar.isEnabled():
+            return False
+        if self.modo == "edificio":
+            return self.planta.borrar_eleccion()
+        return self.vista.dibujo.borrar(self.sesion.seleccion)
+
+    def mostrar_cargas(self, columna: str) -> None:
+        """Tabla *Pisos* de la etapa Cargas, con ``columna`` a la vista."""
+        if self.modo != "edificio":
+            return
+        self.ir_a_etapa(CARGAS)
+        self.tablas_edificio.mostrar("pisos")
+        self.tablas_edificio.ver_columna("pisos", columna)
+
+    def _aplicar_experiencia(self) -> None:
+        """Lo elegido en *Preferencias › Interfaz*: nombres o solo íconos, el asistente
+        en el riel y las herramientas para desarrolladores."""
+        self._guiado = ajustes.leer("interfaz/experiencia") == "guiado"
+        self.riel.poner_guiado(self._guiado)
+        self.riel.mostrar("ia", ajustes.leer("interfaz/asistente") == "si")
+        desarrollo = ajustes.leer("interfaz/desarrolladores") == "si"
+        for a in (
+            self._titulo_desarrolladores,
+            self.a_codigo,
+            self.a_consola,
+            self.a_configurar_ia,
+        ):
+            a.setVisible(desarrollo)
+        self._actualizar_insignia(len(self.sesion.propuestas))
+        self._rotular_etapas()
 
     def _pintar_tipo(self) -> None:
         """Rótulo del tipo de proyecto en la barra de título, con el color del tema."""
@@ -1153,12 +1381,15 @@ class Ventana(QMainWindow):
 
     def _elegir_norma(self, i: int) -> None:
         """Cambia la norma de hormigón del proyecto desde la barra de Dimensionamiento."""
-        id_norma = self.combo_norma.itemData(i)
+        self._poner_norma("hormigon", self.combo_norma.itemData(i))
+
+    def _poner_norma(self, familia: str, id_norma: str) -> None:
+        """Cambia la norma de ``familia`` del proyecto, si es otra (un Ctrl+Z)."""
         d = self.sesion.diseno
-        if proyecto.norma_hormigon(d).id == id_norma:
+        if normas.activas(d)[familia].id == id_norma:
             return
         d = copy.deepcopy(d)
-        d.setdefault("normas", dict(normas.POR_DEFECTO))["hormigon"] = id_norma
+        d.setdefault("normas", dict(normas.POR_DEFECTO))[familia] = id_norma
         self.sesion.editar_diseno(d)
 
     def _barra_dibujo(self, dibujo=None, herramientas=HERRAMIENTAS, enganches=ENGANCHES):
@@ -1456,7 +1687,7 @@ class Ventana(QMainWindow):
             senal.connect(self._actualizar_dimensionamiento)
         self._actualizar_dimensionamiento()
 
-        # La consola no es de ninguna etapa: es un panel propio, desde Herramientas.
+        # La consola no es de ninguna etapa: es un panel propio, desde Ayuda.
         self.consola = Consola(self.sesion)
         return tabs
 
@@ -1470,6 +1701,11 @@ class Ventana(QMainWindow):
         self.punto_estado = PuntoEstado()
         self.b_unidades = BotonPie("Unidades del proyecto (abre su configuración)")
         self.b_unidades.clicked.connect(lambda: self.configurar_proyecto("Unidades"))
+        self.b_propuestas = BotonPie("Propuestas pendientes (abre el asistente de IA)")
+        self.b_propuestas.setProperty("icono", "ia")
+        self.b_propuestas.setIconSize(QSize(12, 12))
+        self.b_propuestas.clicked.connect(lambda: self.mostrar_asistente(True))
+        self.b_propuestas.hide()
         self.b_normas = BotonPie("Normas de cargas y de hormigón (abre su configuración)")
         self.b_normas.setProperty("icono", "norma")
         self.b_normas.setIconSize(QSize(12, 12))
@@ -1487,6 +1723,7 @@ class Ventana(QMainWindow):
             self.lbl_estado,
             self.b_unidades,
             self.b_normas,
+            self.b_propuestas,
             self.lbl_tamano,
         ):
             capa.addWidget(w)
@@ -1561,7 +1798,10 @@ class Ventana(QMainWindow):
                 b.setText("✓" if listo else "")
         for n, flecha in enumerate(self.flechas_etapa):
             flecha.marcar(n < activa)
-        self.b_calcular.poner_compacto(self._etapas_compactas)
+        con_nombres = self._guiado and not self._etapas_compactas
+        self.b_calcular.poner_compacto(not con_nombres)
+        self.b_buscar.setText(" Buscar  Ctrl+K" if con_nombres else "")
+        self.b_buscar.setFixedWidth(self.b_buscar.sizeHint().width() + 16 if con_nombres else 40)
         # Compacta, la fila también deja las flechas entre etapas y el «Sin guardar» y
         # junta un poco los controles.
         for w in (*self.flechas_etapa, self.lbl_guardado, self._rapidos, self.lbl_tipo):
@@ -2083,7 +2323,10 @@ class Ventana(QMainWindow):
         están las tablas de nudos y barras, e Importar DXF deja las capas de calco en
         vez de armar barras; en una estructura de barras no hay plantas."""
         edificio = self.sesion.es_edificio
-        self.a_plantas.setVisible(edificio)
+        for a in self._solo_edificio:
+            a.setVisible(edificio)
+        # El análisis modal de la ventana es del pórtico plano; el del edificio, U6.
+        self.a_dinamica.setVisible(not edificio)
         for a in getattr(self, "_acciones_tablas", ()):
             a.setVisible(not edificio)
         self.elegir_modo("edificio" if edificio else "calculo")
@@ -2880,6 +3123,7 @@ class Ventana(QMainWindow):
 
     def entradas_paleta(self) -> list[Entrada]:
         # Solo los comandos del tipo de proyecto (Idea 10): los ocultos o apagados no.
+        self._actualizar_editar()
         entradas = [
             Entrada(a.text().replace("&", ""), "Comando", a.shortcut().toString(), a.trigger)
             for a in self.actions()
@@ -2933,6 +3177,7 @@ class Ventana(QMainWindow):
     def abrir_preferencias(self) -> Preferencias:
         dialogo = Preferencias(self)
         dialogo.aplicado.connect(lambda: self.elegir_tema(ajustes.leer(CLAVE_TEMA)))
+        dialogo.aplicado.connect(self._aplicar_experiencia)
         dialogo.open()
         return dialogo
 
@@ -2944,11 +3189,21 @@ class Ventana(QMainWindow):
         return dialogo
 
     def mostrar_consola(self) -> None:
-        """Abre el panel de la consola Python (Herramientas › Consola Python)."""
+        """Abre el panel de la consola Python (*Ayuda › Para desarrolladores*)."""
         dock = self.paneles["consola"]
         dock.show()
         dock.raise_()
         self.consola.setFocus()
+
+    def mostrar_primeros_pasos(self) -> PrimerosPasos:
+        dialogo = PrimerosPasos(self.sesion.es_edificio, self.ir_a_etapa, self)
+        dialogo.open()
+        return dialogo
+
+    def mostrar_atajos(self) -> AtajosTeclado:
+        dialogo = AtajosTeclado(self.actions(), self)
+        dialogo.open()
+        return dialogo
 
     def mostrar_revision(self) -> None:
         self.ir_a_etapa(CALCULO)
@@ -3001,6 +3256,12 @@ class Ventana(QMainWindow):
         self.botones_riel["ia"].setChecked(mostrar)
 
     def _actualizar_insignia(self, pendientes: int) -> None:
+        # Sin el asistente en el riel, las propuestas avisan en la barra de estado.
+        sin_boton = self.botones_riel["ia"].isHidden()
+        self.b_propuestas.setText(
+            f"{pendientes} propuesta{'s' if pendientes != 1 else ''} de la IA"
+        )
+        self.b_propuestas.setVisible(sin_boton and pendientes > 0)
         self.insignia_ia.setText(str(pendientes) if pendientes < 10 else "9+")
         self.insignia_ia.setVisible(pendientes > 0)
         self.botones_riel["ia"].setToolTip(

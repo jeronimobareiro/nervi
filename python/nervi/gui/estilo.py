@@ -189,10 +189,11 @@ ICONOS_MENU = {
     for clave in (
         "archivo",
         "editar",
-        "modelo",
-        "calcular",
         "ver",
-        "herramientas",
+        "modelo",
+        "cargas",
+        "calcular",
+        "memoria",
         "ayuda",
         "preferencias",
         "ia",
@@ -374,6 +375,11 @@ QCheckBox::indicator:checked {{ background: {t.acento}; border-color: {t.acento}
 QCheckBox::indicator:indeterminate {{ background: {t.acento}; border-color: {t.acento}; image: url({i["guion"]}); }}
 QRadioButton::indicator:checked {{ background: {t.acento}; border-color: {t.acento}; image: url({i["punto"]}); }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ background: {t.fondo}; border-color: {t.borde}; }}
+QRadioButton#tarjeta {{
+    border: 1px solid {t.borde}; border-radius: {r}px; padding: 10px 12px 60px 12px; font-weight: 600;
+}}
+QRadioButton#tarjeta:hover {{ border-color: {t.borde_fuerte}; }}
+QRadioButton#tarjeta:checked {{ border-color: {t.acento}; }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {t.deshabilitado}; }}
 QSlider:horizontal {{ min-height: 20px; background: transparent; }}
 QSlider::groove:horizontal {{ height: 4px; background: {t.borde}; border-radius: 2px; }}
@@ -426,8 +432,10 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 /* Menús, ayudas, avisos y separadores */
 QMenu {{ background: {t.panel}; border: 1px solid {t.borde}; border-radius: {r}px; padding: 4px; }}
 QMenu::item {{ padding: 5px 24px 5px 12px; border-radius: {rc}px; color: {t.texto}; }}
+QMenu::icon {{ padding-left: 8px; }}
 QMenu::item:selected {{ background: {t.acento_suave}; }}
 QMenu::item:disabled {{ color: {t.deshabilitado}; }}
+QLabel#titulo_menu {{ color: {t.texto_3}; font-size: {t.tamano - 1.5}pt; font-weight: 600; letter-spacing: 0.5px; padding: 5px 12px 3px 12px; }}
 QMenu::separator {{ height: 1px; background: {t.borde}; margin: 4px 6px; }}
 QToolTip {{ background: {t.texto}; color: {t.panel}; border: 0; border-radius: {rc}px; padding: 4px 8px; }}
 QLabel#aviso {{
@@ -471,9 +479,9 @@ QDialog#paleta {{ background: {t.panel}; border: 1px solid {t.borde}; border-rad
 
 /* Barra lateral de menús */
 QWidget#riel {{ background: {t.panel}; border-right: 1px solid {t.borde}; }}
-QToolButton#menu_riel {{ border-radius: {r}px; padding: 0; }}
+QToolButton#menu_riel {{ border-radius: {r}px; padding: 0; color: {t.texto_2}; font-size: {t.tamano - 2}pt; }}
 QToolButton#menu_riel:hover {{ background: {t.hover}; }}
-QToolButton#menu_riel:checked {{ background: {t.acento_suave}; }}
+QToolButton#menu_riel:checked {{ background: {t.acento_suave}; color: {t.acento}; }}
 QLabel#insignia {{
     background: {t.acento}; color: {t.sobre_acento}; border-radius: 7px;
     font-size: {t.tamano - 2.5}pt; font-weight: 600;

@@ -80,6 +80,9 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         # Etapas (gui.etapas) y botones solo con ícono (01/12/2026).
         *(c for c in etapas.ICONOS),
         *ventana.ICONOS_DIAGRAMA.values(),
+        # Menús del riel (22/12/2026).
+        *ventana.ICONOS_ACCION.values(),
+        *ventana.ICONOS_TABLA.values(),
         *ventana.ICONOS_PLANO.values(),
         *ventana.ICONOS_ENGANCHE.values(),
         # Lista desplegable de enganches (Idea 2) y botones rápidos del título (Idea 3).

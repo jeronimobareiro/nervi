@@ -26,7 +26,7 @@ La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas
 | 1 | **Fila superior** (barra de título) | Logo con el menú Archivo, botones rápidos (Guardar, Abrir, Deshacer, Rehacer), nombre del archivo y tipo de proyecto, etapas, Buscar, Calcular y los botones de la ventana | **Transversal**: igual en todas las etapas. Nada propio de una etapa. No puede subir el ancho mínimo de la ventana (`tests/test_gui_ventana_chica.py`). |
 | 2 | **Barra contextual** | El selector de vista primero; después los controles de la etapa (piso, caso, combinación, diagrama, norma, acciones de la etapa) | Solo controles que cambian **qué se ve** o que lanzan una acción de la etapa. Se declaran por etapa (`etapas.CONTROLES_BARRA`). |
 | 3 | **Barra de dibujo** | Herramientas que crean o cambian el modelo y la lista de enganches | Solo en las etapas que editan (Modelo y Cargas). Una herramienta marcada a la vez; Esc vuelve a Seleccionar. |
-| 4 | **Riel de menús** | Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA; abajo Ayuda y Preferencias | **Transversal**. Un menú muestra solo lo que ya existe ([`diseno-interfaz.md`](diseno-interfaz.md) §Menús y ajustes). |
+| 4 | **Riel de menús** | Archivo, Editar, Ver, Modelo, Cargas, Calcular, Memoria; abajo Asistente de IA, Ayuda y Preferencias | **Transversal**. Un menú muestra solo lo que ya existe ([`diseno-interfaz.md`](diseno-interfaz.md) §Menús y ajustes). |
 | 5 | **Árbol** | Las colecciones de la etapa; el título del panel es el nombre de la etapa (en Modelo, *Edificio* o *Estructura*; cada tipo de proyecto tiene el suyo, Idea 10) | Secciones por etapa (`etapas.SECCIONES_PORTICO`, `filas_cargas`, `filas_calculo`). Elegir una fila elige en toda la ventana (P2). |
 | 6 | **Lienzo** (visor) | Planta, frente o 3D con lo que la etapa dibuja | Los superpuestos van en sus cuatro esquinas fijas: arriba a la izquierda, qué se muestra (*Mostrar*); arriba a la derecha, zoom y encuadre; abajo a la izquierda, la etiqueta del piso o del diagrama; abajo a la derecha, brújula y escala. Nada más flota sobre el dibujo. |
 | 7 | **Propiedades** | Lo elegido, o la herramienta activa (panel de la herramienta) | Edita en Modelo y Cargas; texto de solo lectura en Cálculo y Dimensionamiento. Lo que no entra en una columna de campos va a una ventana emergente (zona 10). |
@@ -58,7 +58,7 @@ Cada interacción nueva usa uno de estos patrones. Si ninguno sirve, se propone 
 - **P2 · Una sola elección.** Lo elegido es uno en toda la ventana: el elemento marcado en el lienzo es la fila marcada del árbol y de la tabla, y es lo que muestra Propiedades. Un clic en el vacío elige el piso (edificio) o nada. Cambiar de etapa conserva la elección si el elemento existe en la nueva etapa. En la planta del edificio la elección puede ser de varios (Idea 5, M1, aprobado con muestra el 04/12/2026): con *Seleccionar*, arrastrar de izquierda a derecha es una **ventana** (elige lo que queda entero dentro, borde continuo) y de derecha a izquierda un **cruce** (elige lo que toca, borde a trazos); Shift suma y Ctrl quita, con clic o con rectángulo. Sigue siendo una sola elección: los mismos elementos marcados en la planta, el árbol y la tabla (Shift o Ctrl en la tabla también eligen varias filas). Propiedades edita juntos los datos que comparten (M3, «(varios)» donde difieren, un Ctrl+Z) y Supr los borra a todos en un Ctrl+Z.
 - **P3 · Ventana emergente.** Para lo que no entra en Propiedades o lleva varios pasos. Cabecera con el título y, si recorre elementos, ◀ elemento ▶; contenido en cajas (`caja_ajustes`) con su título de `seccion`; pie con *Cancelar* (`fantasma`), *Aplicar* y *Aceptar* (`primario`). Trabaja sobre una copia: *Aceptar* aplica todo como **un solo** Ctrl+Z y *Cancelar* lo descarta. No bloquea la lectura del lienzo cuando lo que se edita se ve en él.
 - **P4 · Desplegable con ícono.** Un grupo de opciones que se prenden y apagan, o una lista de valores, va en un desplegable que muestra su valor o su resumen (la lista de enganches dice cuáles están prendidos), con el ícono de cada opción. Tocar una opción no cierra la lista. Esquinas rectas y borde en los cuatro lados.
-- **P5 · Solo ícono.** Los botones de las barras (zonas 1, 2 y 3) no llevan palabras: el nombre y el atajo van en la ayuda emergente y en el nombre accesible (`ventana._solo_icono`). Los íconos salen solo del catálogo. Los desplegables muestran su valor. **Excepción aprobada el 22/12/2026:** *Calcular* lleva su nombre y su atajo, porque es la acción más usada, y la etapa activa, el suyo.
+- **P5 · Solo ícono.** Los botones de las barras (zonas 1, 2 y 3) no llevan palabras: el nombre y el atajo van en la ayuda emergente y en el nombre accesible (`ventana._solo_icono`). Los íconos salen solo del catálogo. Los desplegables muestran su valor. **Excepción aprobada el 22/12/2026:** *Calcular* lleva su nombre y su atajo, porque es la acción más usada, y la etapa activa, el suyo. Desde el mismo día la persona elige en *Preferencias › Interfaz* la experiencia **guiada** (por defecto: el riel, *Calcular* y *Buscar* llevan su nombre) o la **experta** (solo íconos, *Calcular* incluido). Las etapas y las barras 2 y 3 van solo con ícono en las dos.
 - **P6 · Se edita en dos etapas.** Modelo y Cargas editan; Cálculo y Dimensionamiento son de lectura: un clic elige, Supr no borra y Propiedades es texto. La única edición después del cálculo es la del armado, en su ventana emergente, y marca el diseño como modificado a mano. **Excepción aprobada el 16/12/2026 (U7):** la ventana emergente *Resolver no cumplimientos* del edificio puede cambiar la sección o el material de los elementos que no cumplen con una solución calculada por el motor; el cambio es un solo Ctrl+Z, vence el cálculo y el diseño, y la ventana calcula y dimensiona de nuevo.
 - **P7 · Todo cambio se deshace.** Cada cambio del modelo, del diseño o de los ajustes del proyecto es un paso de Ctrl+Z, y los botones rápidos dicen qué deshacen. Un valor inválido no cambia nada y deja el motivo en un `aviso` junto al campo.
 - **P8 · Cambiar de etapa lleva a la herramienta.** Elegir una herramienta pasa a la etapa que la tiene; Calcular (F5) pasa a Cálculo; Diseñar, a Dimensionamiento. Cada etapa recuerda su vista.
@@ -118,7 +118,7 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 | Combinación | Cálculo | — (desplegable) | `Ventana.combo` | hecho |
 | Valores | Cálculo | `valores` | `Ventana.b_valores` | hecho |
 | Norma | Dimensionamiento | `norma` | `Ventana.b_norma`, `combo_norma` | hecho |
-| Dimensionar (edificio; F6, también *Calcular › Diseñar*): botón principal solo con ícono que dimensiona vigas y columnas | Dimensionamiento | `dimensionar` | `Ventana.b_dimensionar`, `Ventana.dimensionar_edificio` | hecho (U7, paso 2) |
+| Dimensionar (edificio; F6, también en el menú *Calcular*): botón principal solo con ícono que dimensiona vigas y columnas | Dimensionamiento | `dimensionar` | `Ventana.b_dimensionar`, `Ventana.dimensionar_edificio` | hecho (U7, paso 2) |
 | Resolver no cumplimientos (edificio): ícono `aviso` con la cantidad, solo si algo no cumple (§3.1) | Dimensionamiento | `aviso` | `Ventana.b_resolver`, `Ventana.resolver_no_cumplimientos` | hecho (U7, paso 5) |
 | Editar armado (Idea 12, edificio): con una viga elegida abre la ventana *Armado de viga*; si no, espera que se elija una en la planta o el 3D (P1: cursor en cruz, la viga bajo el mouse resaltada en la planta, «Elegí la viga a editar · Esc cancela» en la barra de estado). También con doble clic en una viga de la pestaña *Diseño del edificio* | Dimensionamiento | `editar_armado` | `Ventana.b_editar_armado`, `gui.armado.ElegirArmado` | hecho (entrada 2026-12-22-04) |
 
@@ -146,7 +146,18 @@ Todo botón, desplegable o ventana de la interfaz figura acá con su zona, su et
 
 ### Zona 4 · Riel de menús (transversal)
 
-Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y Preferencias, con los íconos de `estilo.ICONOS_MENU`. Hecho.
+Un botón por menú, con los íconos de `estilo.ICONOS_MENU` (`nervi.gui.riel`). Las acciones llevan el ícono de `ventana.ICONOS_ACCION`. Hecho el 22/12/2026.
+
+| Menú | Qué lleva |
+|---|---|
+| Archivo | Nuevo edificio, Nueva estructura de barras, Abrir, Abrir reciente, Abrir ejemplo, Guardar, Guardar como; *Intercambio*: Importar DXF, Exportar resultados; Configuración del proyecto, Salir |
+| Editar | Deshacer, Rehacer; Seleccionar todo el piso, Seleccionar por filtro; Mover, Copiar, Articular un extremo de viga, Borrar lo elegido; Buscar |
+| Ver | *Vista*; *Diagramas*; Paneles, Restablecer distribución |
+| Modelo | Edificio: Gestor de plantas, Grilla de ejes, Vigas y Losas automáticas, Materiales y secciones, Revisión de geometría. Barras: sus tablas |
+| Cargas | Edificio: Cargas por piso, Viento por piso, Combinaciones del edificio. Barras: casos, cargas y combinaciones. Norma de cargas |
+| Calcular | Calcular (F5), Análisis modal y espectral (barras), Dimensionar vigas y columnas (F6), Revisar el modelo |
+| Memoria | Vista previa, Exportar (Ctrl+P), Datos de la carátula |
+| Ayuda | Primeros pasos (F1), Atajos de teclado, Abrir ejemplo, Informar un error, Acerca de; *Para desarrolladores* (apagado por defecto) |
 
 ### Zona 6 · Superpuestos del lienzo
 
@@ -171,6 +182,7 @@ Archivo, Editar, Modelo, Calcular, Ver, Herramientas, Asistente de IA, Ayuda y P
 |---|---|---|---|
 | Estado del cálculo: punto y texto. Ámbar (`pendiente`) sin calcular o desactualizado, verde (`ok`) al día, sin punto con el modelo vacío | dibujado (`controles.PuntoEstado`) | `Ventana.punto_estado`, `lbl_estado`, `controles.EstadoCalculo` | hecho (22/12/2026) |
 | Unidades: abre *Configuración del proyecto › Unidades* | — | `Ventana.b_unidades`, `controles.BotonPie` | hecho (22/12/2026) |
+| Propuestas de la IA pendientes: solo con el asistente oculto en el riel (*Preferencias › Interfaz*); abre el panel | `ia` | `Ventana.b_propuestas` | hecho (22/12/2026) |
 | Normas de cargas y de hormigón: abre *Configuración del proyecto › Normas* | `norma` | `Ventana.b_normas`, `controles.BotonPie` | hecho (22/12/2026) |
 
 ### Zona 10 · Ventanas emergentes

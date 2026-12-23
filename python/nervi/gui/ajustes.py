@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 from .. import formato, normas
 from ..fisico import ModeloFisico
 from . import estilo, iconos
+from .controles import Interruptor, TarjetaOpcion
 
 #: Con un valor, las preferencias se leen y escriben en ese archivo INI en vez del
 #: lugar de siempre del sistema. Lo usan las pruebas para no tocar las del usuario.
@@ -64,10 +65,18 @@ class Preferencia:
     opciones: tuple[tuple[str, str], ...]
     defecto: str
     ayuda: str = ""
+    #: Cómo se elige: ``"lista"``, ``"tarjetas"`` (``detalles`` explica cada opción) o
+    #: ``"interruptor"`` (opciones ``"si"`` y ``"no"``).
+    control: str = "lista"
+    detalles: tuple[str, ...] = ()
+    grupo: str = ""
 
 
 #: Apartados de Preferencias, en orden. Solo los que ya tienen algo que ajustar.
-APARTADOS_PREFERENCIAS = ("General", "Apariencia")
+APARTADOS_PREFERENCIAS = ("General", "Interfaz", "Apariencia")
+
+#: Opciones de un interruptor.
+SI_NO = (("si", "Sí"), ("no", "No"))
 
 PREFERENCIAS: tuple[Preferencia, ...] = (
     Preferencia(
@@ -81,6 +90,39 @@ PREFERENCIAS: tuple[Preferencia, ...] = (
         ),
         "ejemplo",
         "Qué se muestra al abrir el programa sin elegir un archivo.",
+    ),
+    Preferencia(
+        "interfaz/experiencia",
+        "Interfaz",
+        "Experiencia",
+        (("guiado", "Guiado"), ("experto", "Experto")),
+        "guiado",
+        control="tarjetas",
+        detalles=(
+            "Los menús del costado, Calcular y Buscar llevan su nombre.",
+            "Solo íconos: más lugar para el dibujo, para quien ya conoce el programa.",
+        ),
+        grupo="Experiencia",
+    ),
+    Preferencia(
+        "interfaz/asistente",
+        "Interfaz",
+        "Asistente de IA en el costado",
+        SI_NO,
+        "si",
+        "Apagado, las propuestas pendientes avisan en la barra de estado.",
+        control="interruptor",
+        grupo="Qué se ve",
+    ),
+    Preferencia(
+        "interfaz/desarrolladores",
+        "Interfaz",
+        "Herramientas para desarrolladores",
+        SI_NO,
+        "no",
+        "Consola Python, código fuente y Configurar en mi IA, al pie del menú Ayuda.",
+        control="interruptor",
+        grupo="Qué se ve",
     ),
     Preferencia(
         "interfaz/tema",
@@ -236,6 +278,9 @@ class DialogoAjustes(QDialog):
                 elif isinstance(etiqueta, tuple):
                     form.addRow(_etiqueta_con_icono(*etiqueta), control)
                     textos.append(etiqueta[1])
+                elif isinstance(etiqueta, QWidget):
+                    form.addRow(etiqueta, control)
+                    textos.extend(x.text() for x in etiqueta.findChildren(QLabel))
                 else:
                     form.addRow(QLabel(etiqueta), control)
                     textos.append(etiqueta)
@@ -334,6 +379,40 @@ def marca_norma(norma: normas.Norma) -> str:
     return "experimental" if norma.experimental else ""
 
 
+class Tarjetas(QWidget):
+    """Opciones excluyentes de una preferencia, una tarjeta al lado de la otra."""
+
+    def __init__(self, p: Preferencia) -> None:
+        super().__init__()
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(10)
+        self.tarjetas: dict[str, TarjetaOpcion] = {}
+        for (valor, texto), detalle in zip(p.opciones, p.detalles, strict=True):
+            self.tarjetas[valor] = TarjetaOpcion(texto, detalle)
+            fila.addWidget(self.tarjetas[valor], 1)
+
+    def poner(self, valor: str) -> None:
+        self.tarjetas[valor].setChecked(True)
+
+    def valor(self) -> str:
+        return next(v for v, t in self.tarjetas.items() if t.isChecked())
+
+
+def _etiqueta_con_detalle(texto: str, detalle: str) -> QWidget:
+    """Etiqueta de un formulario con una explicación tenue debajo."""
+    w = QWidget()
+    capa = QVBoxLayout(w)
+    capa.setContentsMargins(0, 0, 0, 0)
+    capa.setSpacing(1)
+    capa.addWidget(QLabel(texto))
+    nota = QLabel(detalle, objectName="tenue")
+    nota.setWordWrap(True)
+    nota.setMinimumWidth(380)
+    capa.addWidget(nota)
+    return w
+
+
 class Preferencias(DialogoAjustes):
     """Preferencias de la persona, armadas desde :data:`PREFERENCIAS`."""
 
@@ -344,30 +423,59 @@ class Preferencias(DialogoAjustes):
             "No cambian ningún resultado.",
             parent,
         )
-        self.controles: dict[str, QComboBox] = {}
+        self.controles: dict[str, QComboBox | Tarjetas | Interruptor] = {}
         for apartado in APARTADOS_PREFERENCIAS:
-            filas = []
+            grupos: dict[str, list] = {}
             for p in PREFERENCIAS:
-                if p.apartado != apartado:
-                    continue
-                combo = _combo(p.opciones)
-                _elegir(combo, leer(p.clave))
-                if p.ayuda:
-                    combo.setToolTip(p.ayuda)
-                self.controles[p.clave] = combo
-                filas.append((p.etiqueta, combo))
+                if p.apartado == apartado:
+                    grupos.setdefault(p.grupo or apartado, []).append(self._fila(p))
             self.agregar_apartado(
-                apartado, [(apartado, filas)], lambda a=apartado: self._restablecer_apartado(a)
+                apartado, list(grupos.items()), lambda a=apartado: self._restablecer_apartado(a)
             )
+
+    def _fila(self, p: Preferencia) -> tuple[str | QWidget | None, QWidget]:
+        """Etiqueta y control de una preferencia, con su valor guardado."""
+        etiqueta: str | QWidget | None = p.etiqueta
+        control: QComboBox | Tarjetas | Interruptor
+        if p.control == "tarjetas":
+            etiqueta, control = None, Tarjetas(p)
+        elif p.control == "interruptor":
+            control = Interruptor(p.etiqueta)
+            etiqueta = _etiqueta_con_detalle(p.etiqueta, p.ayuda)
+        else:
+            control = _combo(p.opciones)
+            if p.ayuda:
+                control.setToolTip(p.ayuda)
+        self.controles[p.clave] = control
+        self._poner(p.clave, leer(p.clave))
+        return etiqueta, control
+
+    def _poner(self, clave: str, valor: str) -> None:
+        control = self.controles[clave]
+        if isinstance(control, Tarjetas):
+            control.poner(valor)
+        elif isinstance(control, Interruptor):
+            control.setChecked(valor == "si")
+        else:
+            _elegir(control, valor)
+
+    def valor(self, clave: str) -> str:
+        """Lo elegido en la ventana para ``clave`` (todavía sin guardar)."""
+        control = self.controles[clave]
+        if isinstance(control, Tarjetas):
+            return control.valor()
+        if isinstance(control, Interruptor):
+            return "si" if control.isChecked() else "no"
+        return str(control.currentData())
 
     def _restablecer_apartado(self, apartado: str) -> None:
         for p in PREFERENCIAS:
             if p.apartado == apartado:
-                _elegir(self.controles[p.clave], p.defecto)
+                self._poner(p.clave, p.defecto)
 
     def aplicar(self) -> bool:
-        for clave, combo in self.controles.items():
-            guardar(clave, combo.currentData())
+        for clave in self.controles:
+            guardar(clave, self.valor(clave))
         self.aplicado.emit()
         return True
 
