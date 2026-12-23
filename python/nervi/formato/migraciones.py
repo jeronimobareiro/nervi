@@ -108,6 +108,13 @@ def edificio_1_a_2(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def edificio_2_a_3(datos: Datos) -> Datos:
+    """``edificio`` 2 → 3: la versión 3 solo suma la clave opcional ``analisis``
+    (segundo orden P-Δ, issue #19). Sin ella el análisis es lineal, como en la versión 2,
+    así que un ``edificio.json`` 2 ya es válido como 3 y no cambia."""
+    return dict(datos)
+
+
 def historial_1_a_2(datos: Datos) -> Datos:
     """``historial`` 1 → 2: la versión 2 solo admite dos partes más en cada cambio
     (``fisico`` y ``edificio``), así que un ``historial.json`` 1 ya es válido como 2
@@ -138,7 +145,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
         6: fisico_6_a_7,
         7: fisico_7_a_8,
     },
-    "edificio": {1: edificio_1_a_2},
+    "edificio": {1: edificio_1_a_2, 2: edificio_2_a_3},
     "calco": {},
     "armados": {},
 }

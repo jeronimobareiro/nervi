@@ -47,6 +47,11 @@ class EnvolventeEdificio:
             for lado in ("max", "min")
         )
 
+    @property
+    def resultados(self) -> Resultados3D:
+        """Los resultados de los que sale la envolvente."""
+        return self._res
+
     def resumen(self, lista: str) -> dict[str, np.ndarray]:
         """:meth:`nervi.idealizacion.ModeloCalculo.resumen_envolvente` de ``lista``."""
         if lista not in self._resumenes:

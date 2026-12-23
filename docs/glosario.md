@@ -224,6 +224,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | cuantía (`cuantia`, `ρ`) | reinforcement ratio | taxa de armadura | коэффициент армирования |
 | esbeltez (`esbeltez`, `k·lu/r`) | slenderness (ratio) | esbeltez | гибкость |
 | segundo orden, P-Δ (`segundo_orden`, `pdelta`) | second-order, P-delta | segunda ordem, P-Δ | второй порядок, P-Δ |
+| primer orden (`primer_orden`) | first-order (analysis) | primeira ordem | первый порядок |
+| amplificación (`amplificacion`) | amplification (factor) | amplificação | коэффициент увеличения |
 | matriz geométrica (`geometrica`, `Kg`) | geometric stiffness matrix | matriz de rigidez geométrica | геометрическая матрица жёсткости |
 | pandeo, carga crítica (`pandeo`, `λ`) | buckling, critical load | flambagem, carga crítica | потеря устойчивости, критическая нагрузка |
 | índice de estabilidad del piso (`estabilidad`, `Q`) | story stability index | índice de estabilidade do pavimento | показатель устойчивости этажа |

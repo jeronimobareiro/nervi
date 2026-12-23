@@ -1,4 +1,4 @@
-# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 2, `historial` 2, `fisico` 8, `edificio` 2, `calco` 1 y `armados` 1, borrador)
+# Formato de archivo `.nrv` (contenedor 1, módulos `modelo` 1, `diseno` 3, `dinamica` 1, `proyecto` 2, `historial` 2, `fisico` 8, `edificio` 3, `calco` 1 y `armados` 1, borrador)
 
 > **Estado: borrador.** Se congela con la versión 1.0.0 de Nervi (decisión del 22/12/2026, entrada 2026-12-22-10; antes estaba previsto con la v0.1.0). Hasta entonces los módulos pueden cambiar, pero desde la 0.0.1, la primera versión publicada, todo cambio de un módulo sigue §6: sube su versión, trae su migración y su archivo de referencia, así un archivo guardado con la 0.0.1 se sigue abriendo.
 >
@@ -31,7 +31,7 @@ proyecto.nrv
 ├── dinamica.json       # módulo "dinamica", opcional: masas, modos y espectros (§4c)
 ├── historial.json      # módulo "historial", opcional: cambios propuestos y aplicados (§4e)
 ├── fisico.json         # módulo "fisico", opcional: modelo físico del edificio (§4f)
-├── edificio.json       # módulo "edificio", opcional: combinaciones y modal del edificio (§4g)
+├── edificio.json       # módulo "edificio", opcional: combinaciones, modal y P-Δ del edificio (§4g)
 ├── calco.json          # módulo "calco", opcional: calcos de un DXF detrás de las plantas (§4h)
 ├── armados.json        # módulo "armados", opcional: armados de vigas editados a mano (§4i)
 ├── resultados/         # módulo "resultados", caché (previsto, §5)
@@ -101,7 +101,7 @@ Nombres de módulo: minúsculas, dígitos y `_`, con `.` para separar un prefijo
 | `proyecto` | versión 2 | no | Datos que identifican el proyecto y salen en la carátula de la memoria, y los capítulos que se excluyen de la memoria (§4d). Solo está si se cargó alguno. |
 | `historial` | versión 2 | no | Cambios que propuso un agente de IA, un importador o un complemento y la persona aplicó, deshizo o rehízo (§4e). Solo está si hubo alguno. |
 | `fisico` | versión 8 | no | Modelo físico del edificio: pisos, ejes, materiales, secciones, columnas, vigas, losas, muros y huecos de las losas, con las cargas por planta (también de techo, nieve y viento), las cargas dibujadas en la planta (puntuales, lineales y en zonas) y el empuje sobre los muros, los vínculos con la fundación, las articulaciones y, en las columnas, la sección por tramo, el pandeo, el recubrimiento y el punto fijo (§4f). Solo está si el proyecto tiene modelo físico. |
-| `edificio` | versión 2 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias y datos del análisis modal (§4g). Solo está si el proyecto no usa las de la norma. |
+| `edificio` | versión 3 | no | Cómo se calcula el modelo generado desde el edificio: combinaciones propias, datos del análisis modal y si se usa segundo orden P-Δ (§4g). Solo está si el proyecto no usa las de la norma. |
 | `calco` | versión 1 | no | Calcos del edificio: capas de un DXF que se ven detrás de una planta para dibujar encima (§4h). No son parte de la estructura. Solo está si el proyecto tiene alguno. |
 | `armados` | versión 1 | no | Armados de vigas editados a mano en la ventana *Armado de viga*: barra por barra y estribos por zonas (§4i, Idea 12). Solo está si se editó alguno. |
 | `resultados` | previsto (§5) | no | Caché de resultados. |
@@ -362,7 +362,7 @@ El **modelo físico** describe el edificio como lo dibuja quien proyecta: pisos 
 - **Cargas en planta (versión 8, U19, #78).** Se reparten a vigas y muros con las losas (`nervi.reparto`, en Rust `nervi_core::losas::cargas`) y no se guarda el reparto. Sobre el eje de una viga o un muro la carga va entera a ese elemento; sobre una losa, cada punto va al borde apoyado más cercano, como la carga de la losa (una carga lineal perpendicular a un borde llega como fuerza). Una zona se suma a la carga de la losa; lo que cae fuera de las losas o en un hueco no llega a ningún apoyo y se avisa. En el modelo de cálculo, las fuerzas van como cargas puntuales de barra (o al nudo, con su momento, si caen en un brazo rígido o sobre un muro). Las cargas van con su piso al copiar o quitar una planta. La migración 7 → 8 no cambia nada.
 - Se valida con `nervi.formato.fisico.validar`; un error dice `fisico.json`, la ruta y el motivo (por ejemplo `fisico.json: vigas[0].piso: no existe el piso 77`).
 
-## 4g. Módulo `edificio` (`edificio.json`), versión 1
+## 4g. Módulo `edificio` (`edificio.json`), versión 3
 
 Guarda **cómo se calcula** el modelo generado desde el edificio (tarea C4, #74 y #21 en 3D), aparte de lo que el edificio es (`fisico.json`). Todo es opcional y el módulo solo se escribe si el proyecto tiene algo propio: sin él, el edificio se calcula con las combinaciones que genera la norma de cargas del proyecto (`diseno.json` → `normas.cargas`) y el análisis modal usa la masa que indica esa norma y 12 modos. Lo escribe `Proyecto.editar_edificio` (con deshacer).
 
@@ -372,16 +372,19 @@ Guarda **cómo se calcula** el modelo generado desde el edificio (tarea C4, #74 
     {"nombre": "1.2D+1.6L", "factores": {"D": 1.2, "L": 1.6}},
     {"nombre": "D+L", "factores": {"D": 1.0, "L": 1.0}, "estado": "servicio"}
   ],
-  "modal": {"masa": {"D": 1.0, "L": 0.25}, "n_modos": 12}
+  "modal": {"masa": {"D": 1.0, "L": 0.25}, "n_modos": 12},
+  "analisis": {"segundo_orden": true}
 }
 ```
 
 - `combinaciones` (opcional): lista de combinaciones propias que **reemplaza** a las de la norma. Cada una tiene `nombre` (texto de 1 a 100 caracteres, único, distinto de los casos), `factores` (objeto no vacío con casos del modelo generado, `D`, `L`, `Lr`, `S`, `H`, `Wx` o `Wy` desde la versión 2, y factores finitos de cualquier signo) y `estado` opcional ∈ {`resistencia`, `servicio`} (ausente vale `resistencia`). Una lista vacía deja el edificio sin combinaciones (solo los casos).
 - `modal` (opcional): `masa`, los factores de los casos que se convierten en masa (`m = Fz · factor / g`, factores ≥ 0; sin ella, los de la norma de cargas: con ASCE 7-16 §12.7.2, `D` completo), y `n_modos`, entero de 1 a 1000 (sin él, 12).
+- `analisis` (opcional, desde la versión 3, #19): `segundo_orden` (verdadero o falso; sin él, falso) dice si las combinaciones se resuelven con P-Δ (`docs/convenciones.md` §Segundo orden). Lo escribe `Proyecto.poner_segundo_orden` (el botón P-Δ de la etapa Cálculo); apagado no se escribe. No cambia el dimensionamiento ni la memoria, que usan el análisis lineal.
 - Los resultados no se guardan: se recalculan.
 - `extensiones` (opcional) es un objeto libre.
 - Una combinación propia que usa un caso que el edificio no tiene (por ejemplo `Wx` sin viento en ningún piso) da un error al calcular que nombra la combinación y el caso.
 - La versión 2 (#150) solo admite más casos; la migración 1 → 2 no cambia nada (`edificio_1_a_2`).
+- La versión 3 (#19) solo suma `analisis`; la migración 2 → 3 no cambia nada (`edificio_2_a_3`).
 - Se valida con `nervi.formato.edificio.validar`.
 
 ## 4h. Módulo `calco` (`calco.json`), versión 1
@@ -552,6 +555,7 @@ Implementado en `python/nervi/formato/`:
 | `fisico` 7 | 2026-12-16 (borrador) | Punto fijo de las columnas (#144): `fijo` (centro, cara o esquina de la sección) y `alinear` (`fijo` o `eje`) opcionales. Migración 6 → 7 sin cambios (`fisico_6_a_7`). Archivo de referencia `tests/datos/nrv/fisico-v7.nrv`. |
 | `fisico` 8 | 2026-12-23 (borrador) | Cargas en planta (U19, #78): lista `cargas` con cargas puntuales, lineales (uniformes o trapeciales) y en zonas de cada piso. Migración 7 → 8 sin cambios (`fisico_7_a_8`). Archivo de referencia `tests/datos/nrv/fisico-v8.nrv`. |
 | `edificio` 2 | 2026-12-15 (borrador) | Las combinaciones propias y la masa admiten los casos `Lr`, `S`, `H`, `Wx` y `Wy` (#150). Migración 1 → 2 sin cambios (`edificio_1_a_2`). Archivo de referencia `tests/datos/nrv/edificio-v2.nrv`. |
+| `edificio` 3 | 2026-12-23 (borrador) | `analisis.segundo_orden`: las combinaciones se resuelven con P-Δ (#19). Migración 2 → 3 sin cambios (`edificio_2_a_3`). Archivo de referencia `tests/datos/nrv/edificio-v3.nrv`. |
 | `calco` 1 | 2026-12-08 (borrador) | Módulo opcional con los calcos del edificio: capas de un DXF detrás de una planta (§4h, Idea 5, M30). Archivo de referencia `tests/datos/nrv/calco-v1.nrv`. |
 | `armados` 1 | 2026-12-22 (borrador) | Módulo opcional con los armados de vigas editados a mano: barras y estribos por zonas (§4i, Idea 12). Archivo de referencia `tests/datos/nrv/armados-v1.nrv`. |
 | `proyecto` 2 | 2026-12-22 (borrador) | `memoria.excluir`: capítulos que la memoria deja afuera, elegidos en la etapa Memoria (§4d, U10). Migración 1 → 2 sin cambios (`proyecto_1_a_2`). Archivo de referencia `tests/datos/nrv/proyecto-v2.nrv`. |

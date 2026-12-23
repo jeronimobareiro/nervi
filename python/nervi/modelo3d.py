@@ -447,12 +447,15 @@ class Modelo3D:
         combinaciones}``) agrega la envolvente de cada grupo por separado, por ejemplo
         la de resistencia y la de servicio (:meth:`Resultados3D.envolvente_grupo`); la
         de un grupo con todas las combinaciones es la misma y no se calcula dos veces.
-        En el análisis de segundo orden no hay grupos.
+        Los grupos valen también en segundo orden.
 
         Con ``segundo_orden=True`` cada combinación se resuelve con un análisis
         P-Δ (matriz geométrica con los axiles de esa combinación, iterado hasta
         que no cambian; ``docs/convenciones.md`` §Segundo orden) en vez de por
-        superposición. Los casos sueltos siguen siendo lineales. Lanza
+        superposición. Los casos sueltos siguen siendo lineales. Las combinaciones
+        también se resuelven por superposición en la misma llamada, con su
+        envolvente y sus grupos, y quedan en :attr:`Resultados3D.primer_orden` para
+        comparar: son exactamente las del análisis lineal. Lanza
         :class:`nervi.InestabilidadError` si las cargas de una combinación superan
         la crítica de pandeo.
         """
@@ -468,41 +471,49 @@ class Modelo3D:
         lugar = {nombre: k for k, nombre in enumerate(combinaciones)}
         propios: dict[str, list[int]] = {}
         for grupo, miembros in (grupos or {}).items():
-            if segundo_orden or not envolvente:
-                raise ValueError("'grupos' va con 'envolvente=True' y sin segundo orden")
+            if not envolvente:
+                raise ValueError("'grupos' va con 'envolvente=True'")
             if not miembros or any(n not in lugar for n in miembros):
                 raise ValueError(f"el grupo {grupo!r} no lleva combinaciones del modelo")
             propios[grupo] = sorted({lugar[n] for n in miembros})
         # Un grupo con todas es la envolvente que ya se calcula.
         parciales = {g: k for g, k in propios.items() if len(k) < len(lugar)}
         arreglos = self.arreglos()
-        superponer = bool(combinaciones) and not segundo_orden
-        extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if superponer else {}
+        extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if combinaciones else {}
         if parciales:
             extra["grupos"] = list(parciales.values())
+        # El primer orden se resuelve siempre igual: con segundo orden queda en
+        # ``Resultados3D.primer_orden``, para comparar, sin otro análisis lineal.
         crudo = _core.resolver_portico_3d(
             _core.VERSION_CONTRATO_3D, **arreglos, n_estaciones=n_estaciones, **extra
         )
-        iteraciones = None
-        if segundo_orden:
-            pdelta = _core.pdelta_3d(
-                _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
-                arreglos,
-                matriz,
-                n_estaciones=n_estaciones,
-                envolvente=bool(envolvente),
-            )
-            for k in ("desplazamientos", "reacciones", "fuerzas_extremo"):
-                crudo[k] = np.concatenate([crudo[k], pdelta[k]])
-            crudo["diagramas"] = [*crudo["diagramas"], *pdelta["diagramas"]]
-            if envolvente:
-                crudo["envolvente"] = pdelta["envolvente"]
-            iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
-        if propios:
-            de_grupo = dict(zip(parciales, crudo.get("envolventes_grupo", ()), strict=True))
-            crudo["grupos"] = {g: de_grupo.get(g, crudo["envolvente"]) for g in propios}
+        _poner_grupos(crudo, propios, parciales)
+        pisos = _pisos(arreglos)
+        lineal = Resultados3D(nombres, crudo, pisos, combinaciones, None, n_estaciones)
+        if not segundo_orden:
+            return lineal
+        pdelta = _core.pdelta_3d(
+            _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
+            arreglos,
+            matriz,
+            n_estaciones=n_estaciones,
+            envolvente=bool(envolvente),
+            grupos=list(parciales.values()) or None,
+        )
+        nc = len(nombres)
+        segundo = dict(crudo)
+        for k in ("desplazamientos", "reacciones", "fuerzas_extremo"):
+            segundo[k] = np.concatenate([crudo[k][:nc], pdelta[k]])
+        segundo["diagramas"] = [*crudo["diagramas"][:nc], *pdelta["diagramas"]]
+        segundo["envolvente"] = pdelta.get("envolvente")
+        segundo.pop("grupos", None)
+        segundo.pop("envolventes_grupo", None)
+        if "envolventes_grupo" in pdelta:
+            segundo["envolventes_grupo"] = pdelta["envolventes_grupo"]
+        _poner_grupos(segundo, propios, parciales)
+        iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
         return Resultados3D(
-            nombres, crudo, _pisos(arreglos), combinaciones, iteraciones, n_estaciones
+            nombres, segundo, pisos, combinaciones, iteraciones, n_estaciones, primer_orden=lineal
         )
 
     def _matriz_combinaciones(self, combinaciones: dict[str, dict[str, float]]) -> np.ndarray:
@@ -777,6 +788,14 @@ class ResultadoCaso3D:
         return f"ResultadoCaso3D({self.nombre!r})"
 
 
+def _poner_grupos(crudo: dict, propios: dict[str, list[int]], parciales: dict) -> None:
+    """Pone en ``crudo["grupos"]`` la envolvente de cada grupo: la propia o, si el
+    grupo lleva todas las combinaciones, la de todas."""
+    if propios:
+        de_grupo = dict(zip(parciales, crudo.get("envolventes_grupo", ()), strict=True))
+        crudo["grupos"] = {g: de_grupo.get(g, crudo["envolvente"]) for g in propios}
+
+
 class Resultados3D:
     """Resultados de todos los casos de carga del pórtico espacial."""
 
@@ -788,8 +807,13 @@ class Resultados3D:
         combinaciones: dict[str, dict[str, float]] | None = None,
         iteraciones_pdelta: dict[str, int] | None = None,
         n_estaciones: int = 11,
+        primer_orden: Resultados3D | None = None,
     ) -> None:
         self._pisos = pisos
+        #: Con segundo orden, los resultados lineales de las mismas combinaciones
+        #: (con su envolvente y sus grupos), para comparar; ``None`` en un análisis
+        #: lineal.
+        self.primer_orden: Resultados3D | None = primer_orden
         #: Estaciones equidistantes por barra con que se resolvió.
         self.n_estaciones = n_estaciones
         #: Pasos del análisis P-Δ de cada combinación (contando el lineal), o

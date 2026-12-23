@@ -219,6 +219,15 @@ fn por_encima_de_la_critica_avisa_inestabilidad() {
         analizar_pdelta_3d(&m, &[vec![1.02 * critica]]),
         Err(ErrorNervi::Inestabilidad(_))
     ));
+    // Muy por encima de la crítica la rigidez con P-Δ de algún GDL cargado se anula o
+    // se vuelve negativa: sigue siendo inestabilidad, no una carga sin rigidez.
+    for veces in [2.0, 5.0, 20.0, 100.0] {
+        let r = analizar_pdelta_3d(&m, &[vec![veces * critica]]);
+        assert!(
+            matches!(r, Err(ErrorNervi::Inestabilidad(_))),
+            "{veces} veces la crítica: {r:?}"
+        );
+    }
 }
 
 #[test]

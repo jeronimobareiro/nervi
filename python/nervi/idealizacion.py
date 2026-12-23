@@ -258,6 +258,7 @@ class ModeloCalculo:
         n_estaciones: int = 11,
         envolvente: bool = False,
         grupos: dict[str, Sequence[str]] | None = None,
+        segundo_orden: bool = False,
     ) -> Resultados3D:
         """Resuelve los casos (:attr:`casos`) y las ``combinaciones`` (``{nombre:
         {caso: factor}}``; por omisión las de :func:`combinaciones` con los casos del
@@ -266,11 +267,17 @@ class ModeloCalculo:
         (:meth:`nervi.Modelo3D.resolver`). Con ``envolvente=True`` calcula además
         la envolvente de las combinaciones en la misma llamada, para
         :meth:`envolvente`; ``grupos`` agrega la de cada grupo de combinaciones
-        (:meth:`nervi.Modelo3D.resolver`)."""
+        (:meth:`nervi.Modelo3D.resolver`). Con ``segundo_orden=True`` las
+        combinaciones se resuelven con P-Δ y las lineales quedan en
+        ``primer_orden``, de la misma llamada; sin combinaciones no hay segundo orden."""
         if combinaciones is None:
             combinaciones = globals()["combinaciones"](casos=self.casos)
         return self.modelo.resolver(
-            n_estaciones, combinaciones=combinaciones, envolvente=envolvente, grupos=grupos
+            n_estaciones,
+            combinaciones=combinaciones,
+            envolvente=envolvente,
+            grupos=grupos,
+            segundo_orden=segundo_orden and bool(combinaciones),
         )
 
     def modal(

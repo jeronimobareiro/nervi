@@ -160,3 +160,50 @@ def test_errores():
         ed.estabilidad({"U": {"D": 1.0}}, {"x": "D"})
     with pytest.raises(ValueError, match="no existe"):
         ed.estabilidad({"U": {"D": 1.0}}, {"x": "viento"})
+
+
+def test_grupos_y_primer_orden_en_la_misma_llamada():
+    """Con segundo orden, la envolvente de cada grupo es la de sus combinaciones P-Δ y
+    ``primer_orden`` trae, bit a bit, el análisis lineal de las mismas combinaciones."""
+    m, _ = edificio()
+    combs = {
+        "U1": {"D": 1.2, "Wx": 1.0},
+        "U2": {"D": 0.9, "Wy": -1.0},
+        "U3": {"D": 1.4},
+    }
+    grupos = {"ELU": ["U1", "U2"], "Todas": ["U1", "U2", "U3"]}
+    r = m.resolver(combinaciones=combs, segundo_orden=True, envolvente=True, grupos=grupos)
+    lin = m.resolver(combinaciones=combs, envolvente=True, grupos=grupos)
+    # El grupo de dos combinaciones es la envolvente P-Δ de solo esas dos.
+    solo = m.resolver(
+        combinaciones={k: combs[k] for k in ("U1", "U2")}, segundo_orden=True, envolvente=True
+    )
+    nombres = np.array(r.combinaciones, dtype=object)
+
+    def igual_al_grupo(grupo: str, env: dict) -> None:
+        de_grupo = r.envolvente_grupo(grupo)
+        for clave, valor in env.items():
+            if clave.endswith("_comb"):  # el grupo da la posición en r.combinaciones
+                np.testing.assert_array_equal(nombres[de_grupo[clave]], valor)
+            else:
+                np.testing.assert_array_equal(de_grupo[clave], valor)
+
+    igual_al_grupo("ELU", solo.envolvente())
+    igual_al_grupo("Todas", r.envolvente())
+    # Primer orden: lo mismo que el análisis lineal, sin tolerancia.
+    p = r.primer_orden
+    assert p is not None and not p.segundo_orden and lin.primer_orden is None
+    for nombre in combs:
+        for campo in ("desplazamientos", "reacciones", "fuerzas_extremo"):
+            np.testing.assert_array_equal(getattr(p[nombre], campo), getattr(lin[nombre], campo))
+        for clave, valor in lin[nombre].diagramas.items():
+            np.testing.assert_array_equal(p[nombre].diagramas[clave], valor)
+    for grupo in grupos:
+        for clave, valor in lin.envolvente_grupo(grupo).items():
+            np.testing.assert_array_equal(p.envolvente_grupo(grupo)[clave], valor)
+    # Las combinaciones P-Δ no cambian por pedir grupos.
+    sin_grupos = m.resolver(combinaciones=combs, segundo_orden=True)
+    for nombre in combs:
+        np.testing.assert_array_equal(r[nombre].desplazamientos, sin_grupos[nombre].desplazamientos)
+    with pytest.raises(ValueError, match="envolvente"):
+        m.resolver(combinaciones=combs, segundo_orden=True, grupos=grupos)

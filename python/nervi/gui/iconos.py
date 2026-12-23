@@ -1282,7 +1282,8 @@ _LISTA = (
         "Análisis y resultados",
         '<path d="M4 21h10"/><path d="M8 21V7" stroke-dasharray="2 2"/>'
         '<path d="M8 21c0-6 2-10.5 6-14"/><path d="M14 2v4.5M12.2 4.8L14 6.6l1.8-1.8"/>',
-        "Segundo orden P-Δ (#19)",
+        "Etapa Cálculo del edificio: prender el segundo orden P-Δ (#19)",
+        True,
     ),
     _I(
         "tabla",

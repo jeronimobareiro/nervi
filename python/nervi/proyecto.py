@@ -14,20 +14,21 @@ from __future__ import annotations
 
 import copy
 import itertools
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import CondicionamientoError, MecanismoError, formato, rotulos
+from . import CondicionamientoError, InestabilidadError, MecanismoError, formato, rotulos
 from .modelo import ResultadoCaso, Resultados
 from .rotulos import RotuloCombinacion
 
 if TYPE_CHECKING:
     from .dinamica_plana import ResultadoEspectroPlano
     from .envolvente import EnvolventeEdificio
-    from .modelo3d import Resultados3D
+    from .modelo3d import ResultadoCaso3D, Resultados3D
 
 
 @dataclass(frozen=True)
@@ -343,6 +344,8 @@ class Proyecto:
         self._combinadas: dict = {}
         #: La última envolvente pedida, con la clave que dice si sigue siendo esa.
         self._envolvente: tuple[tuple, EnvolventeEdificio] | None = None
+        #: La envolvente de primer orden de la que se ve con P-Δ, para comparar.
+        self._envolvente_lineal: tuple[EnvolventeEdificio, EnvolventeEdificio] | None = None
         #: Edificio (C4): el último análisis modal del modelo de cálculo generado.
         self.modal_edificio = None
         #: Edificio (U7): el último dimensionamiento de vigas y columnas
@@ -793,15 +796,23 @@ class Proyecto:
         (:meth:`casos_edificio`), las combinaciones de :meth:`combinaciones_edificio` y
         sus envolventes, todo en Rust y en una sola llamada: la de todas, que usa el
         dimensionamiento (:meth:`disenar_edificio`), y las de :meth:`envolventes_edificio`,
-        que se muestran. Lanza ``ValueError``, ``MecanismoError`` o
+        que se muestran. Con :attr:`segundo_orden` las combinaciones son P-Δ y las
+        lineales quedan en ``resultados_edificio.primer_orden``, de la misma llamada.
+        Lanza ``ValueError``, ``MecanismoError``, ``InestabilidadError`` o
         ``CondicionamientoError``."""
         mc = self.modelo_calculo()
         combinaciones = self.combinaciones_edificio()
-        self.resultados_edificio = mc.resolver(
-            combinaciones,
-            envolvente=bool(combinaciones),
-            grupos=self.envolventes_edificio(),
-        )
+        try:
+            self.resultados_edificio = mc.resolver(
+                combinaciones,
+                envolvente=bool(combinaciones),
+                grupos=self.envolventes_edificio(),
+                segundo_orden=self.segundo_orden,
+            )
+        except InestabilidadError as e:
+            self.avisos = [Aviso("error", self._texto_inestabilidad(e, list(combinaciones)))]
+            self._avisar("resultados")
+            raise
         self._combinadas.clear()
         self._envolvente = None
         self.edificio_al_dia = True
@@ -925,7 +936,37 @@ class Proyecto:
         self._poner_edificio(nuevo)
         self._avisar("historial")
 
+    def _texto_inestabilidad(self, e: InestabilidadError, nombres: list[str]) -> str:
+        """El aviso de una combinación que supera la carga crítica con P-Δ, con el
+        nombre corto de la combinación en vez de su índice en el motor."""
+        k = re.search(r"combinación (\d+)", str(e))
+        nombre = nombres[int(k.group(1))] if k and int(k.group(1)) < len(nombres) else None
+        rotulo = self.rotulos_combinacion().get(nombre or "")
+        cual = f"«{rotulo.corto} · {rotulo.nombre}»" if rotulo else "una combinación"
+        return (
+            f"Con segundo orden P-Δ, las cargas de {cual} superan la carga crítica de pandeo: "
+            "la estructura no tiene equilibrio estable. Revisá la rigidez lateral, o apagá "
+            "P-Δ para ver el primer orden."
+        )
+
+    @property
+    def segundo_orden(self) -> bool:
+        """Si las combinaciones del edificio se resuelven con segundo orden P-Δ
+        (``edificio.json``, ``analisis.segundo_orden``)."""
+        return formato.edificio.segundo_orden(self.edificio)
+
+    def poner_segundo_orden(self, activo: bool) -> None:
+        """Prende o apaga el segundo orden P-Δ del edificio. Se guarda en el proyecto, se
+        puede deshacer y deja los resultados desactualizados hasta calcular de nuevo."""
+        if activo == self.segundo_orden:
+            return
+        nuevo = formato.edificio.con_segundo_orden(self.edificio, activo)
+        texto = "Prender" if activo else "Apagar"
+        self.editar_edificio(nuevo or None, f"{texto} el segundo orden P-Δ")
+
     def _poner_edificio(self, nuevo: dict | None) -> None:
+        if formato.edificio.segundo_orden(nuevo or {}) != self.segundo_orden:
+            self.edificio_al_dia = False
         self.doc.edificio = nuevo
         self.modificado = True
         self._combinadas.clear()
@@ -972,7 +1013,9 @@ class Proyecto:
             self._avisar("resultados")
             res = self.resultados_edificio
         mf = ModeloFisico.desde_json(self.doc.fisico or {})
-        resultado = diseno_edificio.disenar(self.modelo_calculo(), res, mf, self.diseno)
+        # Con P-Δ prendido el diseño sigue sobre el análisis lineal y amplifica con δs
+        # (ACI 318-19 §6.6.4.6): usar los esfuerzos P-Δ contaría el efecto dos veces.
+        resultado = diseno_edificio.disenar(self.modelo_calculo(), _lineal(res), mf, self.diseno)
         if self.doc.diseno is None:
             # Desde que se diseña, los datos de diseño son parte del proyecto.
             self.doc.diseno = self.diseno
@@ -1040,11 +1083,14 @@ class Proyecto:
         """Cómo se lee en las vistas y las tablas lo elegido en un edificio: «ELU 2 · 1,2 D
         + 1,6 L», «Envolvente ELU» o «D · Permanente»."""
         nombre = self.combinacion
-        r = self.rotulos_combinacion().get(nombre)
-        if r is not None:
-            return f"{r.corto} · {r.nombre}"
         caso = rotulos.NOMBRES_CASO.get(nombre)
-        return f"{nombre} · {caso}" if caso else nombre
+        if not nombre or caso:
+            return f"{nombre} · {caso}" if caso else nombre
+        r = self.rotulos_combinacion().get(nombre)
+        texto = f"{r.corto} · {r.nombre}" if r is not None else nombre
+        # Las combinaciones y sus envolventes van con P-Δ; los casos sueltos, no.
+        res = self.resultados_edificio
+        return f"{texto} · P-Δ" if res is not None and res.segundo_orden else texto
 
     def envolventes_edificio(self) -> dict[str, list[str]]:
         """Las envolventes que se pueden mostrar: la de las combinaciones de resistencia
@@ -1101,6 +1147,9 @@ class Proyecto:
             # La resuelta en Rust junto con el modelo, si sigue siendo la misma.
             if nombre in res.combinaciones and res.factores(nombre) == combinaciones[nombre]:
                 return res[nombre]
+            if res.segundo_orden:
+                # En segundo orden no vale la superposición: hay que calcular de nuevo.
+                return None
             if nombre not in self._combinadas:
                 self._combinadas[nombre] = res.combinar(nombre, combinaciones[nombre])
             return self._combinadas[nombre]
@@ -1122,10 +1171,35 @@ class Proyecto:
         if nombre not in res.grupos or not self._mismas_combinaciones(res):
             # Las combinaciones cambiaron después de calcular (la norma de cargas o las
             # propias): el modelo es el mismo y solo falta su envolvente.
-            res = mc.resolver(combinaciones, envolvente=True, grupos=grupos)
+            res = mc.resolver(
+                combinaciones, envolvente=True, grupos=grupos, segundo_orden=res.segundo_orden
+            )
         env = EnvolventeEdificio(nombre, mc, res, grupos[nombre])
         self._envolvente = ((clave, combinaciones), env)
         return env
+
+    def primer_orden_edificio(self) -> ResultadoCaso3D | EnvolventeEdificio | None:
+        """Con P-Δ, lo que se ve (una combinación o una envolvente) resuelto en primer
+        orden en el mismo cálculo, para comparar (:mod:`nervi.amplificacion`); ``None``
+        sin segundo orden, en un caso suelto o sin resultados al día."""
+        from .envolvente import EnvolventeEdificio
+
+        env = self.envolvente_edificio()
+        if env is not None:
+            lineal = env.resultados.primer_orden
+            if lineal is None:
+                return None
+            if self._envolvente_lineal is None or self._envolvente_lineal[0] is not env:
+                mc = self.modelo_calculo()
+                copia = EnvolventeEdificio(env.nombre, mc, lineal, env.combinaciones)
+                self._envolvente_lineal = (env, copia)
+            return self._envolvente_lineal[1]
+        res = self.resultados_edificio
+        actual = self.resultado_edificio()
+        if actual is None or res is None or res.primer_orden is None:
+            return None
+        nombre = self.combinacion
+        return res.primer_orden[nombre] if nombre in res.combinaciones else None
 
     def _mismas_combinaciones(self, res: Resultados3D) -> bool:
         """Si ``res`` se resolvió con las combinaciones que tiene hoy el edificio."""
@@ -1265,7 +1339,8 @@ class Proyecto:
         return memoria_edificio(
             ModeloFisico.desde_json(self.doc.fisico or {}),
             self.modelo_calculo(),
-            res,
+            # La memoria documenta el análisis lineal con que se dimensiona.
+            _lineal(res),
             combinaciones,
             Normas(activas["cargas"].titulo, activas["hormigon"].titulo),
             diseno=diseno,
@@ -1574,6 +1649,11 @@ class Proyecto:
         if nombre != self.combinacion:
             self.combinacion = nombre
             self._avisar("resultados")
+
+
+def _lineal(res: Resultados3D) -> Resultados3D:
+    """Los resultados lineales: los mismos o, si se resolvió con P-Δ, su primer orden."""
+    return res.primer_orden if res.primer_orden is not None else res
 
 
 def _inestabilidad(e: MecanismoError, indices: formato.modelo.Indices) -> Inestabilidad:

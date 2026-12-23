@@ -202,13 +202,15 @@ pub fn analizar_pdelta_3d(
             let mut n = axiles(&res.casos[0]);
             for paso in 2..=MAX_ITERACIONES_PDELTA {
                 res = analizar_con_barras(&m, barras_con(&n)?).map_err(|e| match e {
-                    ErrorNervi::Mecanismo(_) | ErrorNervi::MalCondicionada { .. } => {
-                        ErrorNervi::Inestabilidad(format!(
-                            "con las cargas de la combinación {k}, la rigidez con el efecto \
+                    // Con la matriz geométrica, un GDL cargado puede quedar sin rigidez
+                    // (diagonal nula o negativa): también es la carga sobre la crítica.
+                    ErrorNervi::Mecanismo(_)
+                    | ErrorNervi::MalCondicionada { .. }
+                    | ErrorNervi::CargaSinRigidez { .. } => ErrorNervi::Inestabilidad(format!(
+                        "con las cargas de la combinación {k}, la rigidez con el efecto \
                              P-Δ no es definida positiva: la carga supera la crítica de pandeo \
                              de la estructura (o está muy cerca); revisar la rigidez lateral"
-                        ))
-                    }
+                    )),
                     otro => otro,
                 })?;
                 n_usado.clone_from(&n);

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import amplificacion
 from ..envolvente import EnvolventeEdificio
 from ..fisico import ModeloFisico
 from ..idealizacion import ModeloCalculo
@@ -299,6 +300,7 @@ class _Filas:
     ids: list[int]
     ayudas: np.ndarray | None
     sin_signo: frozenset[int]
+    formatos: list[str] | None = None
 
 
 def _resumen(
@@ -346,6 +348,13 @@ class PanelResultadosEdificio(QTabWidget):
             (self.derivas, "Derivas"),
         ):
             self.addTab(vista_tabla(modelo), titulo)
+        # Segundo orden P-Δ (#19): derivas de los dos análisis por piso. Solo se ve con
+        # P-Δ prendido.
+        self.segundo_orden = TablaNumeros()
+        self.pagina_segundo_orden, self.nota_segundo_orden = _con_nota(
+            vista_tabla(self.segundo_orden)
+        )
+        self.addTab(self.pagina_segundo_orden, "Segundo orden")
 
         self.currentChanged.connect(self._pagina_cambiada)
         sesion.resultados_cambiados.connect(self.recargar)
@@ -395,6 +404,7 @@ class PanelResultadosEdificio(QTabWidget):
     def recargar(self) -> None:
         self._recargar_elementos()
         self._recargar_nudos()
+        self._recargar_segundo_orden()
 
     def _datos(self) -> _Datos | None:
         """(modelo de cálculo, modelo físico, resultado o envolvente) o ``None`` sin
@@ -438,6 +448,19 @@ class PanelResultadosEdificio(QTabWidget):
             nombres = self._nombres_combinacion()
             gobierna = [(", ".join(n), nombres[c]) for c, n in juntos.items()]
             secciones.append(("Gobierna", gobierna))
+        comparacion = self._comparacion(lista)
+        j = None if comparacion is None else comparacion.de(id)
+        if comparacion is not None and j is not None:
+            a = comparacion.amplificacion[j]
+            filas_2 = [
+                (
+                    "|M| máx.",
+                    f"{numero(comparacion.primer_orden[j])} → "
+                    f"{numero(comparacion.segundo_orden[j])} kN·m",
+                ),
+                ("Ampl.", "—" if np.isnan(a) else f"×{numero(a, '.3f')}"),
+            ]
+            secciones.append(("Segundo orden · 1.er orden → P-Δ", filas_2))
         return secciones
 
     def _recargar_elementos(self) -> None:
@@ -455,6 +478,7 @@ class PanelResultadosEdificio(QTabWidget):
             finales=t.finales,
             ayudas=t.ayudas,
             sin_signo=t.sin_signo,
+            formatos=t.formatos,
         )
         self.nota.setText(self.sesion.rotulo_resultado())
 
@@ -496,6 +520,25 @@ class PanelResultadosEdificio(QTabWidget):
                     manda = rotulos_comb[mandan[0][1]].corto if mandan else "—"
             finales.append([manda])
         titulos = [*encabezado, *(f"{c.nombre} [{c.unidad}]" for c in columnas)]
+        sin_signo = frozenset(k for k, c in enumerate(columnas) if not c.con_signo)
+        formatos = None
+        comparacion = self._comparacion(lista)
+        if comparacion is not None:
+            # Con P-Δ: cuánto amplifica el |M| máx. de cada elemento al primer orden.
+            ampl = np.array(
+                [
+                    np.nan
+                    if (k := comparacion.de(el["id"])) is None
+                    else comparacion.amplificacion[k]
+                    for el in elementos
+                ]
+            )
+            valores = np.column_stack([valores, ampl])
+            if ayudas is not None:
+                ayudas = np.column_stack([ayudas, np.full(len(elementos), None, dtype=object)])
+            titulos.append("Ampl. |M| P-Δ")
+            sin_signo |= {len(columnas)}
+            formatos = [".2f"] * len(columnas) + [".3f"]
         return _Filas(
             [*titulos, "Gobierna"] if env else titulos,
             textos,
@@ -503,8 +546,18 @@ class PanelResultadosEdificio(QTabWidget):
             finales if env else [],
             [el["id"] for el in elementos],
             ayudas,
-            frozenset(k for k, c in enumerate(columnas) if not c.con_signo),
+            sin_signo,
+            formatos,
         )
+
+    def _comparacion(self, lista: str) -> amplificacion.ComparacionElementos | None:
+        """Con P-Δ, la comparación de ``lista`` con el primer orden en lo que se ve."""
+        datos = self._datos()
+        lineal = self.sesion.primer_orden_edificio()
+        if datos is None or lineal is None:
+            return None
+        mc, _mf, res = datos
+        return amplificacion.elementos(_resumen(mc, lineal, lista), _resumen(mc, res, lista), lista)
 
     def _recargar_nudos(self) -> None:
         datos = self._datos()
@@ -571,6 +624,62 @@ class PanelResultadosEdificio(QTabWidget):
             valores,
             [".3f", ".3f", ".4g", ".4g", ".3g", ".3g"],
             colores=False,
+        )
+
+    def _recargar_segundo_orden(self) -> None:
+        """Pestaña *Segundo orden*: por piso, la deriva en primer orden y con P-Δ, su
+        amplificación y, para comparar, la que estima el índice de estabilidad."""
+        s = self.sesion
+        k = self.indexOf(self.pagina_segundo_orden)
+        self.setTabVisible(k, bool(s.es_edificio and s.segundo_orden))
+        cab = ["Piso", "ΣP [kN]", "Deriva x · 1.er", "Deriva x · P-Δ", "Ampl. x", "1/(1−Qx)"]
+        cab += ["Deriva y · 1.er", "Deriva y · P-Δ", "Ampl. y", "1/(1−Qy)"]
+        res = s.resultados_edificio if s.es_edificio and s.edificio_al_dia else None
+        nombre = s.combinacion
+        if res is None or not res.segundo_orden:
+            self.segundo_orden.poner(cab, [])
+            self.nota_segundo_orden.setText("Sin resultados P-Δ: calculá con F5")
+            return
+        if nombre not in res.combinaciones:
+            self.segundo_orden.poner(cab, [])
+            self.nota_segundo_orden.setText(
+                "Elegí una combinación: un caso suelto es lineal y una envolvente no "
+                "tiene una deriva sola"
+            )
+            return
+        mc = s.modelo_calculo()
+        try:
+            p = amplificacion.pisos(res, nombre)
+            q = amplificacion.estimacion(mc.modelo, mc.casos, nombre, res.factores(nombre))
+        except ValueError:
+            self.segundo_orden.poner(cab, [])
+            self.nota_segundo_orden.setText("El edificio no tiene pisos con diafragma")
+            return
+        mf = ModeloFisico.desde_json(s.fisico)
+        pisos = {nudo: piso for piso, nudo in mc.maestros.items()}
+        nombres = [
+            [mf.elemento("pisos", pisos[int(m)])["nombre"] if int(m) in pisos else f"N{m + 1}"]
+            for m in p["maestro"]
+        ]
+        valores = np.column_stack(
+            [q["carga_vertical"]]
+            + [
+                p[c] if c in p else q[c]
+                for d in "xy"
+                for c in (f"deriva_{d}_1", f"deriva_{d}_2", f"amplificacion_{d}", f"estimada_{d}")
+            ]
+        )
+        self.segundo_orden.poner(
+            cab,
+            nombres,
+            valores,
+            [".0f", ".3g", ".3g", ".3f", ".3f", ".3g", ".3g", ".3f", ".3f"],
+            colores=False,
+        )
+        self.nota_segundo_orden.setText(
+            f"{s.rotulo_resultado()} · {res.iteraciones_pdelta[nombre]} iteraciones · "
+            "1/(1−Q): la amplificación que estima el índice de estabilidad "
+            "(ACI 318-19 §6.6.4.6.2), para comparar"
         )
 
     def _poner_nudos(

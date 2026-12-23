@@ -423,7 +423,8 @@ def test_referencia_del_modulo_edificio_v2():
 
     esperado = _esperado(DATOS / "edificio-v2.nrv")
     doc = formato.abrir(DATOS / "edificio-v2.nrv")
-    assert doc.edificio == esperado["edificio"] and doc.migrado_desde == {"fisico": 5}
+    assert doc.edificio == esperado["edificio"]
+    assert doc.migrado_desde == {"fisico": 5, "edificio": 2}
     p = Proyecto(doc)
     assert list(p.combinaciones_edificio()) == [
         c["nombre"] for c in esperado["edificio"]["combinaciones"]
@@ -583,3 +584,52 @@ def test_referencia_del_modulo_armados():
             [x[1:] for x in ref["verificaciones"]],
             rtol=1e-9,
         )
+
+
+def test_referencia_del_modulo_edificio_v3():
+    # edificio-v3.nrv (#19): el edificio de edificio-v2.nrv con el segundo orden P-Δ
+    # prendido (analisis.segundo_orden). Las combinaciones dan lo mismo con P-Δ y, en
+    # primer orden, lo mismo que la versión 2.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "edificio-v3.nrv")
+    doc = formato.abrir(DATOS / "edificio-v3.nrv")
+    # Se guardó con el módulo fisico 7; desde entonces fisico subió de versión.
+    assert doc.edificio == esperado["edificio"]
+    assert doc.migrado_desde == {"fisico": 7}
+    p = Proyecto(doc)
+    assert p.segundo_orden
+    p.calcular_edificio()
+    r = p.resultados_edificio
+    assert r is not None and r.segundo_orden and r.primer_orden is not None
+    mc = p.modelo_calculo()
+    maestros = list(mc.maestros.values())
+    calculo = esperado["calculo"]
+    assert len(mc.apoyos) == calculo["apoyos"] and mc.n_barras == calculo["barras"]
+    for nombre, v in calculo["segundo_orden"].items():
+        assert r.iteraciones_pdelta[nombre] == v["iteraciones"]
+        np.testing.assert_allclose(
+            r[nombre].reacciones[mc.apoyos], v["reacciones_apoyos"], rtol=1e-9, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            r[nombre].desplazamientos[maestros],
+            v["desplazamientos_maestros"],
+            rtol=1e-9,
+            atol=1e-15,
+        )
+    lineal = _esperado(DATOS / "edificio-v2.nrv")["calculo"]["resultados"]
+    for nombre, v in lineal.items():
+        if nombre in r.primer_orden.combinaciones:
+            np.testing.assert_allclose(
+                r.primer_orden[nombre].reacciones[mc.apoyos],
+                v["reacciones_apoyos"],
+                rtol=1e-9,
+                atol=1e-9,
+            )
+
+
+def test_edificio_v2_se_migra_a_3_sin_cambios():
+    doc = formato.abrir(DATOS / "edificio-v2.nrv")
+    assert doc.migrado_desde["edificio"] == 2
+    assert doc.edificio == _esperado(DATOS / "edificio-v2.nrv")["edificio"]
+    assert not formato.edificio.segundo_orden(doc.edificio)
