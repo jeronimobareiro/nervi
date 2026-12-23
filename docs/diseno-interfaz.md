@@ -245,7 +245,7 @@ Muestra del 28/11/2026 (entrada [2026-11-28-07](bitacora/2026-11-28-07-paneles-a
 ![Ventana con los paneles Asistente de IA y Estructura a la izquierda y Tablas y resultados abajo](img/paneles-acoplables.png)
 
 - **Barras fijas** (`QToolBar` que no se mueven): la superior y la contextual arriba y el riel de menús a la izquierda, fuera del área de los paneles, así los paneles se acoplan entre ellas y la vista.
-- **Barra de dibujo** (`barra_dibujo`, segunda fila): las herramientas y enganches del modo que se ve, en una barra que se mueve con su asa a cualquier borde (a los costados se pone vertical: sus `QBoxLayout` cambian de dirección) o se desacopla.
+- **Barra de dibujo** (`barra_dibujo`, en la fila de la contextual; ver [Barra de dibujo en grupos](#barra-de-dibujo-en-grupos)): las herramientas y enganches del modo que se ve, en una barra que se mueve con su asa a cualquier borde (a los costados se pone vertical: sus `QBoxLayout` cambian de dirección) o se desacopla.
 - **Paneles** (`gui.paneles.crear_panel`): Estructura (izquierda; su título dice *Edificio* en ese modo), Propiedades (izquierda, debajo del árbol; ver *Distribución de fábrica*), Tablas y resultados (abajo, solo debajo de la vista: las esquinas son de los paneles laterales) y Asistente de IA (izquierda, junto al riel, cerrado al empezar). Barra de título propia (`TituloPanel`, fondo `PANEL`): el nombre con el estilo de `titulo_arbol` y dos botones `boton_panel` de 14 px, *Desacoplar* (`desacoplar`, cambia a *Acoplar* cuando flota) y *Cerrar* (`cerrar`). Se arrastra por el título; doble clic desacopla o acopla. Separadores de 1 px en `BORDE`, en `ACENTO` al pasar el mouse.
 - **Ver > Paneles**: una casilla por panel y por la barra de dibujo, *Guardar distribución…* (pide el nombre), *Distribuciones guardadas* (cada una se aplica con un clic, y *Borrar*) y *Restablecer distribución*.
 - **Distribución de fábrica** (Idea 11, pedida el 02/12/2026; desde el 03/12/2026): a la izquierda, junto al riel, una sola columna con el árbol arriba y Propiedades abajo, apilados (no en pestañas), cada uno con su barra de título; Propiedades con algo más de la mitad del alto. El lienzo a la derecha y las tablas debajo del lienzo. Es la de la primera vez y la de *Restablecer distribución*; la versión de distribución pasó a 2, así que quien tenía guardada la de antes (Propiedades a la derecha) abre con esta.
@@ -319,6 +319,18 @@ Muestra aprobada el 28/11/2026 (entrada [2026-11-28-09](bitacora/2026-11-28-09-b
 - **Windows**: la ventana conserva el estilo de ventana con marco y solo se le quita el área que dibujaba el sistema (`WM_NCCALCSIZE`); `WM_NCHITTEST` le dice qué es barra (`HTCAPTION`), borde o *Maximizar* (`HTMAXBUTTON`, para el menú de distribuciones de Snap en Windows 11). Así siguen Snap, Win + flechas, la sombra, las esquinas redondeadas y las animaciones.
 - **Linux** (X11 y Wayland): ventana sin marco con un margen de 5 px y una línea de 1 px en `BORDE_FUERTE`; el arrastre y el redimensionado los hace el gestor de ventanas (`startSystemMove`, `startSystemResize`).
 - *Preferencias › Apariencia › Barra de título* vuelve a la del sistema operativo (se aplica al volver a abrir Nervi).
+
+### Barra de dibujo en grupos
+
+Aprobado con maqueta el 22/12/2026 (`nervi.gui.barra`).
+
+- **Una sola fila** con la barra contextual: el lienzo gana el alto de la segunda.
+- **Grupos con sentido de obra**, sin fondo y separados por una línea de 1 px (`linea_barra`): Seleccionar, *Elementos*, *Generar*, *Editar*, enganches y Orto.
+- **El piso es un solo control** (`piso`): bajar, lista con el nivel y subir, dentro de un mismo borde. Al lado, el gestor de plantas.
+- **Los enganches muestran su resumen** («Extremos, Medio +7») si hay lugar.
+- **Con menos lugar se pliega de a un paso** (`barra.NIVELES`): se va el resumen, *Editar* pasa a desplegable, después *Elementos*; si ni así entra, la barra baja a una fila propia. Vuelve sola al agrandar.
+- **Un grupo plegado** (`plegable`) muestra el ícono de la herramienta marcada; sin ninguna, el del grupo.
+- La barra se sigue pudiendo mover a un costado o soltar; ahí va abierta y sin resumen.
 
 ### Ventana angosta o baja
 

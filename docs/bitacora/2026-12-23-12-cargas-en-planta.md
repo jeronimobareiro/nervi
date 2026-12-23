@@ -30,7 +30,7 @@ Cargas lineales y en zonas sobre la losa, dibujadas en la planta del edificio en
 - Criterio de reparto (aprobado): sobre una viga o un muro la carga va entera a él; sobre una losa, cada punto va al borde apoyado más cercano, la misma regla que la losa. Por eso un tabique perpendicular a un borde llega como fuerza y no como carga repartida.
 - En la etapa Cargas, Supr y la ventana de elección solo actúan sobre las cargas en planta, para que la geometría se cambie solo en Modelo.
 - Lo que no llega a ningún apoyo se muestra en el rótulo de la carga y en Propiedades en `negativo`, como la losa que no se reparte. Jerónimo le dio el visto bueno el 23/12/2026 (P9) y quedó registrado en la tabla de avisos (`docs/interfaz.md` §3.1).
-- El PR se armó sobre `main` sin los parches de usabilidad que todavía se procesan; si llegan antes, la barra de dibujo en grupos (`GRUPOS_EDIFICIO`) tiene que sumar el grupo *Cargas* como en la maqueta.
+- La barra de dibujo en grupos (`GRUPOS_EDIFICIO`, entrada 2026-12-22-14) llegó a `main` antes de unir este trabajo: las tres herramientas van en el grupo *Cargas*, que se ve solo en Cargas junto a Seleccionar y Borrar, como en la maqueta.
 
 ## Documentación actualizada
 
