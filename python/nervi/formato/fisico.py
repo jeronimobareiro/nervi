@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 7).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 8).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
@@ -16,7 +16,9 @@ los muros (``empuje``). La versión 6 suma la lista ``huecos``: aberturas en las
 losas de un piso (issue #148). La versión 7 suma el punto fijo de las columnas
 (``fijo``): el centro, el centro de una cara o una esquina de la sección, que es el
 punto que marca ``punto`` y que se mantiene al cambiar la sección o el ángulo (issue
-#144). Es independiente de
+#144). La versión 8 suma la lista ``cargas``: cargas puntuales, lineales y en zonas
+dibujadas en la planta de un piso, que se reparten a vigas y muros (U19, issue #78).
+Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
 
@@ -55,6 +57,7 @@ LISTAS = (
     "losas",
     "muros",
     "huecos",
+    "cargas",
 )
 
 # lista -> (claves obligatorias, claves opcionales)
@@ -92,7 +95,17 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("nombre", "apoyo", "resortes", "empuje"),
     ),
     "huecos": (("id", "piso", "contorno"), ("nombre",)),
+    "cargas": (
+        ("id", "piso", "caso", "valor"),
+        ("nombre", "punto", "p1", "p2", "contorno", "valor_fin"),
+    ),
 }
+#: Cargas en planta (versión 8, U19): la forma sale de la geometría que tienen.
+#: ``punto`` es una fuerza ``valor`` en kN; ``p1`` y ``p2``, una carga lineal de
+#: ``valor`` kN/m en ``p1`` a ``valor_fin`` en ``p2`` (si falta, uniforme); ``contorno``,
+#: una carga de ``valor`` kN/m² sobre el polígono. ``caso`` es uno de
+#: :data:`CARGAS_SUPERFICIE`. Hacia abajo, sin valores negativos.
+FORMAS_CARGA = {"puntual": ("punto",), "lineal": ("p1", "p2"), "zona": ("contorno",)}
 #: Vínculo con la fundación de una columna o un muro que arranca en la base (versión
 #: 3): ``empotrado`` (por omisión) restringe los seis GDL, ``articulado`` las tres
 #: traslaciones y ``elastico`` pone resortes con las rigideces de ``resortes``.
@@ -436,6 +449,37 @@ def _datos_columna(el: dict, ctx: _Contexto, ruta: str) -> None:
             vistos.add(t["piso"])
 
 
+def forma_carga(el: dict) -> str:
+    """``"puntual"``, ``"lineal"`` o ``"zona"``, según la geometría de la carga."""
+    for forma, claves in FORMAS_CARGA.items():
+        if claves[0] in el:
+            return forma
+    raise KeyError("la carga no tiene punto, p1 y p2 ni contorno")
+
+
+def _validar_carga(el: dict, ctx: _Contexto, ruta: str) -> None:
+    _referencia(el, "piso", ctx.ids["pisos"], "el piso", ruta)
+    if el["caso"] not in CARGAS_SUPERFICIE:
+        raise _err(f"tiene que ser uno de {CARGAS_SUPERFICIE}", f"{ruta}.caso")
+    geometria = [c for c in ("punto", "p1", "p2", "contorno") if c in el]
+    formas = [f for f, claves in FORMAS_CARGA.items() if sorted(claves) == sorted(geometria)]
+    if not formas:
+        raise _err("tiene que tener 'punto', 'p1' y 'p2', o 'contorno' (una sola forma)", ruta)
+    forma = formas[0]
+    if forma == "puntual":
+        _punto(el["punto"], f"{ruta}.punto")
+    elif forma == "lineal":
+        if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):
+            raise _err("tiene que ser distinto de p1", f"{ruta}.p2")
+    else:
+        _contorno(el["contorno"], f"{ruta}.contorno")
+    if "valor_fin" in el and forma != "lineal":
+        raise _err("solo una carga lineal tiene valor al final", f"{ruta}.valor_fin")
+    for clave in ("valor", "valor_fin"):
+        if clave in el and _numero(el, clave, ruta) < 0:
+            raise _err("no puede ser negativa", f"{ruta}.{clave}")
+
+
 def dimensiones(seccion: dict) -> tuple[float, float]:
     """Ancho ``b`` y alto ``h`` de una sección en mm; en una circular, el diámetro dos
     veces (el cuadrado circunscrito)."""
@@ -562,6 +606,8 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
                     "(unilos en un solo hueco)",
                     f"{ruta}.contorno",
                 )
+    elif lista == "cargas":
+        _validar_carga(el, ctx, ruta)
     elif lista == "muros":
         if _punto(el["p1"], f"{ruta}.p1") == _punto(el["p2"], f"{ruta}.p2"):
             raise _err("tiene que ser distinto de p1", f"{ruta}.p2")

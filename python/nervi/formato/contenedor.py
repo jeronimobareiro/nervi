@@ -74,7 +74,7 @@ MODULOS: dict[str, Modulo] = {
     # extremos de vigas y columnas (C4). Migración en migraciones.py.
     # Versión 5: casos Lr, S, W y H (techo, nieve, viento por piso y empuje en muros, #150).
     # Versión 6: huecos en las losas de un piso (#148).
-    "fisico": Modulo("fisico", 7, (_fisico.MIEMBRO,), requerido=False),
+    "fisico": Modulo("fisico", 8, (_fisico.MIEMBRO,), requerido=False),
     # Cálculo del edificio (C4): combinaciones propias y datos del análisis modal del
     # modelo generado. Solo si el proyecto los tiene.
     # Versión 2: las combinaciones y la masa admiten los casos Lr, S, H, Wx y Wy (#150).

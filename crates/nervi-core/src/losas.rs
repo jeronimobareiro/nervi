@@ -51,6 +51,8 @@ use rayon::prelude::*;
 use crate::error::ErrorNervi;
 use crate::huecos::{self, HuecoTriangulado};
 
+pub mod cargas;
+
 /// Losa a repartir: contorno en planta (polígono simple, sin repetir el primer
 /// punto) y el grupo (piso) al que pertenece. Solo la apoyan los apoyos del mismo
 /// grupo.
@@ -143,23 +145,23 @@ pub struct Reparto {
     pub area_huecos: Vec<f64>,
 }
 
-type P2 = [f64; 2];
+pub(crate) type P2 = [f64; 2];
 /// Tramo `[lo, hi]` de un lado con el índice del apoyo que lo cubre.
-type Tramo = (f64, f64, usize);
+pub(crate) type Tramo = (f64, f64, usize);
 
-fn resta(a: P2, b: P2) -> P2 {
+pub(crate) fn resta(a: P2, b: P2) -> P2 {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn punto(a: P2, b: P2) -> f64 {
+pub(crate) fn punto(a: P2, b: P2) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-fn cruz(a: P2, b: P2) -> f64 {
+pub(crate) fn cruz(a: P2, b: P2) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 
-fn area_con_signo(p: &[P2]) -> f64 {
+pub(crate) fn area_con_signo(p: &[P2]) -> f64 {
     let n = p.len();
     0.5 * (0..n).map(|k| cruz(p[k], p[(k + 1) % n])).sum::<f64>()
 }
@@ -167,15 +169,15 @@ fn area_con_signo(p: &[P2]) -> f64 {
 /// Recta de un lado: origen, dirección unitaria, normal unitaria hacia la
 /// izquierda (el interior en un contorno antihorario) y largo.
 #[derive(Clone, Copy)]
-struct Lado {
-    o: P2,
-    u: P2,
-    n: P2,
-    largo: f64,
+pub(crate) struct Lado {
+    pub(crate) o: P2,
+    pub(crate) u: P2,
+    pub(crate) n: P2,
+    pub(crate) largo: f64,
 }
 
 impl Lado {
-    fn new(a: P2, b: P2) -> Lado {
+    pub(crate) fn new(a: P2, b: P2) -> Lado {
         let d = resta(b, a);
         let largo = d[0].hypot(d[1]);
         let u = [d[0] / largo, d[1] / largo];
@@ -186,19 +188,19 @@ impl Lado {
             largo,
         }
     }
-    fn s(&self, p: P2) -> f64 {
+    pub(crate) fn s(&self, p: P2) -> f64 {
         punto(resta(p, self.o), self.u)
     }
-    fn t(&self, p: P2) -> f64 {
+    pub(crate) fn t(&self, p: P2) -> f64 {
         punto(resta(p, self.o), self.n)
     }
-    fn en(&self, s: f64) -> P2 {
+    pub(crate) fn en(&self, s: f64) -> P2 {
         [self.o[0] + s * self.u[0], self.o[1] + s * self.u[1]]
     }
 }
 
 /// Recorta un polígono convexo con el semiplano `g(p) ≤ 0`, `g` afín.
-fn recortar(poligono: &[P2], g: impl Fn(P2) -> f64) -> Vec<P2> {
+pub(crate) fn recortar(poligono: &[P2], g: impl Fn(P2) -> f64) -> Vec<P2> {
     let n = poligono.len();
     let mut salida = Vec::with_capacity(n + 1);
     for k in 0..n {
@@ -337,7 +339,7 @@ struct Salida {
 /// coordenadas `(s, t)` del borde) en las abscisas `sa` y `sb`, tomado de los dos
 /// lados que cruza la perpendicular por el medio del intervalo (valores laterales
 /// exactos). Fuera del polígono el ancho es 0.
-fn anchos(st: &[P2], sa: f64, sb: f64) -> (f64, f64) {
+pub(crate) fn anchos(st: &[P2], sa: f64, sb: f64) -> (f64, f64) {
     let medio = 0.5 * (sa + sb);
     let m = st.len();
     let mut ta = (f64::INFINITY, f64::NEG_INFINITY);
@@ -352,6 +354,101 @@ fn anchos(st: &[P2], sa: f64, sb: f64) -> (f64, f64) {
         }
     }
     ((ta.1 - ta.0).max(0.0), (tb.1 - tb.0).max(0.0))
+}
+
+/// Zona tributaria de un borde apoyado de una losa, con lo necesario para pasar un
+/// punto de la zona a su apoyo.
+pub(crate) struct ZonaBorde {
+    pub(crate) lado: Lado,
+    /// Tramos del borde con el apoyo que los cubre.
+    pub(crate) tramos: Vec<Tramo>,
+    /// Polígono convexo antihorario de la zona.
+    pub(crate) zona: Vec<P2>,
+}
+
+/// Zonas tributarias de los bordes apoyados de una losa. `None` si la losa no se
+/// reparte (los avisos dicen por qué); los avisos de bordes apoyados en parte se
+/// agregan aunque la losa se reparta.
+pub(crate) fn zonas_losa(
+    indice: usize,
+    losa: &LosaReparto,
+    apoyos: &[(usize, &ApoyoReparto)],
+    tol: f64,
+    avisos: &mut Vec<Aviso>,
+) -> Option<Vec<ZonaBorde>> {
+    let aviso = |lado, motivo| Aviso {
+        losa: indice,
+        lado,
+        motivo,
+    };
+    let (vertices, origen) = normalizar(&losa.contorno, tol);
+    let n = vertices.len();
+    let lados: Vec<Lado> = (0..n)
+        .map(|k| Lado::new(vertices[k], vertices[(k + 1) % n]))
+        .collect();
+    if n < 3 || (0..n).any(|k| cruz(lados[k].u, lados[(k + 1) % n].u) < 0.0) {
+        avisos.push(aviso(None, Motivo::NoConvexa));
+        return None;
+    }
+    let mut apoyados: Vec<(usize, Vec<Tramo>)> = Vec::new();
+    for (k, lado) in lados.iter().enumerate() {
+        match cobertura(lado, apoyos, tol) {
+            (Some(tramos), _) => apoyados.push((k, tramos)),
+            (None, true) => avisos.push(aviso(Some(origen[k]), Motivo::BordeParcial)),
+            (None, false) => {}
+        }
+    }
+    if apoyados.is_empty() {
+        avisos.push(aviso(None, Motivo::SinApoyos));
+        return None;
+    }
+    let mut zonas = Vec::with_capacity(apoyados.len());
+    for (e, tramos) in &apoyados {
+        let le = lados[*e];
+        let mut zona = vertices.clone();
+        for (f, _) in &apoyados {
+            if f != e {
+                let lf = lados[*f];
+                zona = recortar(&zona, |p| le.t(p) - lf.t(p));
+            }
+        }
+        if zona.len() < 3 || area_con_signo(&zona) <= 0.0 {
+            continue; // zona vacía: el borde no recibe carga
+        }
+        let smin = zona.iter().map(|&p| le.s(p)).fold(f64::INFINITY, f64::min);
+        let smax = zona
+            .iter()
+            .map(|&p| le.s(p))
+            .fold(f64::NEG_INFINITY, f64::max);
+        if smin < -tol || smax > le.largo + tol {
+            avisos.push(aviso(Some(origen[*e]), Motivo::FueraDelBorde));
+            return None;
+        }
+        zonas.push(ZonaBorde {
+            lado: le,
+            tramos: tramos.clone(),
+            zona,
+        });
+    }
+    Some(zonas)
+}
+
+/// Apoyo y abscisa en el apoyo (desde su `p1`) del punto de abscisa `s` del borde
+/// de la zona. `None` solo si `k` no está entre los `apoyos` (no pasa: los tramos se
+/// armaron con ellos).
+pub(crate) fn a_apoyo(
+    z: &ZonaBorde,
+    apoyos: &[(usize, &ApoyoReparto)],
+    s: f64,
+) -> Option<(usize, Lado)> {
+    let en_lado = s.clamp(0.0, z.lado.largo);
+    let &(_, _, k) = z
+        .tramos
+        .iter()
+        .find(|t| t.0 <= en_lado && en_lado <= t.1)
+        .unwrap_or(&z.tramos[z.tramos.len() - 1]);
+    let &(_, ap) = apoyos.iter().find(|x| x.0 == k)?;
+    Some((k, Lado::new(ap.p1, ap.p2)))
 }
 
 fn repartir_losa(
@@ -377,58 +474,17 @@ fn repartir_losa(
     if !huecos.is_empty() {
         salida.area_huecos = huecos::area_quitada(&losa.contorno, huecos.iter().copied());
     }
-    let aviso = |lado, motivo| Aviso {
-        losa: indice,
-        lado,
-        motivo,
+    let Some(zonas) = zonas_losa(indice, losa, apoyos, tol, &mut salida.avisos) else {
+        return salida;
     };
-    let (vertices, origen) = normalizar(&losa.contorno, tol);
-    let n = vertices.len();
-    let lados: Vec<Lado> = (0..n)
-        .map(|k| Lado::new(vertices[k], vertices[(k + 1) % n]))
-        .collect();
-    if n < 3 || (0..n).any(|k| cruz(lados[k].u, lados[(k + 1) % n].u) < 0.0) {
-        salida.avisos.push(aviso(None, Motivo::NoConvexa));
-        return salida;
-    }
-    let mut apoyados: Vec<(usize, Vec<Tramo>)> = Vec::new();
-    for (k, lado) in lados.iter().enumerate() {
-        match cobertura(lado, apoyos, tol) {
-            (Some(tramos), _) => apoyados.push((k, tramos)),
-            (None, true) => salida
-                .avisos
-                .push(aviso(Some(origen[k]), Motivo::BordeParcial)),
-            (None, false) => {}
-        }
-    }
-    if apoyados.is_empty() {
-        salida.avisos.push(aviso(None, Motivo::SinApoyos));
-        return salida;
-    }
     let mut piezas = Vec::new();
     let mut regiones = Vec::new();
-    for (e, tramos) in &apoyados {
-        let le = lados[*e];
-        let mut zona = vertices.clone();
-        for (f, _) in &apoyados {
-            if f != e {
-                let lf = lados[*f];
-                zona = recortar(&zona, |p| le.t(p) - lf.t(p));
-            }
-        }
-        if zona.len() < 3 || area_con_signo(&zona) <= 0.0 {
-            continue; // zona vacía: el borde no recibe carga
-        }
+    for z in &zonas {
+        let (le, tramos, zona) = (z.lado, &z.tramos, &z.zona);
         // Coordenadas (s, t) de la zona respecto del borde.
         let st: Vec<P2> = zona.iter().map(|&p| [le.s(p), le.t(p)]).collect();
         let smin = st.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min);
         let smax = st.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max);
-        if smin < -tol || smax > le.largo + tol {
-            salida
-                .avisos
-                .push(aviso(Some(origen[*e]), Motivo::FueraDelBorde));
-            return salida;
-        }
         let mut cortes: Vec<f64> = st.iter().map(|q| q[0]).collect();
         for &(lo, hi, _) in tramos {
             for x in [lo, hi] {
@@ -440,14 +496,14 @@ fn repartir_losa(
         // Partes de la zona dentro de los huecos, en coordenadas del borde. Solo las
         // que tienen área: sin huecos que la toquen, la zona se reparte igual que si
         // el piso no tuviera huecos.
-        let caja_zona = huecos::caja(&zona);
+        let caja_zona = huecos::caja(zona);
         let mut en_huecos: Vec<Vec<P2>> = Vec::new();
         for h in huecos
             .iter()
             .filter(|h| huecos::cajas_se_tocan(&caja_zona, &h.caja))
         {
             for t in &h.triangulos {
-                let r = huecos::dentro_de_triangulo(&zona, t);
+                let r = huecos::dentro_de_triangulo(zona, t);
                 if r.len() >= 3 && area_con_signo(&r).abs() > tol * tol {
                     let rst: Vec<P2> = r.iter().map(|&p| [le.s(p), le.t(p)]).collect();
                     for q in &rst {
@@ -479,43 +535,17 @@ fn repartir_losa(
                     continue; // el tramo cae entero dentro de un hueco
                 }
             }
-            let en_lado = medio.clamp(0.0, le.largo);
-            let &(_, _, k) = tramos
-                .iter()
-                .find(|t| t.0 <= en_lado && en_lado <= t.1)
-                .unwrap_or(&tramos[tramos.len() - 1]);
-            // `k` sale de los tramos, que se armaron con estos mismos `apoyos`.
-            let Some(&(_, ap)) = apoyos.iter().find(|x| x.0 == k) else {
+            let Some((k, la)) = a_apoyo(z, apoyos, medio) else {
                 continue;
             };
             // Abscisas en el apoyo, desde su p1.
-            let la = Lado::new(ap.p1, ap.p2);
             let (a, b) = (la.s(le.en(sa)), la.s(le.en(sb)));
-            let pieza = if a <= b {
-                Pieza {
-                    losa: indice,
-                    apoyo: k,
-                    a,
-                    b,
-                    ancho_a,
-                    ancho_b,
-                }
-            } else {
-                Pieza {
-                    losa: indice,
-                    apoyo: k,
-                    a: b,
-                    b: a,
-                    ancho_a: ancho_b,
-                    ancho_b: ancho_a,
-                }
-            };
-            piezas.push(pieza);
+            piezas.push(pieza_ordenada(indice, k, a, b, ancho_a, ancho_b));
         }
         regiones.push(Region {
             losa: indice,
             apoyos: tramos.iter().map(|t| t.2).collect(),
-            poligono: zona,
+            poligono: zona.clone(),
         });
     }
     salida.piezas = piezas;
@@ -524,24 +554,37 @@ fn repartir_losa(
     salida
 }
 
-/// Reparte las losas a sus apoyos. `tol` es la tolerancia geométrica (en unidades
-/// de longitud) con la que un apoyo se considera sobre un borde y un vértice
-/// alineado con sus vecinos; no afecta la exactitud del reparto.
-pub fn repartir(
-    losas: &[LosaReparto],
-    apoyos: &[ApoyoReparto],
-    tol: f64,
-) -> Result<Reparto, ErrorNervi> {
-    repartir_con_huecos(losas, apoyos, &[], tol)
+/// Pieza con `a ≤ b` (si el borde y el apoyo van en sentidos opuestos, se invierte).
+fn pieza_ordenada(losa: usize, apoyo: usize, a: f64, b: f64, ancho_a: f64, ancho_b: f64) -> Pieza {
+    if a <= b {
+        Pieza {
+            losa,
+            apoyo,
+            a,
+            b,
+            ancho_a,
+            ancho_b,
+        }
+    } else {
+        Pieza {
+            losa,
+            apoyo,
+            a: b,
+            b: a,
+            ancho_a: ancho_b,
+            ancho_b: ancho_a,
+        }
+    }
 }
 
-/// Como [`repartir`], descontando los `huecos` de cada piso de las losas que tocan.
-pub fn repartir_con_huecos(
+/// Comprueba los datos del reparto: tolerancia positiva, losas y huecos con área y
+/// apoyos que son segmentos.
+pub(crate) fn validar(
     losas: &[LosaReparto],
     apoyos: &[ApoyoReparto],
     huecos: &[HuecoReparto],
     tol: f64,
-) -> Result<Reparto, ErrorNervi> {
+) -> Result<(), ErrorNervi> {
     if !(tol.is_finite() && tol > 0.0) {
         return Err(ErrorNervi::ModeloInvalido(
             "la tolerancia del reparto tiene que ser positiva".into(),
@@ -581,6 +624,28 @@ pub fn repartir_con_huecos(
             )));
         }
     }
+    Ok(())
+}
+
+/// Reparte las losas a sus apoyos. `tol` es la tolerancia geométrica (en unidades
+/// de longitud) con la que un apoyo se considera sobre un borde y un vértice
+/// alineado con sus vecinos; no afecta la exactitud del reparto.
+pub fn repartir(
+    losas: &[LosaReparto],
+    apoyos: &[ApoyoReparto],
+    tol: f64,
+) -> Result<Reparto, ErrorNervi> {
+    repartir_con_huecos(losas, apoyos, &[], tol)
+}
+
+/// Como [`repartir`], descontando los `huecos` de cada piso de las losas que tocan.
+pub fn repartir_con_huecos(
+    losas: &[LosaReparto],
+    apoyos: &[ApoyoReparto],
+    huecos: &[HuecoReparto],
+    tol: f64,
+) -> Result<Reparto, ErrorNervi> {
+    validar(losas, apoyos, huecos, tol)?;
     let mut por_grupo: HashMap<usize, Vec<(usize, &ApoyoReparto)>> = HashMap::new();
     for (k, a) in apoyos.iter().enumerate() {
         por_grupo.entry(a.grupo).or_default().push((k, a));
