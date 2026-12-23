@@ -209,3 +209,16 @@ def test_viga_muestra_la_fuerza_que_recibe(ventana):
     diagrama = v.prop_edificio.findChild(edificio.DiagramaCarga)
     assert diagrama.fuerzas == [(pytest.approx(2.5), pytest.approx(20.0))]
     diagrama.grab()
+
+
+def test_lo_que_no_llega_a_ningun_apoyo_se_ve(ventana):
+    v = ventana
+    v.ir_a_etapa(etapas.CARGAS)
+    # Medio tabique sale de la planta: 3 m x 4 kN/m sin apoyo.
+    v.edificio.aplicar(
+        lambda mf: mf.agregar_carga(2, "permanente", 4.0, p1=(-3.0, 2.0), p2=(3.0, 2.0)), "L"
+    )
+    v.edificio.elegir("cargas", 1)
+    textos = _textos(v.prop_edificio)
+    assert "Sin apoyo" in textos and "12,0 kN" in textos
+    v.planta.grab()

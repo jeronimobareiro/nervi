@@ -180,7 +180,7 @@ La interfaz sigue al motor: cada etapa (*Modelo › Cargas › Cálculo › Dime
 | U16 | Sismo y viento según norma en la ventana | Cargas | C11 | 2.º sem 2027 |
 | U17 | IA: complementos y conexión con la IA de cada uno, con opción local gratuita (etapas 7 y 8 de la línea transversal) | Transversal | — | 2.º sem 2027 |
 | U18 | Idea 6, partes madera y mixta | Modelo | C16 (mixta); la madera no está en esta hoja de ruta | 2028 o a decidir |
-| U19 | Cargas puntuales, repartidas y lineales en losa del edificio, en la etapa Cargas y en la planta que se ve, nivel por nivel (pedido del 03/12/2026, registrado en la [guía de interfaz](interfaz.md) §2) | Cargas | Cargas sobre elementos del modelo físico, en el `.nrv` y en el modelo generado (Rust); con C4 | feb – mar 2027 |
+| U19 | 🚧 Cargas puntuales, repartidas y lineales en losa del edificio, en la etapa Cargas y en la planta que se ve, nivel por nivel (pedido del 03/12/2026, registrado en la [guía de interfaz](interfaz.md) §2). Hecho el 23/12/2026 (entrada 2026-12-23-12): cargas puntuales, lineales y en zonas dibujadas en la planta, en el modelo físico y el `.nrv` (`fisico` 8), repartidas a vigas y muros en Rust y llevadas al modelo generado; faltan las cargas sobre columnas | Cargas | Cargas sobre elementos del modelo físico, en el `.nrv` y en el modelo generado (Rust); con C4 | feb – mar 2027 |
 
 ### Ideas de la bitácora de ideas
 
@@ -326,7 +326,7 @@ Desde noviembre de 2026 la interfaz es una **vía paralela**: `nervi.gui` (PySid
 |:-:|---|---|---|---|
 | ⬜  [#32](https://github.com/jeronimobareiro/nervi/issues/32) | Elemento de lámina para losas y muros | T | motor |
 | ⬜  [#77](https://github.com/jeronimobareiro/nervi/issues/77) | Mallado de losas y muros y unión con el pórtico espacial | T | motor |
-| 🚧  [#78](https://github.com/jeronimobareiro/nervi/issues/78) | Cargas de superficie en losas y su reparto (cargas por planta y reparto a vigas y muros por áreas tributarias hechos, en Rust y en la interfaz; faltan cargas en zonas y lineales sobre la losa y el camino con losas malladas) | PA | motor |
+| 🚧  [#78](https://github.com/jeronimobareiro/nervi/issues/78) | Cargas de superficie en losas y su reparto (cargas por planta y reparto a vigas y muros por áreas tributarias hechos, en Rust y en la interfaz; cargas puntuales, lineales y en zonas sobre la losa hechas el 23/12/2026 con U19; falta el camino con losas malladas) | PA | motor |
 
 ### Fase 7 · Del plano de arquitectura al modelo
 

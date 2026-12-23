@@ -597,6 +597,14 @@ def _dist_segmento(p, a, b) -> float:
     return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
 
 
+def _borde(elegida: bool, sin_apoyo: float) -> QColor | None:
+    """Borde del rótulo de una carga en planta: ``negativo`` si una parte no llega a
+    ningún apoyo, el acento si está elegida y, si no, el de siempre."""
+    if sin_apoyo:
+        return QColor(estilo.NEGATIVO)
+    return QColor(estilo.ACENTO) if elegida else None
+
+
 def _sobre_eje(a, b, ejes, tol: float) -> bool:
     """Si el segmento ``a``-``b`` va sobre el eje de alguno de ``ejes`` (vigas o muros):
     sus dos puntas a menos de ``tol`` del mismo eje."""
@@ -775,7 +783,7 @@ class PlantaEdificio(Navegable, QWidget):
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
         if reparto is not None:
-            self._cargas_planta(p, t, en["cargas"], elegido)
+            self._cargas_planta(p, t, en["cargas"], elegido, reparto)
         if not self.estado.cargas_visibles:
             self._rotulas(p, t, mf, piso, en)
             self._vinculos(p, t, mf, piso, en)
@@ -978,12 +986,15 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DashLine))
             p.drawPolygon(poli)
 
-    def _cargas_planta(self, p: QPainter, t, cargas: list[dict], elegido) -> None:
+    def _cargas_planta(
+        self, p: QPainter, t, cargas: list[dict], elegido, reparto: RepartoCargas
+    ) -> None:
         """Cargas en planta (U19) con la convención de los planos de cargas (P10): la
         zona rayada con su valor, la carga lineal sobre una losa como línea doble (un
         tabique) y sobre una viga o un muro como banda de flechas del lado de afuera, y
         la puntual como círculo con cruz (fuerza que entra en la planta). La elegida va
-        en el acento, con sus vértices."""
+        en el acento, con sus vértices. Si una parte no llega a ningún apoyo, el rótulo
+        lo dice en ``negativo``, como la losa que no se reparte."""
         if not cargas:
             return
         mf = self.estado.modelo()
@@ -1002,6 +1013,9 @@ class PlantaEdificio(Navegable, QWidget):
             sel = ("cargas", c["id"]) in elegido
             color = QColor(estilo.ACENTO if sel else estilo.TEXTO)
             rotulo = f"{nombre_carga(c)} · {SIMBOLO_CASO[c['caso']]} {texto_valor(c)}"
+            sin = reparto.sin_repartir.get(c["id"], 0.0)
+            if sin:
+                rotulo += f" · sin apoyo {_kn(sin)} kN"
             forma = forma_carga(c)
             vertices: list[QPointF] = []
             if forma == "zona":
@@ -1030,7 +1044,7 @@ class PlantaEdificio(Navegable, QWidget):
                     sum(q.x() for q in vertices) / len(vertices),
                     sum(q.y() for q in vertices) / len(vertices),
                 )
-                _rotulo(p, medio, rotulo, f, color if sel else None)
+                _rotulo(p, medio, rotulo, f, _borde(sel, sin))
             elif forma == "lineal":
                 a, b = t.a_pantalla(*c["p1"]), t.a_pantalla(*c["p2"])
                 vertices = [a, b]
@@ -1052,13 +1066,13 @@ class PlantaEdificio(Navegable, QWidget):
                     for k in range(pasos + 1):
                         o = a + (b - a) * (k / pasos)
                         _flecha(p, o + n * lejos, o + n * cerca, color, 1.0, 5)
-                    _rotulo(p, (a + b) / 2 + n * (lejos + 14), rotulo, f, color if sel else None)
+                    _rotulo(p, (a + b) / 2 + n * (lejos + 14), rotulo, f, _borde(sel, sin))
                 else:
                     # Sobre la losa: línea doble, como un tabique en los planos.
                     p.setPen(QPen(color, 1.3))
                     for d in (-3.0, 3.0):
                         p.drawLine(a + n * d, b + n * d)
-                    _rotulo(p, (a + b) / 2 + n * 16, rotulo, f, color if sel else None)
+                    _rotulo(p, (a + b) / 2 + n * 16, rotulo, f, _borde(sel, sin))
             else:
                 q = t.a_pantalla(*c["punto"])
                 vertices = [q]
@@ -1068,7 +1082,7 @@ class PlantaEdificio(Navegable, QWidget):
                 p.drawLine(q + QPointF(-5, -5), q + QPointF(5, 5))
                 p.drawLine(q + QPointF(-5, 5), q + QPointF(5, -5))
                 ancho = QFontMetricsF(f).horizontalAdvance(rotulo)
-                _rotulo(p, q + QPointF(ancho / 2 + 16, 18), rotulo, f, color if sel else None)
+                _rotulo(p, q + QPointF(ancho / 2 + 16, 18), rotulo, f, _borde(sel, sin))
             if sel:
                 p.setPen(QPen(QColor(estilo.ACENTO), 1.2))
                 p.setBrush(QColor(estilo.PANEL))
@@ -2980,27 +2994,28 @@ class PropiedadesEdificio(QWidget):
             self.form.addRow(
                 nombre_elemento(lista, mf.elemento(lista, id)), _a_la_derecha(f"{_kn(fuerza)} kN")
             )
-        if not recibe:
-            self.form.addRow(QLabel("No llega a ninguna viga ni muro.", objectName="tenue"))
         sin = r.sin_repartir.get(carga["id"], 0.0)
         if sin:
-            # Aviso en Propiedades, el lugar de los avisos del elemento elegido
-            # (docs/interfaz.md §3.1).
+            # Lo que no llega a ningún apoyo es un renglón más de la lista, en negativo,
+            # como el rótulo de la planta.
             aviso = next((a for a in r.avisos_cargas if a.carga == carga["id"]), None)
             donde = (
-                "cae en una losa que no se reparte"
+                "Cae en una losa que no se reparte"
                 if aviso is not None and aviso.motivo == "losa_sin_repartir"
-                else "cae fuera de las losas o en un hueco"
+                else "Cae fuera de las losas o en un hueco"
             )
-            self.mostrar_error(
-                f"Parte de la carga {donde}: {_kn(sin)} kN no llegan a ningún apoyo."
-            )
+            etiqueta = QLabel("Sin apoyo")
+            etiqueta.setToolTip(donde)
+            valor = _a_la_derecha(f"{_kn(sin)} kN")
+            for e in (etiqueta, *valor.findChildren(QLabel)):
+                e.setStyleSheet(f"color: {estilo.NEGATIVO};")
+            self.form.addRow(etiqueta, valor)
         etiqueta = QLabel("<b>Total</b>")
         self.form.addRow(etiqueta, _a_la_derecha(f"<b>{_kn(math.fsum(recibe.values()))} kN</b>"))
         if editable:
             self.lbl_nota.setText(
-                "Equilibrio exacto: lo que reciben las vigas y los muros es la resultante. "
-                "Los cambios se deshacen con Ctrl+Z."
+                "Equilibrio exacto: lo que reciben las vigas y los muros, más lo que no "
+                "llega a ningún apoyo, es la resultante. Los cambios se deshacen con Ctrl+Z."
             )
         else:
             self.lbl_nota.setText("Las cargas en planta se cambian en la etapa Cargas.")

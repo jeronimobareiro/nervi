@@ -250,7 +250,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 
 # Reparto de losas (`repartir_losas`)
 
-Reparte las losas del modelo físico a sus vigas y muros por áreas tributarias (issue #78, `nervi_core::losas`). Contrato propio, `VERSION_CONTRATO_LOSAS = 2`, que se versiona aparte de los demás. Lo usa `nervi.reparto`; no es API pública. Método, fuentes y lo que todavía no se reparte en la documentación del módulo de Rust.
+Reparte las losas del modelo físico a sus vigas y muros por áreas tributarias (issue #78, `nervi_core::losas`). Contrato propio, `VERSION_CONTRATO_LOSAS = 3`, que se versiona aparte de los demás. Lo usa `nervi.reparto`; no es API pública. Método, fuentes y lo que todavía no se reparte en la documentación del módulo de Rust.
 
 ## Entrada
 
@@ -289,10 +289,35 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 |---|---|
 | 1 | Versión inicial: reparto por áreas tributarias en losas convexas. |
 | 2 | Huecos (#148): entradas `huecos`, `inicio_huecos` y `grupos_huecos` y salida `area_huecos`; a cada zona tributaria se le resta lo que cae dentro de los huecos. |
+| 3 | Función nueva `repartir_cargas_planta` (cargas en planta, U19). `repartir_losas` no cambia: con las mismas entradas da lo mismo bit a bit. |
+
+## Cargas en planta (`repartir_cargas_planta`, versión 3)
+
+Reparte las cargas que se dibujan en la planta (U19, `nervi_core::losas::cargas`) con la regla de las losas: sobre el eje de una viga o un muro, la recibe entera ese apoyo; sobre una losa, cada punto de la carga va al borde apoyado más cercano (la zona tributaria de ese borde), así que un tramo de carga lineal paralelo a un borde llega como carga lineal y uno perpendicular llega como fuerza. Lo usa `nervi.reparto`.
+
+| Argumento | Forma y tipo | Contenido |
+|---|---|---|
+| `version` | entero | `VERSION_CONTRATO_LOSAS` |
+| `vertices`, `inicio`, `grupos_losas` | | Las losas, como en `repartir_losas` |
+| `apoyos`, `grupos_apoyos` | | Los ejes de vigas y muros, como en `repartir_losas` |
+| `huecos`, `inicio_huecos`, `grupos_huecos` | | Los huecos, como en `repartir_losas` |
+| `tipos` | `(N,)` int64 | Forma de cada carga: 0 puntual, 1 lineal, 2 zona |
+| `puntos` | `(P, 2)` float64 | Los puntos de cada carga, uno detrás del otro: uno, los dos extremos o el contorno |
+| `inicio_puntos` | `(N + 1,)` int64 | Dónde empiezan los puntos de cada carga (el último es `P`) |
+| `grupos_cargas` | `(N,)` int64 | Grupo (piso) de cada carga |
+| `valores` | `(N, 2)` float64 | Puntual: `P` en kN. Lineal: kN/m en el primer y el segundo punto. Zona: kN/m² (la segunda columna no se usa). No negativos |
+| `metros` | float | Largo en metros de la unidad de las coordenadas |
+| `tol` | float | Tolerancia geométrica, como en `repartir_losas` |
+
+Salida: un diccionario con `piezas (K, 6)` (`carga, apoyo, a, b, q_a, q_b`, carga lineal en kN/m de la abscisa `a` a la `b` desde `p1` del apoyo), `puntuales (Q, 4)` (`carga, apoyo, s, P`, fuerza en kN en la abscisa `s`), `sin_repartir (N,)` (kN de cada carga que no llegan a ningún apoyo) y `avisos`, lista de `(carga, motivo)` con `motivo` ∈ {`fuera_de_losas` (cae fuera de las losas o en un hueco), `losa_sin_repartir` (cae en una losa que no se reparte)}.
+
+Garantía: para cada carga, lo que suman sus piezas y sus fuerzas más `sin_repartir` es su resultante (la fuerza, la integral de la carga lineal o la carga de la zona por su área), salvo el redondeo de la aritmética de doble precisión (equilibrio exacto). Las zonas de los bordes son convexas, así que cada tramo de carga cae en una por vez y las piezas son trapecios exactos.
+
+Errores: `ValueError` como en `repartir_losas` y además si una carga no tiene los puntos de su forma, tiene coordenadas o valores no finitos, un valor negativo, `metros` no es positivo o una zona tiene área nula.
 
 # Modelo de cálculo generado (`idealizar_edificio`)
 
-Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 3`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
+Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edificio (issue #74, `nervi_core::idealizacion`). Contrato propio, `VERSION_CONTRATO_IDEALIZACION = 4`, que se versiona aparte de los demás. Lo usa `nervi.idealizacion`, que arma con la salida un `Modelo3D`; no es API pública. Las reglas de la idealización y sus fuentes, en la documentación del módulo de Rust.
 
 ## Entrada
 
@@ -307,6 +332,8 @@ Genera el modelo de cálculo (pórtico espacial) desde el modelo físico del edi
 | `diafragmas` | `(D,)` int64 | Niveles (índices en `niveles`) con diafragma rígido |
 | `tramos` | `(T, 5)` float64 | `tipo elemento nivel a b`: carga lineal sobre una viga (`tipo` 0) o un muro (`tipo` 1, en el nivel `nivel`), de la abscisa `a` a la `b` medidas desde `p1` |
 | `cargas` | `(T, K, 2)` float64 | Carga vertical hacia abajo en `a` y en `b` de cada caso, en fuerza por unidad de longitud del modelo |
+| `puntuales` | `(P, 4)` float64 | `tipo elemento nivel s`: fuerza concentrada sobre una viga (`tipo` 0) o un muro (`tipo` 1, en el nivel `nivel`) en la abscisa `s` desde `p1` (versión 4, cargas en planta U19) |
+| `cargas_puntuales` | `(P, K)` float64 | Fuerza vertical hacia abajo de cada caso |
 | `tol` | float | Tolerancia geométrica: dos puntos a menos de `tol` son el mismo nudo, y un nudo está sobre un eje si está a menos de `tol` de él |
 
 Todas las longitudes van en la unidad del modelo (también las secciones y los espesores).
@@ -321,10 +348,11 @@ Un diccionario con:
 - `origen_apoyos (A, 2)` int64: `tipo origen` del elemento (columna 0 o muro 1) que arranca en cada apoyo; si hay más de uno en el mismo nudo, el primero en el orden de las barras. De él toma `nervi.idealizacion` el vínculo con la fundación (`apoyo` de `fisico.json`, versión 3).
 - `diafragmas`: lista de `(nivel, [nudos])`.
 - `cargas_barra (K, 6)`: `barra caso a b q_a q_b`, carga trapezoidal vertical hacia abajo sobre la parte flexible de la barra, con `a` y `b` desde el fin del brazo del nudo `i`.
-- `cargas_nudo (K, 5)`: `nudo caso fz mx my`, en ejes globales (`fz` positiva hacia arriba): lo que cae sobre un brazo rígido o sobre una viga apoyada en un muro, con el momento de su excentricidad.
+- `cargas_puntuales (Q, 4)`: `barra caso a p`, fuerza vertical hacia abajo sobre la parte flexible de la barra, con `a` desde el fin del brazo del nudo `i` (versión 4).
+- `cargas_nudo (K, 5)`: `nudo caso fz mx my`, en ejes globales (`fz` positiva hacia arriba): lo que cae sobre un brazo rígido o sobre una viga apoyada en un muro, con el momento de su excentricidad. Una fuerza de `puntuales` que cae en un brazo rígido o sobre un muro también va acá.
 - `avisos`: lista de `(viga, otro o None, motivo)`, con `motivo` ∈ {`viga_sobre_muro` (la viga apoya en todo su largo sobre el muro `otro` y no es una barra: su carga pasa al muro), `brazos_sin_luz` (los brazos de un tramo ocupan toda su luz: va sin brazos)}.
 
-Garantía: la fuerza vertical y los momentos totales de `cargas_barra` y `cargas_nudo` son los de los `tramos`, salvo el redondeo de la aritmética de doble precisión (estática exacta).
+Garantía: la fuerza vertical y los momentos totales de `cargas_barra`, `cargas_puntuales` y `cargas_nudo` son los de los `tramos` y los `puntuales`, salvo el redondeo de la aritmética de doble precisión (estática exacta).
 
 Errores: `ValueError` si la versión no coincide, las formas no son las esperadas, `tol` no es positiva, una columna o un muro no tienen altura, largo, sección o espesor, una viga no tiene largo o un tramo referencia un elemento o nivel que no existe.
 
@@ -335,3 +363,4 @@ Errores: `ValueError` si la versión no coincide, las formas no son las esperada
 | 1 | Versión inicial: columnas, vigas y muros como columna ancha, brazos rígidos de las vigas, diafragmas por nivel, empotramientos en la base y cargas lineales por estática exacta. |
 | 2 | `origen_apoyos`: de qué elemento sale cada apoyo, para darle su vínculo con la fundación (tarea C4). Lo demás no cambia. |
 | 3 | Punto fijo de las columnas (issue #144): `columnas` pasa a 10 columnas (`ex ey`) y `barras` a 10 (`ex ey`, el brazo horizontal de la columna excéntrica). Con `ex = ey = 0` el resultado es el de la versión 2 bit a bit. |
+| 4 | Fuerzas concentradas de las cargas en planta (U19): entradas `puntuales` y `cargas_puntuales` y salida `cargas_puntuales`. Sin fuerzas el resultado es el de la versión 3 bit a bit. |

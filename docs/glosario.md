@@ -120,6 +120,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | lado del suelo (`lado_suelo`) | retained soil side | lado do solo | сторона грунта |
 | peso específico (`peso`) | unit weight | peso específico | удельный вес |
 | cargas por planta | floor loads | cargas por pavimento | нагрузки на этаж |
+| carga en planta (`cargas` de `fisico.json`): puntual, lineal, en zona (U19) | plan load: point, line, area (patch) load | carga em planta: pontual, linear, em área | нагрузка в плане: сосредоточенная, линейная, на участке |
+| tabique (carga lineal sobre la losa) | partition wall (line load on the slab) | parede divisória (carga linear na laje) | перегородка (линейная нагрузка на плиту) |
 | área tributaria, zona tributaria (`area_tributaria`, `ZonaTributaria`) | tributary area | área de influência | грузовая площадь |
 | reparto de cargas (`repartir_cargas`, `nervi.reparto`) | load distribution, load takedown | distribuição de cargas | распределение нагрузок |
 | borde apoyado, borde libre | supported edge, free edge | borda apoiada, borda livre | опёртый край, свободный край |
