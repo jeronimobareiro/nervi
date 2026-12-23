@@ -421,7 +421,8 @@ _LISTA = (
         "Vista y navegación",
         '<path d="M4 6v12M20 6v12M4 12h16"/>'
         '<path d="M7 9.5L4.5 12 7 14.5M17 9.5l2.5 2.5-2.5 2.5"/>',
-        "Planta y láminas (#95)",
+        "Menú Ver > Cotas de la planta (U9); planta y láminas (#95)",
+        en_uso=True,
     ),
     _I(
         "ocultar",

@@ -28,6 +28,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | viga continua | continuous beam | viga contínua | неразрезная балка |
 | viga Gerber | Gerber beam, hinged continuous beam | viga Gerber | шарнирно-консольная балка |
 | tramo | span, segment | vão, trecho | пролёт, участок |
+| luz de una viga (`luces_vigas`) | span length | vão livre | пролёт балки |
+| cota (`cotas`, `FamiliaEjes`) | dimension (line) | cota | размер (размерная линия) |
 | luz (`L`) | span length | vão | длина пролёта |
 | sección (`Seccion`) | cross-section | seção | сечение |
 | módulo de elasticidad (`E`) | modulus of elasticity | módulo de elasticidade | модуль упругости |
