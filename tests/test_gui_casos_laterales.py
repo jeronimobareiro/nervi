@@ -187,7 +187,7 @@ def test_losa_toma_techo_y_nieve_del_piso(ventana):
     t = TablaFisico(v.edificio, "losas")
     col = _col("losas", "Lr [kN/m²]")
     fila = next(k for k in range(t.rowCount()) if t._filas[k]["piso"] == piso)
-    assert t.data(t.index(fila, col)) == "0.96"  # la del piso, en gris
+    assert t.data(t.index(fila, col)) == "0,96"  # la del piso, en gris
     assert t.setData(t.index(fila, col), "1.2")
     losa = t.id_de_fila(fila)
     assert v.edificio.modelo().cargas_losa(losa)["techo"] == 1.2

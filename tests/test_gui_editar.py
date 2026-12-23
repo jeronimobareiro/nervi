@@ -21,7 +21,7 @@ def test_elegir_por_filtro(ventana):  # noqa: F811
     v, ids = ventana, ventana.ids
     _h, h30 = ids["materiales"]
     v.edificio.aplicar(lambda mf: mf.editar("vigas", ids["vigas"][1], material=h30), "x")
-    prop = v.prop_edificio
+    prop = v.filtro
     assert prop.filtro["lista"] == "vigas", prop.filtro
     assert _boton_filtro(prop).text() == "Elegir 2 vigas"
     prop.filtro["material"] = h30
@@ -36,7 +36,8 @@ def test_elegir_por_filtro(ventana):  # noqa: F811
     prop.actualizar()
     _boton_filtro(prop).click()
     assert v.edificio.elegidos == [("columnas", c) for c in ids["cols"]]
-    # El filtro sigue a la vista después de elegir varios.
+    # El filtro conserva lo elegido.
+    prop.actualizar()
     assert _boton_filtro(prop).text() == "Elegir 3 columnas"
 
 

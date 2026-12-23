@@ -13,6 +13,7 @@ pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import QPointF, Qt
+from PySide6.QtWidgets import QLineEdit
 
 from nervi.gui import etapas
 from nervi.gui.edificio import GestorPlantas, filas_arbol
@@ -220,8 +221,8 @@ def test_tabla_edita_agrega_elimina_y_deshace(ventana):
     editor = v.tablas_edificio.editores["vigas"]
     tabla = editor.modelo
     assert tabla.rowCount() == 7
-    col_x2 = [c.titulo for c in tabla.columnas].index("x₂")
-    assert tabla.setData(tabla.index(0, col_x2), "6,5")
+    col_fin = [c.titulo for c in tabla.columnas].index("Fin [{u}]")
+    assert tabla.setData(tabla.index(0, col_fin), "6,5 ; 0")
     id = tabla.id_de_fila(0)
     assert v.edificio.modelo().elemento("vigas", id)["p2"][0] == 6.5
     # Un valor inválido no cambia nada y avisa.
@@ -267,8 +268,8 @@ def test_propiedades_editables(ventana):
         ).widget()
         for k in range(p.form.rowCount())
     }
-    campos["Espesor [mm]"].setText("150")
-    campos["Espesor [mm]"].editingFinished.emit()
+    campos["Espesor"].findChild(QLineEdit).setText("150")
+    campos["Espesor"].findChild(QLineEdit).editingFinished.emit()
     assert v.edificio.modelo().elemento("losas", losa)["espesor"] == 150.0
     campos = {
         p.form.itemAt(k, p.form.ItemRole.LabelRole).widget().text(): p.form.itemAt(

@@ -123,7 +123,7 @@ def test_viga_elegida_muestra_lo_que_recibe(ventana):
     assert puntos[0][1] == pytest.approx(0.0) and puntos[-1][1] == pytest.approx(0.0)
     textos = _textos(v.prop_edificio)
     assert "CARGAS QUE RECIBE" in textos and "37,5" in textos and "15,00" in textos
-    assert "12.50 m²" in textos
+    assert "12,50 m²" in textos
     assert v.prop_edificio.findChildren(DiagramaCarga)
     v.planta.grab()
 
@@ -168,8 +168,9 @@ def test_tablas_de_cargas_pisos_losas_y_muros(ventana):
     v = ventana
     t = v.tablas_edificio
     visibles = [k for k in range(t.count()) if t.isTabVisible(k)]
-    # Todas menos las cargas en planta (U19, solo en Cargas), y la Revisión de geometría.
-    assert len(visibles) == len(t.ORDEN)
+    # Cinco tablas, *Más ▾* con las que se usan menos y la Revisión de geometría; las
+    # cargas en planta (U19) se ven solo en Cargas.
+    assert len(visibles) == 7 and t.isTabVisible(t.indexOf(t.mas))
     losas = t.editores["losas"].tabla
     col = [c.clave for c in edificio.COLUMNAS["losas"]].index("sobrecarga")
     assert losas.isColumnHidden(col)
@@ -193,7 +194,7 @@ def test_tabla_de_losas_muestra_la_carga_del_piso_en_gris(ventana):
     assert t.data(i, Qt.ToolTipRole)
     assert t.setData(i, "4,5")
     i = t.index(0, col)
-    assert t.data(i, Qt.DisplayRole) == "4.5" and t.data(i, Qt.ToolTipRole) is None
+    assert t.data(i, Qt.DisplayRole) == "4,5" and t.data(i, Qt.ToolTipRole) is None
     losa = t.id_de_fila(0)
     assert v.edificio.modelo().cargas_losa(losa)["sobrecarga"] == 4.5
     # Vacía otra vez: vuelve a tomar la del piso.

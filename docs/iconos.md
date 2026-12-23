@@ -84,14 +84,14 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `abrir` | Abrir | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `guardar` | Guardar | en uso | Menú Archivo; barra de título (botones rápidos) |
 | `importar` | Importar | en uso | Menú Archivo: DXF, IFC (#25, #75) |
-| `exportar` | Exportar | en uso | Etapa Memoria: exportar el PDF (U10); más adelante IFC y DXF (#29, #95, #98) |
+| `exportar` | Exportar | en uso | Etapa Memoria: exportar el PDF (U10); tablas del edificio a planilla; más adelante IFC y DXF (#29, #95, #98) |
 | `imprimir` | Imprimir | en uso | Etapa Memoria: abrir el PDF para imprimirlo (U10); láminas (#95) |
 | `deshacer` | Deshacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `rehacer` | Rehacer | en uso | Edición gráfica (#31); barra de título (botones rápidos) |
 | `copiar` | Copiar | en uso | Barra de dibujo del edificio: copiar lo elegido (Idea 5, M5); edición gráfica, copiar plantas (#31, #73); *Copiar de…* e *Igual en todos* de la ventana Columna (Idea 6) |
 | `borrar` | Borrar | en uso | Tablas y edición gráfica (#31); ventana Combinaciones (U5) |
 | `agregar` | Agregar | en uso | Tablas y listas; ventana Combinaciones (U5) |
-| `quitar` | Quitar | reservado | Tablas y listas |
+| `quitar` | Quitar | en uso | Tablas y listas |
 | `cerrar` | Cerrar | en uso | Título de los paneles acoplables; barra de título de la ventana; diálogos |
 | `minimizar` | Minimizar | en uso | Barra de título propia de la ventana |
 | `maximizar` | Maximizar | en uso | Barra de título propia de la ventana |
@@ -203,7 +203,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `vigas_auto` | Vigas automáticas | en uso | Barra de dibujo del edificio: vigas sobre los ejes entre columnas (Idea 5, M15) |
 | `losas_auto` | Losas automáticas | en uso | Barra de dibujo del edificio: losas en los paños cerrados (Idea 5, M16) |
 | `mover` | Mover | en uso | Barra de dibujo del edificio: mover lo elegido con punto base y destino (Idea 5, M4) |
-| `filtro` | Elegir por filtro | en uso | Propiedades: elegir por tipo, sección, material o piso (Idea 5, M2) |
+| `filtro` | Elegir por filtro | en uso | Título del árbol: elegir por tipo, sección, material o piso (Idea 5, M2) |
 | `revision_geometria` | Revisión de geometría | en uso | Menús Modelo y Calcular: revisión del modelo (Idea 5, M32) |
 | `fusionar` | Fusionar nudos | en uso | Pestaña *Revisión de geometría*: *Fusionar N nudos cercanos* (Idea 5, M33) |
 | `planta_tipo` | Planta tipo | reservado | Plantas tipo vinculadas (Idea 5, M36) |

@@ -93,6 +93,21 @@ class TituloPanel(QWidget):
         dock.topLevelChanged.connect(self._flotando)
         self.actualizar_iconos()
 
+    def agregar_boton(self, icono: str, ayuda: str) -> QToolButton:
+        """Un botón propio del panel, antes de *Desacoplar*."""
+        b = QToolButton()
+        b.setObjectName("boton_panel")
+        b.setProperty("icono", icono)
+        b.setToolTip(ayuda)
+        b.setAccessibleName(ayuda)
+        b.setIconSize(QSize(14, 14))
+        b.setFocusPolicy(Qt.NoFocus)
+        b.setIcon(iconos.qicon(icono, estilo.actual, 14, self.devicePixelRatioF()))
+        capa = self.layout()
+        assert isinstance(capa, QHBoxLayout)
+        capa.insertWidget(1, b)
+        return b
+
     def _flotando(self, flotando: bool) -> None:
         texto = "Acoplar" if flotando else "Desacoplar"
         self.b_flotar.setToolTip(texto)
