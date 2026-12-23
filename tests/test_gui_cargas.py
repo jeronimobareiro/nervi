@@ -94,8 +94,9 @@ def test_etapa_cargas_y_caso(ventana):
     v.ir_a_etapa(etapas.CARGAS)
     assert v.edificio.cargas_visibles and v.combo_caso.isVisible()
     assert not v.barra_dibujo.isVisible()  # en Cargas no se dibuja la geometría
-    v.combo_caso.setCurrentIndex(3)
-    v.combo_caso.activated.emit(3)
+    i = v.combo_caso.findData("sobrecarga")
+    v.combo_caso.setCurrentIndex(i)
+    v.combo_caso.activated.emit(i)
     assert v.edificio.caso == "sobrecarga"
     v.planta.grab()  # dibuja zonas y rótulos sin errores
     v.ir_a_etapa(etapas.MODELO)

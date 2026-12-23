@@ -52,10 +52,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import CondicionamientoError, MecanismoError, formato, normas
+from .. import CondicionamientoError, MecanismoError, formato, normas, rotulos
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
-from . import ajustes, avisos, camara3d, escena3d, estilo, iconos, marco, paneles, vista3d
+from . import (
+    ajustes,
+    avisos,
+    camara3d,
+    escena3d,
+    estilo,
+    iconos,
+    marco,
+    paneles,
+    vista3d,
+)
 from . import diseno_edificio as de_gui
 from . import etapas as et
 from .ajustes import ConfiguracionProyecto, Preferencias, combo_normas
@@ -83,15 +93,17 @@ from .diseno_edificio import PanelDisenoEdificio
 from .edificio import (
     CASOS_VISTA,
     EstadoEdificio,
+    FilaCaso,
     GestorPlantas,
     PlantaEdificio,
     PropiedadesEdificio,
     TablasEdificio,
-    casos_vista,
     filas_arbol,
+    filas_casos,
     nombre_elemento,
 )
 from .etapas import CALCULO, CARGAS, DIMENSIONAMIENTO, ETAPAS, MEMORIA, MODELO
+from .listas import Lista
 from .memoria import EtapaMemoria
 from .paleta import Entrada, Paleta
 from .paneles import EtiquetaRecortable, crear_panel
@@ -131,6 +143,19 @@ ICONOS_ENGANCHE = {
 }
 
 
+#: Enganches por grupo, en el orden de la lista.
+GRUPOS_ENGANCHE = (
+    ("Puntos", ("extremos", "medio", "cruces", "ejes")),
+    ("Sobre elementos", ("perpendicular", "sobre")),
+    ("Guías", ("polar", "guias", "grilla")),
+)
+#: Encabezado de cada estado límite en la lista *Combinación*.
+TITULOS_ESTADO_LIMITE = {
+    "resistencia": "Resistencia (ELU)",
+    "servicio": "Servicio (ELS)",
+}
+
+
 class MenuEnganches(QMenu):
     """Lista desplegable de enganches (Idea 2): cada uno con su ícono se prende o se
     apaga sin que la lista se cierre, para elegir varios de una vez."""
@@ -166,7 +191,7 @@ def _sincronizar_rapido(boton: QToolButton, accion: QAction) -> None:
 
 def _rotular_enganches(lista: QToolButton) -> None:
     """Ayuda emergente de la lista de enganches con los que están prendidos."""
-    prendidos = [a.text() for a in lista.property("acciones") if a.isChecked()]
+    prendidos = [a.text().replace("\t", " ") for a in lista.property("acciones") if a.isChecked()]
     lista.setToolTip("Enganches: " + (", ".join(prendidos) if prendidos else "ninguno"))
 
 
@@ -298,6 +323,8 @@ class Ventana(QMainWindow):
         self.modo = "calculo"
         #: Vista que eligió la persona en cada etapa (se recuerda durante la sesión).
         self._vista_etapa: dict[int, str] = {}
+        #: Filas de la lista *Caso* que se ven, para no rehacerla sin cambios.
+        self._filas_casos: list[FilaCaso] = []
         #: Etapa que se ve (la última aplicada); -1 antes de armar la ventana.
         self._etapa = -1
         self._acciones()
@@ -1171,11 +1198,11 @@ class Ventana(QMainWindow):
         e = QHBoxLayout(self.ctx_edificio)
         e.setContentsMargins(0, 0, 0, 0)
         e.setSpacing(6)
-        self.combo_planta = QComboBox()
+        self.combo_planta = Lista()
         self.combo_planta.setToolTip("Planta que se ve")
         self.combo_planta.setMinimumWidth(190)
         self.combo_planta.activated.connect(
-            lambda i: self.edificio.ir_a_piso(self.combo_planta.itemData(i))
+            lambda i: self._ir_a_piso_de_la_lista(self.combo_planta.itemData(i))
         )
         e.addWidget(self.combo_planta)
         self.b_plantas = QToolButton()
@@ -1212,9 +1239,7 @@ class Ventana(QMainWindow):
         e.addWidget(self.b_calco)
         e.addSpacing(8)
         # Cargas por planta (#78): en la etapa Cargas, el caso que se ve en la planta.
-        self.combo_caso = QComboBox()
-        for clave, nombre in CASOS_VISTA.items():
-            self.combo_caso.addItem(nombre, clave)
+        self.combo_caso = Lista()
         self.combo_caso.activated.connect(
             lambda i: self.edificio.mostrar_cargas(True, self.combo_caso.itemData(i))
         )
@@ -1300,7 +1325,7 @@ class Ventana(QMainWindow):
         )
         capa.addWidget(self.combo_portico)
         capa.addSpacing(8)
-        self.combo = QComboBox()
+        self.combo = Lista()
         self.combo.setToolTip("Combinación o caso de los diagramas")
         self.combo.setMinimumWidth(170)
         self.combo.currentTextChanged.connect(
@@ -1317,20 +1342,78 @@ class Ventana(QMainWindow):
         self._fila_contexto_2.addStretch()
         return barra
 
+    def _ir_a_piso_de_la_lista(self, piso: int | None) -> None:
+        if piso is not None:  # None: la fila del gestor de plantas
+            self.edificio.ir_a_piso(piso)
+
     def _casos_planta(self, mf) -> None:
-        """El selector de caso de la planta ofrece el viento y el empuje solo si el
-        edificio los tiene (#150); si el que se veía ya no está, vuelve al total."""
-        casos = casos_vista(mf)
-        actuales = [self.combo_caso.itemData(i) for i in range(self.combo_caso.count())]
-        if actuales == list(casos):
+        """El selector de caso de la planta: el total, las cargas gravitatorias y, solo
+        si el edificio los tiene (#150), el viento y el empuje. A la derecha, el valor
+        del piso que se ve; si el caso que se veía ya no está, vuelve al total."""
+        filas = filas_casos(mf, self.edificio.piso)
+        if filas == self._filas_casos:
             return
-        self.combo_caso.clear()
-        for clave, nombre in casos.items():
-            self.combo_caso.addItem(nombre, clave)
+        self._filas_casos = filas
+        combo = self.combo_caso
+        combo.clear()
+        grupo = ""
+        for f in filas:
+            if f.grupo != grupo:
+                combo.titulo(f.grupo)
+                grupo = f.grupo
+            combo.agregar(
+                CASOS_VISTA[f.caso],
+                f.caso,
+                simbolo=f.simbolo,
+                nombre=f.nombre,
+                dato=f.dato,
+                tenue=f.vacio,
+            )
+        casos = [f.caso for f in filas]
         caso = self.edificio.caso if self.edificio.caso in casos else "total"
-        self.combo_caso.setCurrentIndex(self.combo_caso.findData(caso))
+        combo.setCurrentIndex(combo.findData(caso))
         if caso != self.edificio.caso:
             self.edificio.mostrar_cargas(self.edificio.cargas_visibles, caso)
+
+    def _llenar_combinaciones(self) -> None:
+        """La lista *Combinación*: en un edificio, las de resistencia, las de servicio
+        (si las hay propias) y los casos solos, con su rótulo corto; en una estructura de
+        barras, los nombres que les puso la persona."""
+        s, combo = self.sesion, self.combo
+        nombres = s.nombres_resultado()
+        combo.blockSignals(True)
+        combo.clear()
+        if s.es_edificio:
+            grupo = ""
+            for nombre, r in s.rotulos_combinacion().items():
+                if r.estado != grupo:
+                    combo.titulo(TITULOS_ESTADO_LIMITE[r.estado])
+                    grupo = r.estado
+                combo.agregar(nombre, simbolo=r.corto, nombre=r.nombre, ayuda=r.ayuda)
+            casos = list(s.casos_edificio())
+            if casos:
+                combo.titulo("Casos solos")
+            for caso in casos:
+                combo.agregar(caso, simbolo=caso, nombre=rotulos.NOMBRES_CASO.get(caso, caso))
+        else:
+            de_modelo = [c["nombre"] for c in s.modelo.get("combinaciones", [])]
+            casos = [c["nombre"] for c in s.modelo["casos"]]
+            otros = [n for n in nombres if n not in de_modelo and n not in casos]
+            for titulo, grupo_n in (
+                ("Combinaciones", de_modelo),
+                ("Casos solos", casos),
+                ("Modos y espectros", otros),
+            ):
+                if grupo_n:
+                    combo.titulo(titulo)
+                for nombre in grupo_n:
+                    combo.agregar(nombre)
+        if s.combinacion in nombres:
+            combo.setCurrentText(s.combinacion)
+        elif combo.opciones():
+            combo.setCurrentIndex(combo.opciones()[0])
+        combo.setToolTip("Combinación o caso de los diagramas")
+        combo.blockSignals(False)
 
     def _control_norma(self) -> QWidget:
         """Norma de hormigón activa en la barra de Dimensionamiento: el ícono (abre
@@ -1437,12 +1520,16 @@ class Ventana(QMainWindow):
         lista.setAccessibleName("Enganches")
         lista.setPopupMode(QToolButton.InstantPopup)
         menu = MenuEnganches(lista)
-        for clave, nombre in enganches.items():
-            if clave == "orto":
-                continue
-            texto = nombre
+        grupos = [(t, c) for t, claves in GRUPOS_ENGANCHE for c in claves if c in enganches]
+        titulo = ""
+        for grupo, clave in grupos:
+            if grupo != titulo:
+                menu.addAction(TituloMenu(grupo, menu))
+                titulo = grupo
+            texto = enganches[clave]
             if clave == "grilla":
-                texto = f"{nombre} · {PASO_GRILLA_M:.2f} m".replace(".", ",")
+                # Lo que sigue al tabulador va en la columna de la derecha.
+                texto += f"\t{rotulos.coma(PASO_GRILLA_M, 2)} m"
             a = menu.addAction(texto)
             a.setCheckable(True)
             a.setProperty("icono", ICONOS_ENGANCHE[clave])
@@ -1888,13 +1975,7 @@ class Ventana(QMainWindow):
 
     def _actualizar_resultados(self) -> None:
         s = self.sesion
-        nombres = s.nombres_resultado()
-        self.combo.blockSignals(True)
-        self.combo.clear()
-        self.combo.addItems(nombres)
-        if s.combinacion in nombres:
-            self.combo.setCurrentText(s.combinacion)
-        self.combo.blockSignals(False)
+        self._llenar_combinaciones()
         if self.modo == "edificio":
             al_dia, hay = s.edificio_al_dia, s.resultados_edificio is not None
             vacio = not s.es_edificio or len(self.edificio.modelo()) == 0
@@ -2436,8 +2517,7 @@ class Ventana(QMainWindow):
             return
         tema = estilo.actual
         for calco in calcos:
-            seccion = menu.addSection(calco["nombre"])
-            seccion.setEnabled(False)
+            menu.addAction(TituloMenu(calco["nombre"], menu))
             for capa in calco["capas"]:
                 a = menu.addAction(capa["nombre"])
                 a.setCheckable(True)
@@ -2503,7 +2583,11 @@ class Ventana(QMainWindow):
         self.combo_planta.blockSignals(True)
         self.combo_planta.clear()
         for p in reversed(mf.pisos_ordenados()):
-            self.combo_planta.addItem(f"{p['nombre']} · {p['nivel']:+.2f} {mf.longitud}", p["id"])
+            self.combo_planta.agregar(
+                p["nombre"], p["id"], dato=f"{rotulos.nivel(p['nivel'])} {mf.longitud}"
+            )
+        self.combo_planta.separar()
+        self.combo_planta.accion("Gestor de plantas", self.gestionar_plantas)
         if est.piso is not None:
             self.combo_planta.setCurrentIndex(self.combo_planta.findData(est.piso))
         self.combo_planta.blockSignals(False)

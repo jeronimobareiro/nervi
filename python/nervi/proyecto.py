@@ -20,8 +20,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import CondicionamientoError, MecanismoError, formato
+from . import CondicionamientoError, MecanismoError, formato, rotulos
 from .modelo import ResultadoCaso, Resultados
+from .rotulos import RotuloCombinacion
 
 if TYPE_CHECKING:
     from .dinamica_plana import ResultadoEspectroPlano
@@ -1014,6 +1015,12 @@ class Proyecto:
         if propias is not None:
             return {c["nombre"]: dict(c["factores"]) for c in propias}
         return self.combinaciones_norma_edificio()
+
+    def rotulos_combinacion(self) -> dict[str, RotuloCombinacion]:
+        """Rótulo corto de cada combinación del edificio, por su nombre."""
+        return rotulos.combinaciones(
+            self.combinaciones_edificio(), self.edificio.get("combinaciones") or ()
+        )
 
     def combinaciones_norma_edificio(self) -> dict[str, dict[str, float]]:
         """Las combinaciones que genera la norma de cargas del proyecto para los casos

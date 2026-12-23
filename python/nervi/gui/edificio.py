@@ -68,7 +68,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import normas
+from .. import normas, rotulos
 from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
@@ -116,6 +116,49 @@ def casos_vista(mf: ModeloFisico) -> dict[str, str]:
 
     usados = set(casos_de(mf))
     return {c: n for c, n in CASOS_VISTA.items() if c not in LATERALES or c in usados}
+
+
+@dataclass(frozen=True)
+class FilaCaso:
+    """Una fila de la lista *Caso* de la planta. ``dato`` es el valor del piso; ``vacio``,
+    que el piso no lo tiene cargado."""
+
+    caso: str
+    simbolo: str
+    nombre: str
+    grupo: str
+    dato: str = ""
+    vacio: bool = False
+
+
+def filas_casos(mf: ModeloFisico, piso: int | None) -> list[FilaCaso]:
+    """Los casos de :func:`casos_vista` con su grupo y el valor del ``piso``."""
+    datos = mf.elemento("pisos", piso) if piso is not None else {}
+    filas: list[FilaCaso] = []
+    for caso in casos_vista(mf):
+        if caso == "total":
+            filas.append(FilaCaso(caso, "Σ", "Total de servicio", ""))
+            continue
+        simbolo = ABREV.get(caso, caso)
+        nombre = rotulos.NOMBRES_CASO.get(simbolo, CASOS_VISTA[caso])
+        grupo = "Laterales" if caso in LATERALES else "Gravitatorias"
+        dato, vacio = "", False
+        if caso == "peso_propio":
+            dato = "automático"
+        elif caso in ("Wx", "Wy"):
+            valor = (datos.get("viento") or (0.0, 0.0))[0 if caso == "Wx" else 1]
+            dato, vacio = f"{rotulos.coma(valor, 1)} kN", not valor
+        elif caso != "H":
+            valores = {
+                losa.get(caso, datos.get(caso, 0.0)) or 0.0
+                for losa in mf.lista("losas")
+                if losa["piso"] == piso
+            } or {datos.get(caso) or 0.0}
+            vacio = valores == {0.0}
+            varia = len(valores) > 1  # losas con su propia carga
+            dato = "según la losa" if varia else f"{rotulos.coma(valores.pop(), 1)} kN/m²"
+        filas.append(FilaCaso(caso, simbolo, nombre, grupo, "sin cargar" if vacio else dato, vacio))
+    return filas
 
 
 def casos_con_carga(reparto: RepartoCargas) -> tuple[str, ...]:
