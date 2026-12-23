@@ -50,3 +50,7 @@ Mostrar en la planta del edificio las distancias entre ejes y los largos de las 
 ## Para quien siga
 
 - La geometría está en `nervi.gui.cotas.familias_ejes`, sin Qt, por si las láminas (#95) o la memoria la quieren reutilizar.
+
+## Firma
+
+- Firma DCO: el 23/12/2026 a las 13:59 UTC, Jerónimo Bareiro autorizó por escrito en el hilo («Firmalo por mi») que el agente firme en su nombre los commits de este trabajo (`AGENTS.md` §3.5). Se firmó como `Jerónimo Bareiro <345933350+bareirojero@users.noreply.github.com>`.
