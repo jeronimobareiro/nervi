@@ -1503,8 +1503,12 @@ class Ventana(QMainWindow):
             grupo_h.addButton(b)
             botones_h[clave] = b
             if clave in ("grilla_ejes", "mover"):
-                # Generación automática y edición de lo elegido (Idea 5), aparte.
-                g.addSpacing(10)
+                # Generación automática y edición de lo elegido (Idea 5), aparte. Es un
+                # widget y no un espacio para ocultarse con sus botones (etapa Cargas).
+                hueco = QWidget()
+                hueco.setFixedSize(10, 10)
+                hueco.setProperty("antes_de", clave)
+                g.addWidget(hueco)
             g.addWidget(b)
         capa.addWidget(grupo)
         capa.addSpacing(6)
@@ -2562,6 +2566,9 @@ class Ventana(QMainWindow):
             if est.eleccion is not None and est.eleccion[0] == "losas":
                 losa = mf.elemento("losas", est.eleccion[1])
                 self.arbol_edificio.marcar("losas", nombre_elemento("losas", losa))
+            elif est.eleccion is not None and est.eleccion[0] == "cargas":
+                carga = mf.elemento("cargas", est.eleccion[1])
+                self.arbol_edificio.marcar("cargas_planta", et.nombre_carga(carga))
             elif est.piso is not None:
                 self.arbol_edificio.marcar("pisos", mf.elemento("pisos", est.piso)["nombre"])
             else:
@@ -2685,8 +2692,11 @@ class Ventana(QMainWindow):
         editable = et.editable(n)
         # Dibujar: en el edificio solo en Modelo; en el pórtico, en Modelo (nudos, barras
         # y apoyos) y en Cargas (cargas puntuales y repartidas).
-        con_dibujo = n == MODELO or (n == CARGAS and not edificio)
+        # En el edificio, Modelo dibuja la geometría y Cargas las cargas en planta (U19).
+        con_dibujo = n in (MODELO, CARGAS)
         self.barra_dibujo.setVisible(con_dibujo)
+        if n in (MODELO, CARGAS):
+            self._herramientas_de_etapa(n)
         self.grupo_plano.setVisible(edificio)
         self.combo_portico.setVisible(edificio)
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
@@ -2743,6 +2753,18 @@ class Ventana(QMainWindow):
                 capa.activate()
             padre = padre.parentWidget()
         self._ajustar_etapas()
+
+    def _herramientas_de_etapa(self, n: int) -> None:
+        """Herramientas de la planta del edificio que se ven en la etapa ``n``: la
+        geometría en Modelo y las cargas en planta en Cargas (U19)."""
+        for clave, b in self.botones_herramienta.items():
+            b.setVisible(et.herramienta_visible(clave, n))
+        for hueco in self.dibujo_edificio.findChildren(QWidget):
+            antes = hueco.property("antes_de")
+            if antes:
+                hueco.setVisible(et.herramienta_visible(antes, n))
+        if not et.herramienta_visible(self.planta.dibujo.herramienta, n):
+            self.planta.dibujo.elegir("seleccionar")
 
     def _aplicar_memoria(self, anterior: int) -> None:
         """Etapa Memoria (U10): el árbol de capítulos, las páginas en el lienzo y la

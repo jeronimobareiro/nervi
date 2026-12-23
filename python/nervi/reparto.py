@@ -362,6 +362,27 @@ class RepartoCargas:
             r += math.fsum(self._fuerzas_puntuales[puntuales, CASOS.index(caso)])
         return r
 
+    @functools.cached_property
+    def _reparto_por_carga(self) -> dict[int, dict[Apoyo, float]]:
+        aportes: dict[int, dict[Apoyo, list[float]]] = {}
+        fuerzas = self._fuerzas.sum(axis=1).tolist() if len(self._fuerzas) else []
+        for k, c in enumerate(self._carga_de_pieza.tolist()):
+            if c >= 0:
+                apoyo = self._apoyos[int(self._piezas[k, 1])]
+                aportes.setdefault(self._ids_cargas[c], {}).setdefault(apoyo, []).append(fuerzas[k])
+        puntuales = self._fuerzas_puntuales.sum(axis=1).tolist()
+        for (ia, _s, c), f in zip(self._puntuales.tolist(), puntuales, strict=True):
+            apoyo = self._apoyos[int(ia)]
+            aportes.setdefault(self._ids_cargas[int(c)], {}).setdefault(apoyo, []).append(f)
+        return {
+            i: {a: math.fsum(f) for a, f in por_apoyo.items()} for i, por_apoyo in aportes.items()
+        }
+
+    def de_carga(self, carga: int) -> dict[Apoyo, float]:
+        """Lo que la carga en planta ``carga`` le da a cada viga o muro (kN), en el orden
+        en que salen del motor. Suma :attr:`cargas_planta` menos :attr:`sin_repartir`."""
+        return dict(self._reparto_por_carga.get(carga, {}))
+
     def area_tributaria(self, apoyo: Apoyo) -> float:
         """Área de losa que carga al apoyo (en la unidad de longitud al cuadrado)."""
         filas = self._filas.get(apoyo, ())

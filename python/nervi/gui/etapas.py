@@ -6,9 +6,11 @@ La etapa elegida arriba manda sobre toda la ventana (``docs/diseno-interfaz.md``
 qué datos de Propiedades y qué tablas se ven. Este módulo guarda las reglas, sin Qt;
 la ventana (:mod:`nervi.gui.ventana`) las aplica.
 
-- **Modelo**: la geometría. Es la única etapa del edificio con *Dibujar*.
-- **Cargas**: casos, cargas por piso y de las losas, combinaciones y variables del
-  proyecto. En el pórtico plano tiene las herramientas *Puntual* y *Repartida*.
+- **Modelo**: la geometría. Es la única etapa que cambia la geometría.
+- **Cargas**: casos, cargas por piso y de las losas, cargas en planta, combinaciones y
+  variables del proyecto. En el pórtico plano tiene las herramientas *Puntual* y
+  *Repartida*; en el edificio, *Carga puntual*, *Carga lineal* y *Carga en zona*, que se
+  dibujan en la planta y se reparten a vigas y muros (U19).
 - **Cálculo**: el análisis y sus resultados (antes, Análisis y Resultados). No se
   edita: un clic elige.
 - **Dimensionamiento**: el diseño según norma. Tampoco se edita.
@@ -38,6 +40,9 @@ HERRAMIENTAS_PORTICO = {
     MODELO: ("seleccionar", "nudo", "barra", "apoyo"),
     CARGAS: ("seleccionar", "puntual", "repartida"),
 }
+#: Herramientas de la planta del edificio que son de la etapa Cargas (U19). Las demás,
+#: menos Seleccionar, son de Modelo.
+HERRAMIENTAS_CARGAS_EDIFICIO = ("carga_puntual", "carga_lineal", "carga_zona")
 #: Secciones del árbol del pórtico plano en cada etapa.
 SECCIONES_PORTICO = {
     MODELO: ("nudos", "barras", "apoyos", "secciones"),
@@ -68,7 +73,8 @@ TABLAS_EDIFICIO = {
         "secciones",
         "revision",  # Revisión de geometría (M32, M33)
     ),
-    CARGAS: ("pisos", "losas", "muros"),  # muros: empuje de suelo H (#150)
+    # muros: empuje de suelo H (#150); cargas: las cargas en planta (U19).
+    CARGAS: ("pisos", "losas", "muros", "cargas"),
 }
 #: Ventanas emergentes de cada etapa que se abren desde un elemento (zona 10 de
 #: ``docs/interfaz.md``). ``"columna"``: la ventana *Columna* de la Idea 6, con doble
@@ -91,7 +97,17 @@ def etapa_de_herramienta(clave: str, edificio: bool) -> int:
     """Etapa en la que está la herramienta de dibujo ``clave``."""
     if not edificio and clave in HERRAMIENTAS_PORTICO[CARGAS] and clave != "seleccionar":
         return CARGAS
+    if edificio and clave in HERRAMIENTAS_CARGAS_EDIFICIO:
+        return CARGAS
     return MODELO
+
+
+def herramienta_visible(clave: str, etapa: int) -> bool:
+    """Si la herramienta ``clave`` de la planta del edificio se ve en ``etapa``:
+    Seleccionar siempre, las de cargas en Cargas y las demás en Modelo."""
+    if clave == "seleccionar":
+        return True
+    return (clave in HERRAMIENTAS_CARGAS_EDIFICIO) == (etapa == CARGAS)
 
 
 def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[arbol.Fila]:
@@ -102,9 +118,9 @@ def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[
 def filas_cargas(
     mf, piso: int | None, combinaciones=None, norma: str = "", propias: bool = False
 ) -> list[arbol.Fila]:
-    """Panel *Cargas* de un edificio: casos, cargas por piso, losas del piso que se ve,
-    combinaciones (las de la norma de cargas ``norma`` o, con ``propias``, las del
-    proyecto) y variables del proyecto."""
+    """Panel *Cargas* de un edificio: casos, cargas por piso, losas y cargas en planta
+    del piso que se ve, combinaciones (las de la norma de cargas ``norma`` o, con
+    ``propias``, las del proyecto) y variables del proyecto."""
     from .. import normas
     from ..idealizacion import casos_de
     from ..idealizacion import combinaciones as generar
@@ -148,6 +164,18 @@ def filas_cargas(
         con_cargas = any(losa.get(k) is not None for k in COLUMNAS_CARGA)
         nombre = losa.get("nombre") or f"L{losa['id']}"
         s.append(F("losas", nombre, "propias" if con_cargas else "del piso", ref=losa["id"]))
+    cargas = mf.en_piso(piso)["cargas"] if piso is not None else []
+    s.append(F("cargas_planta", "Cargas en planta", grupo=True, cantidad=len(cargas)))
+    for c in cargas:
+        s.append(
+            F(
+                "cargas_planta",
+                nombre_carga(c),
+                f"{TIPO_CARGA[forma_carga(c)]} · {SIMBOLO_CASO[c['caso']]}",
+                texto_valor(c),
+                ref=c["id"],
+            )
+        )
     s.append(F("combinaciones", "Combinaciones", grupo=True, cantidad=len(combinaciones)))
     s += [F("combinaciones", nombre, "propia" if propias else norma) for nombre in combinaciones]
     s.append(F("preferencias", "Variables del proyecto", grupo=True, cantidad=2))
@@ -191,3 +219,37 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
 
 def _n(v) -> str:
     return "0" if v is None else f"{v:g}"
+
+
+#: Nombre de cada forma de carga en planta (U19), para el árbol, las tablas y
+#: Propiedades.
+TIPO_CARGA = {"puntual": "Puntual", "lineal": "Lineal", "zona": "En zona"}
+#: Prefijo del código de una carga en planta sin nombre: CP1, CL2, CZ3.
+PREFIJO_CARGA = {"puntual": "CP", "lineal": "CL", "zona": "CZ"}
+#: Símbolo de cada caso de superficie en la norma de cargas.
+SIMBOLO_CASO = {"permanente": "D", "sobrecarga": "L", "techo": "Lr", "nieve": "S"}
+#: Unidad del valor de cada forma de carga.
+UNIDAD_CARGA = {"puntual": "kN", "lineal": "kN/m", "zona": "kN/m²"}
+
+
+def forma_carga(carga: dict) -> str:
+    """``"puntual"``, ``"lineal"`` o ``"zona"`` (:func:`nervi.formato.fisico.forma_carga`)."""
+    from ..formato.fisico import forma_carga as forma
+
+    return forma(carga)
+
+
+def nombre_carga(carga: dict) -> str:
+    """Código de una carga en planta: su nombre o, si no tiene, CP, CL o CZ y su id."""
+    return carga.get("nombre") or f"{PREFIJO_CARGA[forma_carga(carga)]}{carga['id']}"
+
+
+def texto_valor(carga: dict) -> str:
+    """Valor de la carga con su unidad: «10,00 kN/m», «4,00 → 8,00 kN/m», «20,0 kN»."""
+    forma = forma_carga(carga)
+    decimales = 1 if forma == "puntual" else 2
+    texto = f"{carga['valor']:.{decimales}f}"
+    fin = carga.get("valor_fin")
+    if fin is not None and fin != carga["valor"]:
+        texto += f" → {fin:.{decimales}f}"
+    return f"{texto} {UNIDAD_CARGA[forma]}".replace(".", ",")
