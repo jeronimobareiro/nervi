@@ -150,6 +150,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # La interfaz muestra tipografía española a propósito: − (signo menos), › (separador).
 "python/nervi/gui/*" = ["RUF001", "RUF002"]
+"python/nervi/rotulos.py" = ["RUF001", "RUF002"]
 "python/nervi/gui/estilo.py" = ["E501"]
 # La memoria escribe símbolos de ingeniería a propósito: α, Δ, ×, − (y los traduce a la fuente Symbol).
 "python/nervi/memoria/*" = ["RUF001", "RUF002"]  # hoja de estilos Qt, una regla por línea

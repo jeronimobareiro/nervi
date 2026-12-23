@@ -122,7 +122,7 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
     assert s.edificio_al_dia and v.etapas.checkedId() == etapas.CALCULO
     assert v.panel_inferior.currentWidget() is v.res_edificio
     assert "al día" in v.lbl_estado.text()
-    assert [v.combo.itemText(k) for k in range(v.combo.count())] == [
+    assert v.combo.textos() == [
         "2.3.1(1): 1.4·D",
         "2.3.1(2): 1.2·D + 1.6·L",
         "D",
@@ -157,7 +157,7 @@ def test_calcular_el_edificio_devuelve_resultados_a_cada_elemento(ventana):
 
 def test_empieza_en_la_planta_mas_baja_con_elementos(ventana):
     assert ventana.edificio.piso == _piso(ventana, "Piso 1")
-    assert ventana.combo_planta.count() == 4
+    assert len(ventana.combo_planta.opciones()) == 4
     assert ventana.combo_planta.currentData() == ventana.edificio.piso
 
 

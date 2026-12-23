@@ -135,6 +135,14 @@ PREFERENCIAS: tuple[Preferencia, ...] = (
         grupo="Qué se ve",
     ),
     Preferencia(
+        "interfaz/densidad",
+        "Interfaz",
+        "Filas de listas y menús",
+        (("compacta", "Compacta (24 px)"), ("comoda", "Cómoda (28 px)")),
+        "compacta",
+        grupo="Densidad",
+    ),
+    Preferencia(
         "interfaz/tema",
         "Apariencia",
         "Tema",
@@ -161,6 +169,7 @@ PREFERENCIAS: tuple[Preferencia, ...] = (
 
 _POR_CLAVE = {p.clave: p for p in PREFERENCIAS}
 TAMANOS = {"normal": 9.5, "grande": 11.0}
+FILAS = {"compacta": 24, "comoda": 28}
 
 
 def leer(clave: str) -> str:
@@ -180,7 +189,9 @@ def guardar(clave: str, valor: str) -> None:
 def tema(clave: str | None = None) -> estilo.Tema:
     """Tema de la interfaz según las preferencias (``clave`` cambia solo el color)."""
     clave = clave or leer("interfaz/tema")
-    return estilo.con_tamano(estilo.TEMAS[clave], TAMANOS[leer("interfaz/tamano")])
+    return estilo.con_tamano(
+        estilo.TEMAS[clave], TAMANOS[leer("interfaz/tamano")], FILAS[leer("interfaz/densidad")]
+    )
 
 
 # --- Proyectos recientes -----------------------------------------------------------------
