@@ -121,7 +121,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `rejilla` | Rejilla | reservado | Edición gráfica (#31) |
 | `capas` | Capas | reservado | Capas del plano DXF (#75) |
 | `medir` | Medir | reservado | Edición gráfica (#31) |
-| `cotas` | Cotas | reservado | Planta y láminas (#95) |
+| `cotas` | Cotas | en uso | Menú Ver > Cotas de la planta (U9); planta y láminas (#95) |
 | `ocultar` | Ocultar | reservado | Árbol del modelo y capas |
 | `enganche_grilla` | Enganche a la grilla | en uso | Barras Enganche: grilla |
 | `enganche_ejes` | Enganche a los ejes | en uso | Barra Enganche de la planta: ejes |

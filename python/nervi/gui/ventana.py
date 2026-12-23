@@ -226,6 +226,7 @@ ICONOS_ACCION = {
     "a_borrar": "borrar",
     "a_buscar": "buscar",
     "a_planta": "vista_planta",
+    "a_cotas": "cotas",
     "a_vista2d": "vista_alzado",
     "a_vista3d": "vista_3d",
     "a_plantas": "plantas",
@@ -597,6 +598,11 @@ class Ventana(QMainWindow):
         self.a_planta = self._accion("Vista en planta", lambda: self.mostrar_vista("planta"))
         self.a_vista2d = self._accion("Vista de frente", lambda: self.mostrar_vista("frente"))
         self.a_vista3d = self._accion("Vista 3D", lambda: self.mostrar_vista("3d"))
+        # Cotas entre ejes y luces de las vigas en la planta (Idea 1, U9). Lo mismo que
+        # Preferencias > Interfaz > Cotas en la planta.
+        self.a_cotas = self._accion("Cotas", lambda: self.mostrar_cotas(self.a_cotas.isChecked()))
+        self.a_cotas.setCheckable(True)
+        self.planta.boton_cotas.boton.toggled.connect(self.mostrar_cotas)
         #: Ctrl+1 a Ctrl+5: Modelo, Cargas, Cálculo, Dimensionamiento y Memoria.
         self.a_etapas = [
             self._accion(f"Ir a {nombre}", lambda _=False, n=n: self.ir_a_etapa(n), f"Ctrl+{n + 1}")
@@ -902,6 +908,7 @@ class Ventana(QMainWindow):
                 "Diagramas (Cálculo)",
                 *self.a_diagramas.values(),
                 None,
+                self.a_cotas,
                 self._menu_paneles(),
                 self.a_restablecer_distribucion,
             ),
@@ -1019,7 +1026,7 @@ class Ventana(QMainWindow):
 
     def _aplicar_experiencia(self) -> None:
         """Lo elegido en *Preferencias › Interfaz*: nombres o solo íconos, el asistente
-        en el riel y las herramientas para desarrolladores."""
+        en el riel, las herramientas para desarrolladores y las cotas de la planta."""
         self._guiado = ajustes.leer("interfaz/experiencia") == "guiado"
         self.riel.poner_guiado(self._guiado)
         self.riel.mostrar("ia", ajustes.leer("interfaz/asistente") == "si")
@@ -1033,6 +1040,18 @@ class Ventana(QMainWindow):
             a.setVisible(desarrollo)
         self._actualizar_insignia(len(self.sesion.propuestas))
         self._rotular_etapas()
+        cotas = ajustes.leer("interfaz/cotas") == "si"
+        self.a_cotas.setChecked(cotas)
+        self.planta.boton_cotas.poner(cotas)
+        if self.planta.ver_cotas != cotas:
+            self.planta.ver_cotas = cotas
+            self.planta.update()
+
+    def mostrar_cotas(self, visibles: bool) -> None:
+        """*Ver › Cotas*: muestra u oculta las cotas de la planta y lo guarda en las
+        preferencias, para que la próxima vez se abra igual."""
+        ajustes.guardar("interfaz/cotas", "si" if visibles else "no")
+        self._aplicar_experiencia()
 
     def _pintar_tipo(self) -> None:
         """Rótulo del tipo de proyecto en la barra de título, con el color del tema."""
@@ -2617,6 +2636,8 @@ class Ventana(QMainWindow):
         self.planta.solo_lectura = self.vista.solo_lectura = not editable
         # El calco se ve y se engancha solo en Modelo, donde se dibuja encima (M30).
         self.planta.ver_calco = "calco" in et.CONTROLES_BARRA.get(n, ())
+        # Las luces de las vigas, fuera de Cálculo: ahí van los diagramas sobre las vigas.
+        self.planta.luces_vigas = n != CALCULO
         self.planta.dibujo._invalidar()
         self.planta.emergentes = et.EMERGENTES.get(n, ())
         # Los diagramas de resultados, solo en Cálculo; en Cargas, la planta con sus cargas.
@@ -3231,6 +3252,7 @@ class Ventana(QMainWindow):
         self._iconos_riel()
         for lienzo in (self.vista, self.planta):
             lienzo.botones_navegacion.actualizar_iconos()
+        self.planta.boton_cotas.actualizar_iconos()
         if isinstance(self.vista3d, Vista3D):
             self.vista3d.botones_navegacion.actualizar_iconos()
         self._actualizar_explorador()

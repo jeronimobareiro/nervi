@@ -73,7 +73,7 @@ from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..reparto import CASOS, RepartoCargas
-from . import arbol, avisos, estilo, iconos
+from . import arbol, avisos, cotas, estilo, iconos
 from .dibujo import RADIO_ROTULA, DibujoEdificio, columna_en, punto_rotula
 from .etapas import COLUMNAS_CARGA
 from .navegacion import (
@@ -580,6 +580,13 @@ class PlantaEdificio(Navegable, QWidget):
         self.solo_lectura = False
         #: El calco se ve solo en la etapa Modelo, donde se dibuja encima (Idea 5, M30).
         self.ver_calco = True
+        #: Cotas entre ejes y luces de las vigas (Idea 1, U9): *Ver > Cotas* y
+        #: *Preferencias > Interfaz > Cotas en la planta*.
+        self.ver_cotas = True
+        #: Luces de las vigas debajo de cada una; en Cálculo no, porque ahí van los
+        #: diagramas sobre las vigas.
+        self.luces_vigas = True
+        self.boton_cotas = cotas.BotonCotas(self)
         #: Ventanas emergentes de la etapa (``etapas.EMERGENTES``): con ``"columna"``,
         #: doble clic sobre una columna abre la ventana *Columna* (Idea 6).
         self.emergentes: tuple[str, ...] = ("columna",)
@@ -616,6 +623,10 @@ class PlantaEdificio(Navegable, QWidget):
     def centro_lienzo(self) -> QPointF:
         return QPointF(self.width() / 2, (self.height() - 30) / 2)
 
+    def resizeEvent(self, evento) -> None:
+        self.boton_cotas.acomodar()
+        super().resizeEvent(evento)
+
     def ajuste(self) -> Vista | None:
         """Encuadre automático de todo el edificio (todas las plantas a la misma escala)."""
         mf = self.estado.modelo()
@@ -628,7 +639,7 @@ class PlantaEdificio(Navegable, QWidget):
             return Vista(40.0 * m, 5.0 / m, 4.0 / m)
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         ancho, alto = max(xs) - min(xs), max(ys) - min(ys)
-        margen = 70
+        margen = 70 + (cotas.MARGEN_COTAS if self.ver_cotas else 0)
         w, h = max(self.width() - 2 * margen, 50), max(self.height() - 2 * margen - 30, 50)
         escala = min(w / ancho if ancho else math.inf, h / alto if alto else math.inf)
         if not math.isfinite(escala):
@@ -677,6 +688,8 @@ class PlantaEdificio(Navegable, QWidget):
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
+        if self.ver_cotas:
+            self._cotas(p, t, mf, en["vigas"], elegido)
         if not self.estado.cargas_visibles:
             self._rotulas(p, t, mf, piso, en)
             self._vinculos(p, t, mf, piso, en)
@@ -690,6 +703,20 @@ class PlantaEdificio(Navegable, QWidget):
             self._leyenda_estados(p)
         self.dibujo.pintar(p, t)
         dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
+
+    def _cotas(self, p: QPainter, t: _Transformacion, mf: ModeloFisico, vigas, elegido) -> None:
+        """Cotas entre ejes y, fuera de Cálculo (donde van los diagramas), las luces de
+        las vigas (Idea 1, U9; :mod:`nervi.gui.cotas`)."""
+        cotas.pintar_cotas_ejes(p, t.a_pantalla, t.escala, mf.lista("ejes"), mf.longitud)
+        if not self.luces_vigas:
+            return
+        secciones = {s["id"]: s for s in mf.lista("secciones")}
+        medios = []
+        for v in vigas:
+            s = secciones[v["seccion"]]
+            medios.append((v, t.escala * _metros(s.get("b", s.get("d", 200.0)), mf.longitud) / 2))
+        elegidas = {id for lista, id in elegido if lista == "vigas"}
+        cotas.pintar_luces(p, t.a_pantalla, medios, mf.longitud, elegidas)
 
     def _pintar_rectangulo(self, p: QPainter) -> None:
         """Rectángulo de elección: ventana con borde continuo, cruce a trazos (M1)."""
