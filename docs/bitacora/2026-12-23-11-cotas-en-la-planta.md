@@ -15,6 +15,7 @@ Mostrar en la planta del edificio las distancias entre ejes y los largos de las 
 - `gui/edificio.py`: `PlantaEdificio.ver_cotas` y `luces_vigas`, y una sola llamada nueva (`_cotas`) en `paintEvent`, después de las columnas. El encuadre automático deja 24 px más de margen cuando se ven las cotas.
 - `gui/ventana.py`: *Ver › Cotas*, casilla con el ícono `cotas`, junto a *Paneles*; `Ventana.mostrar_cotas` guarda lo elegido en las preferencias. En la etapa Cálculo no se escriben las luces de las vigas.
 - `gui/cotas.py`, `BotonCotas`: botón con el ícono `cotas` en el lienzo de la planta, abajo a la derecha sobre el cuadro de coordenadas y escala, con el estilo de los botones de zoom. Lo pidió Jerónimo al ver la muestra.
+- `gui/etapas.py`: `LUCES_VIGAS`, las etapas en que se escriben las luces (todas menos Cálculo).
 - `gui/ajustes.py`: interruptor *Cotas en la planta* en *Preferencias › Interfaz › Qué se ve*, encendido por defecto.
 - `gui/iconos.py`: `cotas` pasa a en uso.
 
