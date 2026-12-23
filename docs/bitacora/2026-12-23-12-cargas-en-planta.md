@@ -45,3 +45,7 @@ Cargas lineales y en zonas sobre la losa, dibujadas en la planta del edificio en
 ## Para quien siga
 
 - El motor está en `crates/nervi-core/src/losas/cargas.rs` (fuentes y método en su documentación) y su integración en `nervi.reparto._repartir_planta`. La interfaz, en `gui/dibujo.py` (`CARGAS_PLANTA`, `_crear_carga`) y `gui/edificio.py` (`_cargas_planta`, `_carga_planta`, columnas `cargas`).
+
+## Firma
+
+- Firma DCO: el 23/12/2026 a las 14:46 UTC, Jerónimo Bareiro autorizó por escrito en el hilo («Firmalo por mi») que el agente firme en su nombre los commits de este trabajo (`AGENTS.md` §3.5). Se firmó como `Jerónimo Bareiro <345933350+bareirojero@users.noreply.github.com>`.
