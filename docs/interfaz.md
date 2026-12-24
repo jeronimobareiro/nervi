@@ -32,7 +32,7 @@ La ventana tiene diez zonas fijas. Todo lo que se agregue va en **una** de ellas
 | 7 | **Propiedades** | Lo elegido, o la herramienta activa (panel de la herramienta) | Edita en Modelo y Cargas; texto de solo lectura en Cálculo y Dimensionamiento. Lo que no entra en una columna de campos va a una ventana emergente (zona 10). |
 | 8 | **Tablas** (panel inferior) | Las listas de la etapa, en pestañas de la etapa | Sin pestañas de primer nivel: la etapa elige cuáles se ven y qué columnas (`etapas.TABLAS_EDIFICIO`, `COLUMNAS_CARGA`). *Agregar* y *Eliminar* solo donde se edita. |
 | 9 | **Barra de estado** | Estado del cálculo con su punto de color, unidades y normas activas (dos botones que abren *Configuración del proyecto* en ese apartado), resumen del modelo, aviso de versión preliminar, el mensaje de la herramienta que espera algo y, por 8 s al pasar a 3D, cómo se maneja el visor (Idea 9, aprobado el 04/12/2026) | **Transversal**. Los mensajes son una frase corta que dice qué hacer y cómo salir («Elegí el elemento a editar · Esc cancela»). |
-| 10 | **Ventanas emergentes** | Trabajo largo sobre un elemento o un conjunto: ajustes, gestor de plantas, importar DXF, editor de armado, definición de columna | Cabecera y pie de Preferencias (P3). Cada una pertenece a una etapa, salvo Preferencias y Configuración del proyecto, que son transversales. |
+| 10 | **Ventanas emergentes** | Trabajo largo sobre un elemento o un conjunto: ajustes, gestor de plantas, importar DXF, editor de armado, definición de columna | Cabecera y pie de Preferencias (P3). Cada una pertenece a una etapa, salvo Preferencias, Configuración del proyecto y la **pantalla de inicio**, que son transversales. La de inicio no es una ventana aparte: se superpone a toda la ventana (22/12/2026). |
 
 ## 2. Qué muestra cada zona en cada etapa
 
@@ -154,7 +154,7 @@ Un botón por menú, con los íconos de `estilo.ICONOS_MENU` (`nervi.gui.riel`).
 
 | Menú | Qué lleva |
 |---|---|
-| Archivo | Nuevo edificio, Nueva estructura de barras, Abrir, Abrir reciente, Abrir ejemplo, Guardar, Guardar como; *Intercambio*: Importar DXF, Exportar resultados; Configuración del proyecto, Salir |
+| Archivo | Nuevo proyecto (Ctrl+N, abre la pantalla de inicio), Abrir, Abrir reciente, Abrir ejemplo, Guardar, Guardar como; *Intercambio*: Importar DXF, Exportar resultados; Configuración del proyecto, Salir |
 | Editar | Deshacer, Rehacer; Seleccionar todo el piso, Seleccionar por filtro; Mover, Copiar, Articular un extremo de viga, Borrar lo elegido; Buscar |
 | Ver | *Vista*; *Diagramas*; Paneles, Restablecer distribución |
 | Modelo | Edificio: Gestor de plantas, Grilla de ejes, Vigas y Losas automáticas, Materiales y secciones, Revisión de geometría. Barras: sus tablas |
@@ -197,6 +197,7 @@ Un botón por menú, con los íconos de `estilo.ICONOS_MENU` (`nervi.gui.riel`).
 
 | Ventana | Etapa | Código | Estado |
 |---|---|---|---|
+| Pantalla de inicio (propuesta K): tipo de proyecto, normas y unidades, *Crear proyecto* (`nuevo`), *Abrir* (`abrir`), *Desde un DXF* (`importar`), recientes, ejemplos, *Volver al proyecto*, Preferencias (`preferencias`) y Primeros pasos (`ayuda`). Se superpone a toda la ventana con el fondo animado de [`diseno-interfaz.md`](diseno-interfaz.md) §Pantalla de inicio | transversal | `gui.inicio.PantallaInicio`, `Ventana.mostrar_inicio` | hecho (22/12/2026, entrada 2026-12-22-17) |
 | Preferencias, Configuración del proyecto | transversal | `ajustes` | hecho |
 | Importar DXF | Modelo | `gui.importar` (`DialogoImportarDXF` en Estructura de barras; `DialogoCalcoDXF` en Edificio) | hecho. En un edificio cada capa queda de calco o no se usa; ejes, columnas, vigas y muros están en la lista, apagados, hasta la tarea C13. Los avisos van en una lista *Avisos (N)* con el ícono `aviso`, como la revisión de geometría, y la ayuda en el ícono «?» de la cabecera (§3.1), en los dos diálogos. Solo se lee DXF en texto: la ayuda lo dice y un DWG da el aviso *No se pudo importar el DXF* (`avisos.aviso`) que pide exportarlo a DXF (#158) |
 | Gestor de plantas | Modelo | `edificio.GestorPlantas` | hecho |

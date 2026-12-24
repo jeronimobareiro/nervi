@@ -134,7 +134,12 @@ _LISTA = (
     ),
     # --- Archivo y edición ---
     _I(
-        "nuevo", "Nuevo", "Archivo y edición", _HOJA + '<path d="M12 11v6M9 14h6"/>', "Menú Archivo"
+        "nuevo",
+        "Nuevo",
+        "Archivo y edición",
+        _HOJA + '<path d="M12 11v6M9 14h6"/>',
+        "Menú Archivo; pantalla de inicio (Crear proyecto)",
+        en_uso=True,
     ),
     _I(
         "abrir",
@@ -808,10 +813,10 @@ _LISTA = (
         "columnas",
         "Columnas",
         "Modelo físico",
-        '<rect x="5" y="2.5" width="6" height="11" rx="0.6"/>',
-        "Árbol del modelo físico",
+        '<path d="M8 8h8v8H8zM9.4 9.4h5.2v5.2H9.4zM10.8 10.8h2.4v2.4h-2.4zM12 11.5v1"/>'
+        '<path d="M12 1.8v2.6M12 19.6v2.6M1.8 12h2.6M19.6 12h2.6"/>',
+        "Árbol del modelo físico; barra de dibujo",
         True,
-        16,
     ),
     _I(
         "seccion_rectangular",
@@ -833,19 +838,18 @@ _LISTA = (
         "vigas",
         "Vigas",
         "Modelo físico",
-        '<rect x="1.8" y="5.8" width="12.4" height="4.4" rx="0.6"/>',
-        "Árbol del modelo físico",
+        '<path d="M2 7.5h20M2 16.5h20"/><path d="M8.2 7.5l-4 9M14 7.5l-4 9M19.8 7.5l-4 9"/>',
+        "Árbol del modelo físico; barra de dibujo",
         True,
-        16,
     ),
     _I(
         "losas",
         "Losas",
         "Modelo físico",
-        '<path d="M2.2 5.5l3-2.5h8.6l-3 2.5z"/><path d="M2.2 5.5v2.2h8.6V5.5M10.8 7.7l3-2.5V3"/>',
-        "Árbol del modelo físico",
+        '<rect x="2.8" y="4" width="18.4" height="16" rx="1"/>'
+        '<path d="M6.8 12h10.4M9.2 9.4L6.6 12l2.6 2.6M14.8 9.4l2.6 2.6-2.6 2.6"/>',
+        "Árbol del modelo físico; barra de dibujo",
         True,
-        16,
     ),
     _I(
         "muros",

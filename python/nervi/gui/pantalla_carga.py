@@ -94,7 +94,7 @@ def version() -> str:
         return "0.1.0"
 
 
-def _marca():
+def geometria_marca():
     """Geometría de la marca de la carátula, o ``None`` si falta ReportLab."""
     try:
         from ..memoria import marca
@@ -137,7 +137,7 @@ class PantallaCarga(QWidget):
         self.pasos = list(pasos)
         self.k = 0  # pasos terminados
         self.texto = self.pasos[0] if self.pasos else ""
-        self.marca = _marca()
+        self.marca = geometria_marca()
         self._palabra = _trazado_palabra(self.marca) if self.marca else None
         self._celdas = posiciones()
         #: Momento en que empezó a dibujarse cada isotipo (None: todavía no).

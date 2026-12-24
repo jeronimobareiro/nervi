@@ -32,6 +32,7 @@ from .contenedor import (
     FormatoError,
     abrir,
     guardar,
+    tipo_de_archivo,
 )
 from .modelo import construir_modelo, desde_modelo, validar
 
@@ -54,5 +55,6 @@ __all__ = [
     "guardar",
     "historial",
     "proyecto",
+    "tipo_de_archivo",
     "validar",
 ]

@@ -88,7 +88,7 @@ def test_nuevo_edificio_y_nuevo_portico(ventana):
     v.nuevo()
     assert v.modo == "edificio" and v.sesion.es_edificio
     assert len(v.edificio.modelo()) == 0
-    assert v.a_nuevo.text() == "Nuevo edificio"
+    assert v.a_nuevo.text() == "Nuevo proyecto"
 
 
 def test_las_etapas_mandan_sobre_el_panel_inferior(ventana):

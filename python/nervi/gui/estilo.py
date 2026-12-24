@@ -271,6 +271,7 @@ def qss(tema: Tema = CLARO, rutas: dict[str, str] | None = None) -> str:
     t = tema
     i = rutas if rutas is not None else iconos(t)
     r = t.radio
+    vidrio = "rgba(19, 30, 54, 0.55)" if t.oscuro else "rgba(255, 255, 255, 0.55)"
     rc = max(r - 2, 2)  # radio de lo que va dentro de otro control
     pv = max((t.alto - 18) // 2 - 1, 2)  # relleno vertical de campos y botones
     alto_int = t.alto - 2 * pv - 2  # alto del contenido
@@ -393,6 +394,20 @@ QRadioButton#tarjeta {{
 QRadioButton#tarjeta:hover {{ border-color: {t.borde_fuerte}; }}
 QRadioButton#tarjeta:checked {{ border-color: {t.acento}; }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {t.deshabilitado}; }}
+
+/* Pantalla de inicio: controles translúcidos sobre el vidrio de la tarjeta */
+QScrollArea#tarjeta_inicio, QScrollArea#tarjeta_inicio > QWidget, QWidget#contenido_inicio {{ background: transparent; border: 0; }}
+QLabel#nombre_inicio {{ font-size: {t.tamano + 10}pt; font-weight: 700; }}
+QWidget#contenido_inicio QLabel#titulo {{ font-size: {t.tamano + 0.5}pt; }}
+QWidget#contenido_inicio QLabel#tenue {{ color: {t.texto_2}; }}
+QWidget#contenido_inicio QRadioButton#tarjeta, QWidget#contenido_inicio QComboBox, QWidget#contenido_inicio QPushButton {{ background: {vidrio}; }}
+QWidget#contenido_inicio QPushButton:hover, QWidget#contenido_inicio QRadioButton#tarjeta:hover {{ background: {t.hover}; }}
+QWidget#contenido_inicio QPushButton#primario {{ background: {t.primario}; }}
+QWidget#contenido_inicio QPushButton#primario:hover {{ background: {t.primario_hover}; }}
+QWidget#contenido_inicio QPushButton#primario:focus {{ border-color: {t.acento}; }}
+QPushButton#fila_inicio {{ text-align: left; border-radius: 0; padding: 0 12px; min-height: 32px; }}
+QPushButton#fila_inicio[ultima="false"] {{ border-bottom-width: 0; }}
+QWidget#contenido_inicio QPushButton#fila_inicio:focus {{ border-color: {t.foco}; }}
 QSlider:horizontal {{ min-height: 20px; background: transparent; }}
 QSlider::groove:horizontal {{ height: 4px; background: {t.borde}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {t.acento}; border-radius: 2px; }}

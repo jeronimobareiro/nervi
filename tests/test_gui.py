@@ -312,10 +312,10 @@ def test_ctrl_p_abre_el_dialogo_y_exporta_la_memoria(ventana, tmp_path, monkeypa
     ruta.unlink()
     ventana.a_memoria.trigger()
     assert ruta.is_file()
-    # Mismo error: Nuevo edificio (Ctrl+N) recibía False y armaba un pórtico plano.
-    ventana.sesion.modificado = False
+    # Mismo error: Ctrl+N recibía False; con la pantalla de inicio, no ofrecía volver.
     ventana.a_nuevo.trigger()
-    assert ventana.sesion.es_edificio
+    assert ventana.inicio is not None and not ventana.inicio.b_volver.isHidden()
+    ventana.inicio.cerrar()
 
 
 def test_ningun_error_queda_en_silencio(monkeypatch):
@@ -720,7 +720,6 @@ def test_preferencias_cambian_tema_y_letra(ventana):
 
     dialogo = ventana.abrir_preferencias()
     assert [dialogo.lista.item(k).text() for k in range(dialogo.lista.count())] == [
-        "General",
         "Interfaz",
         "Apariencia",
     ]
@@ -806,9 +805,8 @@ def test_unidades_de_un_modelo_vacio(ventana):
     dialogo.close()
 
 
-def test_recientes_y_abrir_el_ultimo(ventana, tmp_path):
+def test_recientes(ventana, tmp_path):
     from nervi.gui import ajustes
-    from nervi.gui.app import crear_ventana
 
     ruta = tmp_path / "porticos" / "a.nrv"
     ruta.parent.mkdir()
@@ -816,14 +814,6 @@ def test_recientes_y_abrir_el_ultimo(ventana, tmp_path):
     assert ajustes.recientes() == [str(ruta.resolve())]
     ventana._llenar_recientes()
     assert [a.text() for a in ventana.menu_recientes.actions()] == ["a.nrv"]
-    ajustes.guardar("general/inicio", "ultimo")
-    otra = crear_ventana([])
-    assert otra.sesion.ruta == ruta.resolve() or otra.sesion.ruta == ruta
-    otra.close()
-    ajustes.guardar("general/inicio", "vacio")
-    vacia = crear_ventana([])
-    assert vacia.sesion.modelo["nudos"] == []
-    vacia.close()
 
 
 def test_panel_del_asistente(ventana, qtbot, tmp_path, monkeypatch):

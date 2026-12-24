@@ -8,6 +8,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from ..ejemplos import documento_edificio
 from . import ajustes, avisos, estilo
 from .sesion import Sesion, documento_ejemplo
 from .ventana import Ventana, icono
@@ -37,23 +38,18 @@ PASOS_CARGA = (
     ("Cargando el núcleo de cálculo (nervi_core)…", _cargar_nucleo),
     ("Cargando normas…", _cargar_normas),
     ("Preparando el visor 3D…", _preparar_visor),
-    ("Abriendo el proyecto…", lambda: None),
+    ("Abriendo Nervi…", lambda: None),
 )
 
 
 def crear_ventana(argumentos: list[str]) -> Ventana:
-    """Abre el proyecto indicado en la línea de comandos. Sin archivo, hace lo que
-    diga la preferencia *Al abrir Nervi*: el ejemplo (por omisión), el último
-    proyecto o un proyecto vacío."""
+    """La ventana con el proyecto indicado en la línea de comandos. Sin archivo, o si no
+    se pudo abrir, con la pantalla de inicio encima; detrás se ve el edificio de ejemplo,
+    que se reemplaza al elegir."""
     archivos = [a for a in argumentos if not a.startswith("-")]
-    inicio = ajustes.leer("general/inicio")
-    recientes = ajustes.recientes() if inicio == "ultimo" else []
-    vacio = inicio == "vacio" or bool(recientes)
-    ventana = Ventana(Sesion(None if vacio else documento_ejemplo()))
-    if archivos:
-        ventana.abrir(archivos[0])
-    elif recientes and not ventana.abrir(recientes[0]):
-        ventana.sesion.nuevo(documento_ejemplo())
+    ventana = Ventana(Sesion(documento_edificio()))
+    if not (archivos and ventana.abrir(archivos[0])):
+        ventana.mostrar_inicio(con_proyecto=False)
     return ventana
 
 
