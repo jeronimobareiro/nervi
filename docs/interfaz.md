@@ -169,6 +169,7 @@ Un botón por menú, con los íconos de `estilo.ICONOS_MENU` (`nervi.gui.riel`).
 | Control | Esquina | Código | Estado |
 |---|---|---|---|
 | *Mostrar* Físico, Analítico, Ambos (Idea 10) | arriba a la izquierda, solo 3D del edificio en Cálculo | `gui.vista3d`, `escena3d.MOSTRAR` | hecho |
+| *Vista alámbrica* del edificio (26/12/2026, muestra `gui/volumenes-material/`): botón solo con ícono, prendido o apagado, al final del grupo de zoom y encuadre; por defecto apagado (vista sólida por material). Mismo ajuste que *Ver › Vista alámbrica* y *Preferencias › Interfaz* | arriba a la derecha, planta y 3D del edificio, todas las etapas | `navegacion.BotonesNavegacion.agregar_alambrica`, `Ventana.mostrar_alambrica` | hecho |
 | Acercar, Alejar, Encuadrar (y Cargas en 3D) | arriba a la derecha | `navegacion`, `vista3d` | hecho |
 | Etiqueta del piso o del diagrama | abajo a la izquierda | `edificio.PlantaEdificio`, `vista2d`, `vista3d` (`QLabel#etiqueta_lienzo`) | hecho (el 3D usa la etiqueta chica desde la Idea 9, 04/12/2026) |
 | Brújula (cubo de vistas, Idea 8) y escala | abajo a la derecha | `gui.brujula`; íconos `vista_inicial`, `girar_antihorario`, `girar_horario`, `mas_opciones` | hecho (cubo de vistas desde el 03/12/2026) |

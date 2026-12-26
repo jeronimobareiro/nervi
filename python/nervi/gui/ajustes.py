@@ -123,6 +123,17 @@ PREFERENCIAS: tuple[Preferencia, ...] = (
         grupo="Qué se ve",
     ),
     Preferencia(
+        "interfaz/alambrica",
+        "Interfaz",
+        "Vista alámbrica del edificio",
+        SI_NO,
+        "no",
+        "Piezas translúcidas con aristas finas en vez de sólidas con el color de su "
+        "material, en la planta y el 3D. También en Ver › Vista alámbrica.",
+        control="interruptor",
+        grupo="Qué se ve",
+    ),
+    Preferencia(
         "interfaz/densidad",
         "Interfaz",
         "Filas de listas y menús",

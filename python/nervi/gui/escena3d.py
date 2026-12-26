@@ -135,6 +135,24 @@ class Escena:
     losas: list[np.ndarray] = field(default_factory=list)
     #: contorno cerrado de cada hueco, ``(k + 1, 3)``, a la altura de su piso
     huecos: list[np.ndarray] = field(default_factory=list)
+    #: vista sólida (por defecto, pedido del 26/12/2026): tipo de material de cada caja
+    #: y de cada pieza de losa (``"hormigon"``, ``"acero"``), espesor de cada pieza de
+    #: losa (en la unidad del modelo) y el elemento del que sale cada caja y cada pieza
+    material_cajas: list[str] = field(default_factory=list)
+    material_losas: list[str] = field(default_factory=list)
+    espesor_losas: list[float] = field(default_factory=list)
+    elemento_cajas: list[tuple[str, int]] = field(default_factory=list)
+    elemento_losas: list[tuple[str, int]] = field(default_factory=list)
+    aristas_losas: list[np.ndarray] = field(default_factory=list)
+    #: piezas sólidas con luz y el color de su material; ``False``, la vista alámbrica
+    #: del estilo A (piezas translúcidas con aristas finas)
+    solida: bool = False
+    #: opacidad de las piezas sólidas: 1 al dibujar, menos en Cálculo para que se
+    #: vean las barras y los diagramas
+    opacidad_piezas: float = 1.0
+    #: elementos del edificio elegidos ``(lista, id)``, que en la vista sólida se
+    #: pintan en el color de acento
+    elegidos: set[tuple[str, int]] = field(default_factory=set)
     #: brazos rígidos: segmento del nudo a la cara, ``(2, 3)`` cada uno
     brazos: list[np.ndarray] = field(default_factory=list)
     #: maestro de cada diafragma y las líneas que lo unen a sus nudos
@@ -491,21 +509,56 @@ def orden_piezas(mf) -> list[tuple[str, int, int]]:
     return salida
 
 
+@dataclass
+class Piezas:
+    """Piezas del edificio con volumen (:func:`piezas`)."""
+
+    #: cajas de columnas, vigas y muros ``(n, 8, 3)``, en el orden de :func:`orden_piezas`
+    cajas: np.ndarray
+    #: contorno de cada pieza de losa a la altura de su piso (sin los huecos, #148)
+    losas: list[np.ndarray]
+    #: tipo de material de cada caja y de cada pieza de losa
+    material_cajas: list[str]
+    material_losas: list[str]
+    #: espesor de cada pieza de losa, en la unidad del modelo
+    espesor_losas: list[float]
+    #: ``(lista, id)`` del elemento de cada caja y de cada pieza de losa
+    elemento_cajas: list[tuple[str, int]]
+    elemento_losas: list[tuple[str, int]]
+    #: aristas de cada losa entera, ``(2, 3)`` cada una: su contorno arriba y abajo y
+    #: los lados verticales (las piezas de una losa con huecos son triángulos, y sus
+    #: lados no se dibujan)
+    aristas_losas: list[np.ndarray]
+
+
 def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
     """Cajas de columnas, vigas y muros y contornos de las losas de ``mf``
     (:class:`nervi.fisico.ModeloFisico`), en su unidad de longitud. Las columnas
     circulares se dibujan como un prisma de lado ``d``; la viga cuelga de su nivel."""
+    todo = piezas(mf)
+    return todo.cajas, todo.losas
+
+
+def piezas(mf) -> Piezas:
+    """Lo de :func:`piezas_edificio` más el material, el espesor de las losas y el
+    elemento del que sale cada pieza, para la vista sólida."""
     from ..reparto import A_METROS
 
     mm = 1e-3 / A_METROS[mf.longitud]
     nivel = {p["id"]: p["nivel"] for p in mf.lista("pisos")}
     secs = {s["id"]: s for s in mf.lista("secciones")}
+    tipos = {m["id"]: str(m.get("tipo", "hormigon")) for m in mf.lista("materiales")}
+
+    def tipo(el: dict) -> str:
+        return tipos.get(el.get("material"), "hormigon")
 
     def bh(sid):
         s = secs[sid]
         return (s["d"], s["d"]) if s["forma"] == "circular" else (s["b"], s["h"])
 
     partes = []
+    material_cajas: list[str] = []
+    elemento_cajas: list[tuple[str, int]] = []
     # Un prisma por tramo de sección constante (Idea 6).
     cols = [(c, t) for c in mf.lista("columnas") for t in mf.tramos_columna(c["id"])]
     if cols:
@@ -518,10 +571,14 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
         u = np.column_stack([np.cos(a), np.sin(a), np.zeros(len(a))]) * d[:, :1]
         v = np.column_stack([-np.sin(a), np.cos(a), np.zeros(len(a))]) * d[:, 1:]
         partes.append(cajas(np.column_stack([p, z1]), np.column_stack([p, z2]), u, v))
+        material_cajas += [tipo(c) for c, _ in cols]
+        elemento_cajas += [("columnas", int(c["id"])) for c, _ in cols]
     for lista, alto in (("vigas", True), ("muros", False)):
         els = mf.lista(lista)
         if not els:
             continue
+        material_cajas += [tipo(e) for e in els]
+        elemento_cajas += [(lista, int(e["id"])) for e in els]
         p1 = np.array([e["p1"] for e in els], dtype=float)
         p2 = np.array([e["p2"] for e in els], dtype=float)
         t = p2 - p1
@@ -553,18 +610,40 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
     for h in mf.lista("huecos"):
         huecos_piso.setdefault(h["piso"], []).append([tuple(q) for q in h["contorno"]])
     losas: list[np.ndarray] = []
+    material_losas: list[str] = []
+    espesor_losas: list[float] = []
+    elemento_losas: list[tuple[str, int]] = []
+    aristas_losas: list[np.ndarray] = []
     for lo in mf.lista("losas"):
         z = nivel[lo["piso"]]
+        arriba = a_3d(lo["contorno"], z)
+        abajo = arriba - np.array([0.0, 0.0, float(lo.get("espesor") or 0.0) * mm])
+        for k in range(len(arriba)):
+            j = (k + 1) % len(arriba)
+            aristas_losas += [arriba[[k, j]], abajo[[k, j]], np.vstack([arriba[k], abajo[k]])]
         huecos = huecos_piso.get(lo["piso"])
         if not huecos:
-            losas.append(a_3d(lo["contorno"], z))
-            continue
-        # La losa sin sus huecos, en piezas convexas (Rust, nervi_core::huecos).
-        tol = 1e-9 / A_METROS[mf.longitud]
-        (piezas,) = _core.restar_huecos([[tuple(q) for q in lo["contorno"]]], huecos, tol)
-        losas += [a_3d(pieza, z) for pieza in piezas]
+            nuevas = [a_3d(lo["contorno"], z)]
+        else:
+            # La losa sin sus huecos, en piezas convexas (Rust, nervi_core::huecos).
+            tol = 1e-9 / A_METROS[mf.longitud]
+            (cortes,) = _core.restar_huecos([[tuple(q) for q in lo["contorno"]]], huecos, tol)
+            nuevas = [a_3d(pieza, z) for pieza in cortes]
+        losas += nuevas
+        material_losas += [tipo(lo)] * len(nuevas)
+        espesor_losas += [float(lo.get("espesor") or 0.0) * mm] * len(nuevas)
+        elemento_losas += [("losas", int(lo["id"]))] * len(nuevas)
     todas = np.concatenate(partes) if partes else np.zeros((0, 8, 3))
-    return todas, losas
+    return Piezas(
+        todas,
+        losas,
+        material_cajas,
+        material_losas,
+        espesor_losas,
+        elemento_cajas,
+        elemento_losas,
+        aristas_losas,
+    )
 
 
 def contornos_huecos(mf) -> list[np.ndarray]:
@@ -611,7 +690,12 @@ def edificio(mc, mf=None, resultados=None, mostrar: str = "ambos") -> Escena:
             for n in del_piso:
                 escena.diafragmas.append(np.vstack([centro, coords[n]]))
     if mf is not None and mostrar in ("edificio", "ambos"):
-        escena.cajas, escena.losas = piezas_edificio(mf)
+        todo = piezas(mf)
+        escena.cajas, escena.losas = todo.cajas, todo.losas
+        escena.material_cajas, escena.material_losas = todo.material_cajas, todo.material_losas
+        escena.espesor_losas = todo.espesor_losas
+        escena.elemento_cajas, escena.elemento_losas = todo.elemento_cajas, todo.elemento_losas
+        escena.aristas_losas = todo.aristas_losas
         escena.huecos = contornos_huecos(mf)
     if mf is not None and n_fisicos:
         z = float(todos[:, 2].min())
@@ -821,13 +905,18 @@ def portico(escena: Escena, mc, mf, nombre: str) -> np.ndarray | None:
     escena.apoyos = [a for a in escena.apoyos if a.nudo in nudos]
     escena.brazos = [br for br in escena.brazos if abs((br[0] - origen) @ normal) <= tol]
     escena.maestros, escena.diafragmas, escena.losas, escena.huecos = [], [], [], []
-    piezas = {(o.lista, o.id) for k, o in enumerate(mc.origenes) if k in dentro}
+    escena.material_losas, escena.espesor_losas, escena.elemento_losas = [], [], []
+    escena.aristas_losas = []
+    de_ellas = {(o.lista, o.id) for k, o in enumerate(mc.origenes) if k in dentro}
     if len(escena.cajas):
         orden = orden_piezas(mf)
-        quedan = [k for k, (lista, i, _) in enumerate(orden) if (lista, i) in piezas]
+        quedan = [k for k, (lista, i, _) in enumerate(orden) if (lista, i) in de_ellas]
         escena.cajas = escena.cajas[quedan]
         if escena.colores_cajas:
             escena.colores_cajas = [escena.colores_cajas[k] for k in quedan]
+        if escena.material_cajas:
+            escena.material_cajas = [escena.material_cajas[k] for k in quedan]
+            escena.elemento_cajas = [escena.elemento_cajas[k] for k in quedan]
     escena.ejes_proyecto = [(n, p) for n, p in escena.ejes_proyecto if n == nombre]
     return normal
 
