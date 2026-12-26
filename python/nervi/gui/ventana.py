@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QSpacerItem,
     QStackedWidget,
     QTabWidget,
     QToolBar,
@@ -63,7 +64,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import CondicionamientoError, MecanismoError, ejemplos, formato, normas, planilla, rotulos
+from .. import (
+    CondicionamientoError,
+    InestabilidadError,
+    MecanismoError,
+    ejemplos,
+    formato,
+    normas,
+    planilla,
+    rotulos,
+)
 from ..design import proyecto
 from ..idealizacion import CASOS as CASOS_EDIFICIO
 from . import (
@@ -452,6 +462,7 @@ class Ventana(QMainWindow):
 
         s = self.sesion
         s.archivo_cambiado.connect(self._actualizar_titulo)
+        s.archivo_cambiado.connect(self._sincronizar_segundo_orden)
         s.modelo_cambiado.connect(self._actualizar_explorador)
         s.modelo_cambiado.connect(self._actualizar_etapas)
         s.resultados_cambiados.connect(self._actualizar_resultados)
@@ -1448,7 +1459,8 @@ class Ventana(QMainWindow):
             lambda i: self.elegir_portico(self.combo_portico.itemData(i) or "")
         )
         capa.addWidget(self.combo_portico)
-        capa.addSpacing(8)
+        self._espacio_combinacion = QSpacerItem(8, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
+        capa.addItem(self._espacio_combinacion)
         self.combo = Lista()
         self.combo.setToolTip("Combinación o caso de los diagramas")
         self.combo.setMinimumWidth(170)
@@ -1456,6 +1468,18 @@ class Ventana(QMainWindow):
             lambda t: self.sesion.elegir_combinacion(t) if t else None
         )
         capa.addWidget(self.combo)
+        # Segundo orden P-Δ del edificio (#19, muestra aprobada el 23/12/2026): prende o
+        # apaga el análisis y calcula de nuevo; se guarda en el proyecto.
+        self.b_pdelta = QPushButton(objectName="segmento", checkable=True)
+        _solo_icono(
+            self.b_pdelta,
+            "p_delta",
+            "Segundo orden P-Δ: cada combinación con el efecto de las cargas verticales "
+            "sobre la estructura desplazada",
+        )
+        self.b_pdelta.setAccessibleName("Segundo orden P-Δ")
+        self.b_pdelta.toggled.connect(self._segundo_orden)
+        capa.addWidget(self.b_pdelta)
         self.b_valores = QPushButton(objectName="segmento", checkable=True, checked=True)
         _solo_icono(self.b_valores, "valores", "Valores sobre los diagramas")
         self.b_valores.toggled.connect(self._valores)
@@ -2038,8 +2062,13 @@ class Ventana(QMainWindow):
         # Dimensionamiento bajan a otra fila, en el mismo orden.
         fila = self._fila_contexto_2 if self._etapas_compactas else self._fila_contexto
         otra = self._fila_contexto if fila is self._fila_contexto_2 else self._fila_contexto_2
-        # Compacta, los desplegables de Cálculo se angostan (error E1).
-        self.combo.setMinimumWidth(100 if self._etapas_compactas else 170)
+        # Compacta, los desplegables de Cálculo se angostan y los controles se acercan
+        # (error E1): así también entra el botón P-Δ.
+        self.combo.setMinimumWidth(84 if self._etapas_compactas else 170)
+        self.ctx_calculo.layout().setSpacing(4 if self._etapas_compactas else 10)
+        self._espacio_combinacion.changeSize(
+            0 if self._etapas_compactas else 8, 0, QSizePolicy.Fixed, QSizePolicy.Minimum
+        )
         # Compacta, los diagramas quedan solo con su ícono.
         for clave, b in self.botones_diagrama.items():
             b.setText("" if self._etapas_compactas else LETRAS_DIAGRAMA[clave])
@@ -2275,6 +2304,29 @@ class Ventana(QMainWindow):
 
     def _marcar_diagrama(self, clave: str) -> None:
         self.botones_diagrama[clave].setChecked(True)
+
+    def _segundo_orden(self, activo: bool) -> None:
+        """Prende o apaga P-Δ (un Ctrl+Z) y, si ya había resultados, calcula de nuevo
+        para que lo que se ve corresponda al botón."""
+        s = self.sesion
+        if not s.es_edificio or activo == s.segundo_orden:
+            return
+        habia = s.resultados_edificio is not None
+        s.poner_segundo_orden(activo)
+        if habia:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                self.calcular()
+            finally:
+                QApplication.restoreOverrideCursor()
+
+    def _sincronizar_segundo_orden(self) -> None:
+        """El botón P-Δ sigue al proyecto (abrir, deshacer, rehacer)."""
+        activo = self.sesion.es_edificio and self.sesion.segundo_orden
+        if self.b_pdelta.isChecked() != activo:
+            self.b_pdelta.blockSignals(True)
+            self.b_pdelta.setChecked(activo)
+            self.b_pdelta.blockSignals(False)
 
     def _valores(self, activo: bool) -> None:
         self.vista.mostrar_valores = self.planta.mostrar_valores = activo
@@ -2883,6 +2935,9 @@ class Ventana(QMainWindow):
             self._herramientas_de_etapa(n)
         self.grupo_plano.setVisible(edificio)
         self.combo_portico.setVisible(edificio)
+        # El motor tiene P-Δ solo en el pórtico espacial del edificio.
+        self.b_pdelta.setVisible(edificio)
+        self._sincronizar_segundo_orden()
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
             for clave, b in self.botones_herramienta_calculo.items():
                 if clave != "seleccionar":
@@ -3190,6 +3245,9 @@ class Ventana(QMainWindow):
             r = self.sesion.disenar_edificio()
         except formato.FormatoError as e:
             self._error_calculo(f"El modelo tiene un error: {e}")
+            return False
+        except InestabilidadError:
+            self._error_calculo(self.sesion.avisos[0].texto)
             return False
         except MecanismoError as e:
             ines = self.sesion.inestabilidad
@@ -3505,6 +3563,10 @@ class Ventana(QMainWindow):
             self.sesion.calcular()
         except formato.FormatoError as e:
             self._error_calculo(f"El modelo tiene un error: {e}")
+            return False
+        except InestabilidadError:
+            # Con P-Δ: la sesión ya dejó el aviso con la combinación que pandea.
+            self._error_calculo(self.sesion.avisos[0].texto)
             return False
         except MecanismoError as e:
             # El mensaje del motor usa índices internos; la sesión lo traduce a los

@@ -243,7 +243,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `reacciones` | Reacciones | reservado | Resultados de apoyos |
 | `modal` | Modos de vibración | en uso | Menú Calcular: análisis modal y espectral (#17) |
 | `espectro` | Espectro de respuesta | reservado | Espectro de respuesta (#18, #81) |
-| `p_delta` | P-Δ | reservado | Segundo orden P-Δ (#19) |
+| `p_delta` | P-Δ | en uso | Etapa Cálculo del edificio: prender el segundo orden P-Δ (#19) |
 | `tabla` | Tabla | en uso | Tablas del modelo y resultados; origen *Propias* de la ventana Combinaciones (U5) |
 | `grafico` | Gráfico | reservado | Curvas y gráficos de resultados |
 | `valores` | Valores en el diagrama | en uso | Etapa Cálculo: números sobre los diagramas |

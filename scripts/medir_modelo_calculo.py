@@ -13,7 +13,8 @@ resolver con ``envolvente=True`` y armarla por elemento físico para todas las v
 y columnas, el diseño de todas las vigas como vigas continuas (C5, tanda 2b) y el
 de todos los tramos de columna a flexocompresión biaxial (C5, tanda 3). Con
 ``--resolver`` también el análisis de segundo orden (C6): P-Δ de las combinaciones,
-índice de estabilidad de los pisos y carga crítica.
+el P-Δ como lo pide la ventana (con la envolvente y el primer orden, #19), índice de
+estabilidad de los pisos y carga crítica.
 
     python scripts/medir_modelo_calculo.py                    # 10 x 10 vanos, 20 pisos
     python scripts/medir_modelo_calculo.py --vanos 4 --pisos 3 --resolver
@@ -108,6 +109,13 @@ def main() -> None:
             f"{t2 - t1:.3f} s, Q máximo = {est.indice.max():.4f}; "
             f"carga crítica: {t3 - t2:.3f} s, λ = {critica.factores[0]:.3f}"
         )
+        # Como lo pide la ventana con P-Δ prendido (#19): envolvente con su grupo y el
+        # primer orden de las mismas combinaciones, en una sola llamada.
+        t0 = time.perf_counter()
+        rv = mc.resolver(combs, envolvente=True, grupos={"ELU": list(combs)}, segundo_orden=True)
+        t1 = time.perf_counter()
+        assert rv.primer_orden is not None
+        print(f"P-Δ como en la ventana (envolvente y primer orden): {t1 - t0:.3f} s")
         rep = mf.repartir_cargas()
         peso = 25.0 * (
             n[0] * 0.16 * 3.0 + sum(mf.largo_viga(v["id"]) for v in mf.lista("vigas")) * 0.125

@@ -95,6 +95,7 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         "proyeccion_paralela",
         "proyeccion_perspectiva",
         "valores",
+        "p_delta",  # segundo orden P-Δ en la barra de Cálculo (#19, 23/12/2026)
         "minimizar",
         "maximizar",
         "restaurar",

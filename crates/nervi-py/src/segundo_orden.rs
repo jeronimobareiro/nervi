@@ -54,9 +54,13 @@ fn leer_factores(a: &PyReadonlyArray2<'_, f64>, n_casos: usize) -> PyResult<Vec<
 /// contrato 3D y `combinaciones (n_comb, n_casos)` sus factores. Devuelve
 /// `desplazamientos`, `reacciones (n_comb, n_nudos, 6)`, `fuerzas_extremo
 /// (n_comb, n_barras, 12)`, `diagramas` (uno por combinación), `iteraciones
-/// (n_comb,)`, `condicion` y, si se pide, `envolvente`.
+/// (n_comb,)`, `condicion` y, si se pide, `envolvente`. `grupos` (opcional) son listas
+/// de índices de combinaciones, como en `resolver_portico_3d`: agrega
+/// `envolventes_grupo`, la envolvente de segundo orden de cada grupo.
 #[pyfunction]
-#[pyo3(signature = (version, modelo, combinaciones, n_estaciones = 11, envolvente = false))]
+#[pyo3(signature = (
+    version, modelo, combinaciones, n_estaciones = 11, envolvente = false, grupos = None
+))]
 pub(crate) fn pdelta_3d<'py>(
     py: Python<'py>,
     version: u32,
@@ -64,25 +68,38 @@ pub(crate) fn pdelta_3d<'py>(
     combinaciones: PyReadonlyArray2<'py, f64>,
     n_estaciones: usize,
     envolvente: bool,
+    grupos: Option<Vec<Vec<usize>>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     verificar_version(version)?;
     let modelo = modelo_desde_dict(modelo)?;
     let factores = leer_factores(&combinaciones, modelo.casos.len())?;
     let (n, m, nc) = (modelo.nudos.len(), modelo.barras.len(), factores.len());
-    let (r, diagramas, envolventes) = py
+    let grupos = grupos.unwrap_or_default();
+    if grupos
+        .iter()
+        .any(|g| g.is_empty() || g.iter().any(|&k| k >= nc))
+    {
+        return Err(PyValueError::new_err(
+            "cada grupo de 'grupos' lleva índices de las combinaciones",
+        ));
+    }
+    let (r, diagramas, envolventes, por_grupo) = py
         .detach(|| -> Result<_, ErrorNervi> {
             let r = analizar_pdelta_3d(&modelo, &factores)?;
             let diagramas: Vec<Vec<Vec<Seccion3d>>> = (0..nc)
                 .map(|c| r.resultados.diagramas_caso(c, n_estaciones))
                 .collect();
-            let envolventes = envolvente.then(|| {
-                // Cada combinación es un caso propio: factores de la identidad.
-                let identidad: Vec<Vec<f64>> = (0..nc)
-                    .map(|c| (0..nc).map(|k| if k == c { 1.0 } else { 0.0 }).collect())
-                    .collect();
-                r.resultados.envolventes(&identidad, n_estaciones)
-            });
-            Ok((r, diagramas, envolventes))
+            // Cada combinación es un caso propio: factores de la identidad.
+            let identidad: Vec<Vec<f64>> = (0..nc)
+                .map(|c| (0..nc).map(|k| if k == c { 1.0 } else { 0.0 }).collect())
+                .collect();
+            let envolventes =
+                envolvente.then(|| r.resultados.envolventes(&identidad, n_estaciones));
+            let por_grupo: Vec<_> = grupos
+                .iter()
+                .filter_map(|g| r.resultados.envolventes_de(&identidad, g, n_estaciones))
+                .collect();
+            Ok((r, diagramas, envolventes, por_grupo))
         })
         .map_err(|e| error_a_python(py, e))?;
 
@@ -103,6 +120,13 @@ pub(crate) fn pdelta_3d<'py>(
     out.set_item("condicion", r.resultados.condicion)?;
     if let Some(env) = envolventes {
         out.set_item("envolvente", envolvente_a_python(py, &env)?)?;
+    }
+    if !por_grupo.is_empty() {
+        let lista = PyList::empty(py);
+        for env in &por_grupo {
+            lista.append(envolvente_a_python(py, env)?)?;
+        }
+        out.set_item("envolventes_grupo", lista)?;
     }
     Ok(out)
 }

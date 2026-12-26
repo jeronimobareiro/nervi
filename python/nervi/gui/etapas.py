@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from .. import rotulos
+from .. import amplificacion, rotulos
 from . import arbol
 
 #: Nombre de cada etapa, en orden. *Memoria* está encendida desde U10 (22/12/2026).
@@ -220,6 +220,7 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
     else:
         estado = ("Sin calcular", "calculá con F5")
     s = [F("ok", "Estado", grupo=True), F("ok", *estado)]
+    s += _fila_segundo_orden(sesion)
     casos, combinaciones = (
         sesion.casos_edificio(),
         filas_combinaciones(sesion.rotulos_combinacion()),
@@ -245,6 +246,29 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
             F("modelo", "Barras", dato=str(mc.n_barras)),
         ]
     return s
+
+
+def _fila_segundo_orden(sesion) -> list[arbol.Fila]:
+    """Con P-Δ prendido, cuánto amplifica la deriva de piso respecto del primer orden
+    (la mayor entre todas las combinaciones, :func:`nervi.amplificacion.maxima`)."""
+    if not sesion.segundo_orden:
+        return []
+    res = sesion.resultados_edificio
+    if not sesion.edificio_al_dia or res is None or not res.segundo_orden:
+        return [arbol.Fila("ok", "P-Δ", "prendido, falta calcular")]
+    mayor = amplificacion.maxima(res)
+    if mayor is None:
+        return [arbol.Fila("ok", "P-Δ", "sin derivas de piso")]
+    nombre = sesion.rotulos_combinacion().get(mayor[1])
+    return [
+        arbol.Fila(
+            "ok",
+            "P-Δ",
+            f"deriva ×{rotulos.coma(mayor[0], 3)} máx.",
+            ayuda=f"La mayor amplificación de deriva de piso respecto del primer orden, "
+            f"en {nombre.corto if nombre else mayor[1]}",
+        )
+    ]
 
 
 def _n(v) -> str:

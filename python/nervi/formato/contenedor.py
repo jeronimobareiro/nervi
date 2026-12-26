@@ -78,7 +78,7 @@ MODULOS: dict[str, Modulo] = {
     # Cálculo del edificio (C4): combinaciones propias y datos del análisis modal del
     # modelo generado. Solo si el proyecto los tiene.
     # Versión 2: las combinaciones y la masa admiten los casos Lr, S, H, Wx y Wy (#150).
-    "edificio": Modulo("edificio", 2, (_edificio.MIEMBRO,), requerido=False),
+    "edificio": Modulo("edificio", 3, (_edificio.MIEMBRO,), requerido=False),
     # Calcos del edificio (Idea 5, M30): capas de un DXF que se ven detrás de una planta
     # para dibujar encima. Solo si el proyecto tiene alguno.
     "calco": Modulo("calco", 1, (_calco.MIEMBRO,), requerido=False),
