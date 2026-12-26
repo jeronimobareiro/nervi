@@ -296,13 +296,14 @@ def ventana_3d(pv, qtbot, monkeypatch):
 
     monkeypatch.setattr(ajustes, "ARCHIVO", os.devnull)
     monkeypatch.setattr(Vista3D, "DURACION_MS", 0)
+    # Sin preguntar por los cambios al cerrar: qtbot cierra antes que el fixture.
+    monkeypatch.setattr(Ventana, "_seguir_si_hay_cambios", lambda self: True)
     v = Ventana(Sesion(documento_ejemplo()))
     qtbot.addWidget(v)
     v.resize(1400, 900)
     v.show()
     v.calcular()
     yield v
-    v.sesion.modificado = False
     v.close()
 
 
@@ -462,6 +463,23 @@ def test_rueda_acerca_hacia_el_cursor_y_f_encuadra(ventana_3d, qtbot):
     assert not w.plotter.renderer.GetActiveCamera().GetParallelProjection()
 
 
+def _arrastrar_con_el_medio(w, dx=40.0, dy=25.0):
+    """Aprieta el botón del medio en el centro del lienzo, mueve y suelta."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    inicio = QPointF(w.lienzo.width() / 2, w.lienzo.height() / 2)
+    fin = inicio + QPointF(dx, dy)
+    for tipo, pos, boton, botones in (
+        (QEvent.MouseButtonPress, inicio, Qt.MiddleButton, Qt.MiddleButton),
+        (QEvent.MouseMove, fin, Qt.NoButton, Qt.MiddleButton),
+        (QEvent.MouseButtonRelease, fin, Qt.MiddleButton, Qt.NoButton),
+    ):
+        evento = QMouseEvent(tipo, pos, w.lienzo.mapToGlobal(pos), boton, botones, Qt.NoModifier)
+        QApplication.sendEvent(w.lienzo, evento)
+
+
 # --- Edificio: modelo de cálculo generado (#74) ----------------------------------------
 def _edificio():
     from pathlib import Path
@@ -616,16 +634,15 @@ def ventana_edificio(pv, qtbot, monkeypatch):
 
     monkeypatch.setattr(ajustes, "ARCHIVO", os.devnull)
     monkeypatch.setattr(Vista3D, "DURACION_MS", 0)
+    # Sin preguntar por los cambios al cerrar: qtbot cierra antes que el fixture.
+    monkeypatch.setattr(Ventana, "_seguir_si_hay_cambios", lambda self: True)
     s = Sesion(formato.Documento.nuevo())
     s.editar_fisico(_edificio().a_json())
-    # Sin cambios sin guardar: qtbot cierra la ventana antes que el fixture.
-    s.modificado = False
     v = Ventana(s)
     qtbot.addWidget(v)
     v.resize(1400, 900)
     v.show()
     yield v
-    v.sesion.modificado = False
     v.close()
 
 
@@ -779,3 +796,59 @@ def test_etiqueta_chica_como_la_vista_de_frente(ventana_3d):
     assert e.text().startswith(("Momento [", "Cortante [", "Axil [", "Deformada"))
     assert e.x() == 10 and e.geometry().bottom() == w.height() - 11
     assert e.font().pointSizeF() == pytest.approx(8.0)
+
+
+def test_guardar_o_disenar_no_pierde_la_camara_del_edificio(ventana_edificio, tmp_path):
+    """Guardar, dimensionar o cambiar la carátula avisan ``archivo_cambiado`` sin tocar
+    la geometría: la vista queda donde está y el botón del medio sigue desplazando
+    (antes: ``AttributeError: 'NoneType' object has no attribute 'desplazar'``)."""
+    v = ventana_edificio
+    v.mostrar_vista("3d")
+    w, s = v.vista3d, v.sesion
+    w.orientar(8.0, 34.0)
+    camara = w.camara
+    s.guardar(tmp_path / "edificio.nrv")
+    assert w.camara == camara
+    _arrastrar_con_el_medio(w)
+    movida = w.camara
+    assert movida is not None and movida != camara
+    assert (movida.acimut, movida.elevacion) == (camara.acimut, camara.elevacion)
+    s.calcular_edificio()
+    s.disenar_edificio()
+    datos = s.proyecto
+    datos["datos"]["nombre"] = "Prueba"
+    s.editar_proyecto(datos)
+    assert w.camara == movida
+
+
+def test_editar_el_edificio_mirandolo_no_mueve_la_vista(ventana_edificio):
+    v = ventana_edificio
+    v.mostrar_vista("3d")
+    w, s = v.vista3d, v.sesion
+    w.orientar(8.0, 34.0)
+    camara = w.camara
+    nuevo = _edificio()
+    nuevo.agregar_piso("Tanque", 30.0)
+    s.editar_fisico(nuevo.a_json())
+    assert w.camara == camara
+    # Con el 3D tapado, al volver se encuadra lo que se dibujó.
+    v.mostrar_vista("planta")
+    s.editar_fisico(_edificio().a_json())
+    v.mostrar_vista("3d")
+    assert w.camara == w.encuadre("isometrica")
+    # Otro proyecto se encuadra de nuevo.
+    w.orientar(8.0, 34.0)
+    otro = formato.Documento.nuevo()
+    otro.fisico = _edificio().a_json()
+    s.nuevo(otro)
+    assert w.camara is not None and w.camara.acimut != 8.0
+
+
+def test_botones_del_mouse_sin_nada_dibujado(ventana_3d):
+    v = ventana_3d
+    v.mostrar_vista("3d")
+    v.sesion.nuevo()
+    w = v.vista3d
+    assert w.camara is None
+    _arrastrar_con_el_medio(w)
+    assert w.camara is None and w._arrastre is None

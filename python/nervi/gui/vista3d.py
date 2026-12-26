@@ -944,6 +944,8 @@ class Vista3D(QWidget):
         self.estados = None
         self.escena: escena3d.Escena | None = None
         self.camara: camara3d.Camara3D | None = None
+        #: Documento que se está mostrando: al abrir otro, la cámara se encuadra de nuevo.
+        self._doc = sesion.doc
         self._actores: dict = {}
         self._animacion = None
         #: Arrastre en curso: ("girar" | "desplazar" | "clic", último punto, punto inicial)
@@ -998,6 +1000,9 @@ class Vista3D(QWidget):
         self.grupo_mostrar.adjustSize()
         self.grupo_mostrar.hide()
 
+        # Antes que ``actualizar``, que encuadra si no hay cámara.
+        for senal in (sesion.modelo_cambiado, sesion.fisico_cambiado):
+            senal.connect(self._cambio_geometria)
         for senal in (
             sesion.modelo_cambiado,
             sesion.resultados_cambiados,
@@ -1081,7 +1086,18 @@ class Vista3D(QWidget):
                 self.actualizar()
 
     def _nuevo_archivo(self) -> None:
-        self.camara = None
+        """Olvida la cámara solo si se abrió otro proyecto. ``archivo_cambiado`` también
+        avisa cada edición y cada guardado, que no tienen que mover la vista."""
+        if self.sesion.doc is not self._doc:
+            self._doc = self.sesion.doc
+            self.detener_animacion()
+            self.camara = None
+
+    def _cambio_geometria(self) -> None:
+        """Si se dibujó con el 3D tapado (en la planta o de frente), al volver se
+        encuadra todo; si se está mirando, la vista queda donde está."""
+        if not self.isVisible():
+            self.camara = None
 
     def _paso_grilla(self) -> float:
         """Un metro en las unidades del modelo."""
@@ -1411,7 +1427,7 @@ class Vista3D(QWidget):
         d = pos - ultimo
         if modo == "girar":
             self.girar(d.x(), d.y())
-        else:
+        elif self.camara is not None:  # sin nada dibujado no hay cámara que mover
             self.poner(self.camara.desplazar(d.x(), d.y()))
         self._arrastre = (modo, pos, inicio)
 
