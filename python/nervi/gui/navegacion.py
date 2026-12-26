@@ -222,6 +222,24 @@ class BotonesNavegacion(QWidget):
         for clave, b in self.botones.items():
             b.setIcon(iconos.qicon(clave, estilo.actual, 16, self.devicePixelRatioF()))
 
+    def agregar_alambrica(self) -> QToolButton:
+        """Suma al grupo el botón *Vista alámbrica* del edificio (26/12/2026): marcado,
+        las piezas se ven translúcidas con aristas finas; sin marcar (por defecto),
+        sólidas con el color de su material. Es el mismo ajuste que *Ver › Vista
+        alámbrica*; la ventana conecta ``toggled``."""
+        b = QToolButton(objectName="segmento")
+        b.setCheckable(True)
+        b.setToolTip("Vista alámbrica (Ver › Vista alámbrica)")
+        b.setAccessibleName("Vista alámbrica")
+        b.setIconSize(QSize(16, 16))
+        b.setFocusPolicy(Qt.NoFocus)
+        grupo = self.findChild(QWidget, "grupo")
+        if grupo is not None and grupo.layout() is not None:
+            grupo.layout().addWidget(b)
+        self.botones["vista_alambrica"] = b
+        self.actualizar_iconos()
+        return b
+
     def acomodar(self) -> None:
         self.adjustSize()
         self.move(self.lienzo.width() - self.width() - 12, 12)

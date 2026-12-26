@@ -380,6 +380,15 @@ _LISTA = (
         en_uso=True,
     ),
     _I(
+        "vista_alambrica",
+        "Vista alámbrica",
+        "Vista y navegación",
+        '<path d="M4 8.5h11v11.5H4z"/><path d="M4 8.5L8.5 4H20v11.5L15 20M15 8.5L20 4"/>'
+        '<path d="M8.5 4v11.5H20M8.5 15.5L4 20" stroke-dasharray="0.5 2.5"/>',
+        "Vista alámbrica del edificio en la planta y el 3D (Ver › Vista alámbrica, 26/12/2026)",
+        en_uso=True,
+    ),
+    _I(
         "vista_planta",
         "Vista en planta",
         "Vista y navegación",

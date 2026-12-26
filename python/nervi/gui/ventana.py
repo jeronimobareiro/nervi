@@ -304,6 +304,7 @@ ICONOS_ACCION = {
     "a_buscar": "buscar",
     "a_planta": "vista_planta",
     "a_cotas": "cotas",
+    "a_alambrica": "vista_alambrica",
     "a_vista2d": "vista_alzado",
     "a_vista3d": "vista_3d",
     "a_plantas": "plantas",
@@ -739,6 +740,13 @@ class Ventana(QMainWindow):
         self.a_cotas = self._accion("Cotas", lambda: self.mostrar_cotas(self.a_cotas.isChecked()))
         self.a_cotas.setCheckable(True)
         self.planta.boton_cotas.boton.toggled.connect(self.mostrar_cotas)
+        # Vista sólida del edificio por defecto y alámbrica como opción (26/12/2026). Lo
+        # mismo que Preferencias > Interfaz > Vista alámbrica del edificio.
+        self.a_alambrica = self._accion(
+            "Vista alámbrica", lambda: self.mostrar_alambrica(self.a_alambrica.isChecked())
+        )
+        self.a_alambrica.setCheckable(True)
+        self.planta.b_alambrica.toggled.connect(self.mostrar_alambrica)
         #: Ctrl+1 a Ctrl+5: Modelo, Cargas, Cálculo, Dimensionamiento y Memoria.
         self.a_etapas = [
             self._accion(f"Ir a {nombre}", lambda _=False, n=n: self.ir_a_etapa(n), f"Ctrl+{n + 1}")
@@ -1046,6 +1054,7 @@ class Ventana(QMainWindow):
                 *self.a_diagramas.values(),
                 None,
                 self.a_cotas,
+                self.a_alambrica,
                 self._menu_paneles(),
                 self.a_restablecer_distribucion,
             ),
@@ -1187,6 +1196,24 @@ class Ventana(QMainWindow):
         if self.planta.ver_cotas != cotas:
             self.planta.ver_cotas = cotas
             self.planta.update()
+        alambrica = ajustes.leer("interfaz/alambrica") == "si"
+        self.a_alambrica.setChecked(alambrica)
+        b = self.planta.b_alambrica
+        b.blockSignals(True)
+        b.setChecked(alambrica)
+        b.blockSignals(False)
+        if self.planta.vista_solida == alambrica:
+            self.planta.vista_solida = not alambrica
+            self.planta.update()
+        if isinstance(self.vista3d, Vista3D):
+            self.vista3d.poner_solida(not alambrica)
+
+    def mostrar_alambrica(self, alambrica: bool) -> None:
+        """*Ver › Vista alámbrica*: el edificio en alambre (piezas translúcidas con
+        aristas finas) o sólido con el color de su material, en la planta y el 3D. Se
+        guarda en las preferencias."""
+        ajustes.guardar("interfaz/alambrica", "si" if alambrica else "no")
+        self._aplicar_experiencia()
 
     def mostrar_cotas(self, visibles: bool) -> None:
         """*Ver › Cotas*: muestra u oculta las cotas de la planta y lo guarda en las
@@ -2397,6 +2424,9 @@ class Ventana(QMainWindow):
                 self.vista3d.perspectiva = self.botones_proyeccion["perspectiva"].isChecked()
                 self._conectar_brujula(self.vista3d.brujula)
                 self.vista3d.barra_pulsada.connect(self._barra_del_edificio)
+                self.vista3d.solida = ajustes.leer("interfaz/alambrica") != "si"
+                self.vista3d.b_alambrica.setChecked(not self.vista3d.solida)
+                self.vista3d.b_alambrica.toggled.connect(self.mostrar_alambrica)
                 self.vista3d.botones_navegacion.actualizar_iconos()
                 self.vista3d.mostrar_edificio(self.modo == "edificio")
                 self._resaltar_en_3d()
@@ -2513,7 +2543,10 @@ class Ventana(QMainWindow):
                 barras = self.sesion.modelo_calculo().barras_de(*eleccion)
             except (ValueError, KeyError):
                 barras = []
-        self.vista3d.resaltar(barras)
+        pieza = None
+        if eleccion is not None and eleccion[0] in ("columnas", "vigas", "muros", "losas"):
+            pieza = (str(eleccion[0]), int(eleccion[1]))
+        self.vista3d.resaltar(barras, pieza)
 
     def _conectar_brujula(self, b) -> None:
         """Pedidos del cubo de vistas (Idea 8), en la vista de frente y en la 3D."""

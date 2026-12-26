@@ -58,6 +58,15 @@ ANCHO_DIAGRAMA = 1.3  # contorno
 ANCHO_DEFORMADA = 1.75
 OPACIDAD_RELLENO = 0.10
 OPACIDAD_ORDENADAS = 0.55
+# --- Vista sólida del edificio (26/12/2026, muestra gui/volumenes-material/) ---------
+#: Aristas de las piezas sólidas, un tono más oscuro que el hormigón en cada tema.
+ARISTA_SOLIDA = "#5B6270"
+ARISTA_SOLIDA_OSCURO = "#2A3346"
+#: Opacidad de las piezas sólidas en Cálculo, para ver las barras y los diagramas.
+OPACIDAD_SOLIDA_CALCULO = 0.35
+#: Cuánto suben las losas en el dibujo, como fracción del tamaño del modelo (4 mm en
+#: 40 m): no se ve, pero separa su cara de arriba de la de vigas y columnas.
+ELEVACION_LOSAS = 1e-4
 #: Tamaño de los rótulos y de la etiqueta del diagrama, en puntos: el de la vista de frente.
 PUNTOS_TEXTO = 8
 #: Píxeles de 8 pt a 96 ppp, para las capturas sin pantalla.
@@ -193,6 +202,93 @@ def _cajas(cajas: np.ndarray):
     idx = (np.arange(n)[:, None, None] * 8 + CARAS_CAJA[None]).reshape(-1, 4)
     caras = np.column_stack([np.full(len(idx), 4), idx]).ravel()
     return pv.PolyData(cajas.reshape(-1, 3), faces=caras)
+
+
+def _losas_solidas(contornos: list[np.ndarray], espesores: list[float]):
+    """``PolyData`` con cada losa extruida hacia abajo desde su nivel en su espesor:
+    la cara de arriba, la de abajo y un cuadrilátero por lado. Devuelve también la
+    cantidad de celdas de cada losa, para darles color."""
+    import pyvista as pv
+
+    puntos, caras, celdas, base = [], [], [], 0
+    for c, e in zip(contornos, espesores, strict=True):
+        k = len(c)
+        abajo = c - np.array([0.0, 0.0, e])
+        puntos += [c, abajo]
+        caras += [k, *range(base, base + k), k, *range(base + 2 * k - 1, base + k - 1, -1)]
+        for i in range(k):
+            j = (i + 1) % k
+            caras += [4, base + i, base + k + i, base + k + j, base + j]
+        celdas.append(2 + k)
+        base += 2 * k
+    return pv.PolyData(np.vstack(puntos), faces=np.array(caras)), celdas
+
+
+def _piezas_solidas(plotter, escena: escena3d.Escena) -> None:
+    """Vista sólida del edificio (por defecto desde el 26/12/2026, muestra
+    ``gui/volumenes-material/``): cada pieza con su sección real, sombreado plano con
+    la luz de la escena y el color de su material (o el de su estado en
+    Dimensionamiento); la elegida, en el color de acento."""
+
+    def rgb(colores: list[str]) -> np.ndarray:
+        return (np.array([_rgb(c) for c in colores]) * 255).round().astype(np.uint8)
+
+    def color(material: str, elemento: tuple[str, int] | None, estado: str) -> str:
+        if elemento is not None and elemento in escena.elegidos:
+            return estilo.ACENTO
+        return estado or estilo.color_material(material)
+
+    arista = ARISTA_SOLIDA_OSCURO if estilo.actual.oscuro else ARISTA_SOLIDA
+    luz = {"lighting": True, "ambient": 0.25, "diffuse": 0.65, "specular": 0.0}
+    # Las losas suben un pelo, solo en el dibujo: su cara de arriba coincide con la de
+    # vigas y columnas y, sin esto, las dos se mezclan a pedazos (z-fighting).
+    arriba = np.array([0.0, 0.0, ELEVACION_LOSAS * escena.tamano])
+    n = len(escena.cajas)
+    if n:
+        estados = escena.colores_cajas if len(escena.colores_cajas) == n else [""] * n
+        materiales = escena.material_cajas if len(escena.material_cajas) == n else [""] * n
+        elementos = escena.elemento_cajas if len(escena.elemento_cajas) == n else [None] * n
+        por_caja = [color(materiales[k], elementos[k], estados[k]) for k in range(n)]
+        malla = _cajas(escena.cajas)
+        malla.cell_data["color"] = rgb([c for c in por_caja for _ in range(len(CARAS_CAJA))])
+        plotter.add_mesh(
+            malla,
+            scalars="color",
+            rgb=True,
+            opacity=escena.opacidad_piezas,
+            show_edges=True,
+            edge_color=arista,
+            line_width=1,
+            pickable=False,
+            **luz,
+        )
+    m = len(escena.losas)
+    if m:
+        espesores = escena.espesor_losas if len(escena.espesor_losas) == m else [0.0] * m
+        materiales = escena.material_losas if len(escena.material_losas) == m else [""] * m
+        elementos = escena.elemento_losas if len(escena.elemento_losas) == m else [None] * m
+        malla, celdas = _losas_solidas([c + arriba for c in escena.losas], espesores)
+        malla.cell_data["color"] = rgb(
+            [color(materiales[k], elementos[k], "") for k in range(m) for _ in range(celdas[k])]
+        )
+        # Sin aristas propias: las piezas de una losa con huecos son triángulos. Las
+        # aristas son las de la losa entera (escena.aristas_losas).
+        plotter.add_mesh(
+            malla,
+            scalars="color",
+            rgb=True,
+            opacity=escena.opacidad_piezas,
+            pickable=False,
+            **luz,
+        )
+    if escena.aristas_losas:
+        plotter.add_mesh(
+            _lineas([a + arriba for a in escena.aristas_losas]),
+            color=arista,
+            line_width=1,
+            lighting=False,
+            pickable=False,
+        )
 
 
 def _poligonos(poligonos: list[np.ndarray]):
@@ -580,8 +676,11 @@ def dibujar(
             color,
             tam_texto,
         )
-    # Piezas del edificio (#74): volúmenes tenues con aristas finas, detrás del modelo.
-    if len(escena.cajas) and len(escena.colores_cajas) == len(escena.cajas):
+    # Piezas del edificio (#74): sólidas con el color de su material (por defecto) o,
+    # en la vista alámbrica, volúmenes tenues con aristas finas detrás del modelo.
+    if escena.solida:
+        _piezas_solidas(plotter, escena)
+    elif len(escena.cajas) and len(escena.colores_cajas) == len(escena.cajas):
         # Etapa Dimensionamiento (U7): cada pieza con el color de su estado.
         for color in dict.fromkeys(escena.colores_cajas):
             idx = [k for k, c in enumerate(escena.colores_cajas) if c == color]
@@ -604,7 +703,7 @@ def dibujar(
             line_width=1,
             **lineal,
         )
-    if escena.losas:
+    if escena.losas and not escena.solida:
         plotter.add_mesh(_poligonos(escena.losas), color=estilo.TEXTO_3, opacity=0.08, **lineal)
     if escena.huecos:
         # Borde de los huecos de las losas (#148), fino como las aristas de las piezas.
@@ -834,6 +933,12 @@ class Vista3D(QWidget):
         self.mostrar = "ambos"
         #: Barras resaltadas en el edificio (las del elemento elegido).
         self.resaltadas: set[int] = set()
+        #: Elemento elegido del edificio ``(lista, id)``: en la vista sólida se pinta
+        #: su pieza, porque las barras quedan dentro de los volúmenes.
+        self.eleccion: tuple[str, int] | None = None
+        #: Vista sólida del edificio (por defecto) o alámbrica: *Ver > Vista alámbrica*
+        #: y *Preferencias > Interfaz > Vista alámbrica* (26/12/2026).
+        self.solida = True
         #: Etapa Dimensionamiento (U7): ``(lista, id, piso) -> (estado, relación)`` del
         #: diseño al día, o ``None``. Pinta las piezas del edificio según cumplan.
         self.estados = None
@@ -862,6 +967,9 @@ class Vista3D(QWidget):
         self.b_cargas.setToolTip("Mostrar las cargas de la combinación")
         self.b_cargas.toggled.connect(self._cargas)
         self.botones_navegacion.findChild(QWidget, "grupo").layout().addWidget(self.b_cargas)
+        # Vista alámbrica del edificio (26/12/2026): mismo ajuste que Ver > Vista alámbrica.
+        self.b_alambrica = self.botones_navegacion.agregar_alambrica()
+        self.b_alambrica.hide()
         # Cubo de vistas (Idea 8): la ventana atiende sus pedidos (y decide si un clic
         # en el Frente de un pórtico vuelve a la vista plana).
         self.brujula = Brujula(self)
@@ -945,6 +1053,8 @@ class Vista3D(QWidget):
         self.grupo_mostrar.setVisible(activo and self.ver_resultados)
         # Las cargas del pórtico no van en el edificio: se ven en la planta.
         self.b_cargas.setVisible(not activo)
+        self.b_alambrica.setVisible(activo)
+        self.botones_navegacion.adjustSize()
         self.actualizar()
 
     def elegir_mostrar(self, clave: str) -> None:
@@ -954,11 +1064,24 @@ class Vista3D(QWidget):
         self.botones_mostrar[clave].setChecked(True)
         self.actualizar()
 
-    def resaltar(self, barras) -> None:
-        """Resalta las barras del elemento elegido del edificio."""
+    def resaltar(self, barras, eleccion: tuple[str, int] | None = None) -> None:
+        """Resalta las barras del elemento elegido del edificio y, en la vista sólida,
+        su pieza (``eleccion``, ``(lista, id)``)."""
         barras = set(barras)
-        if barras != self.resaltadas:
+        if barras != self.resaltadas or eleccion != self.eleccion:
             self.resaltadas = barras
+            self.eleccion = eleccion
+            if self.edificio:
+                self.actualizar()
+
+    def poner_solida(self, solida: bool) -> None:
+        """Vista sólida (``True``, por defecto) o alámbrica del edificio. Lo llama la
+        ventana al aplicar el ajuste; el botón queda marcado sin avisar."""
+        self.b_alambrica.blockSignals(True)
+        self.b_alambrica.setChecked(not solida)
+        self.b_alambrica.blockSignals(False)
+        if solida != self.solida:
+            self.solida = solida
             if self.edificio:
                 self.actualizar()
 
@@ -1016,6 +1139,10 @@ class Vista3D(QWidget):
             eje,
         )
         self.escena.resaltadas = set(self.resaltadas)
+        self.escena.solida = self.solida
+        self.escena.elegidos = {self.eleccion} if self.eleccion is not None else set()
+        if self.ver_resultados:
+            self.escena.opacidad_piezas = OPACIDAD_SOLIDA_CALCULO
         if self.estados is not None and len(self.escena.cajas):
             colores = {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}
             self.escena.colores_cajas = [
