@@ -241,6 +241,44 @@ def _kn(v: float, decimales: int = 1) -> str:
     return f"{v:.{decimales}f}".replace(".", ",")
 
 
+#: Ancho desde el que una viga es una banda (viga ancha que hace de losa, #149), en
+#: mm: en la vista sólida va en un tono más claro y con el rótulo adentro.
+ANCHO_BANDA = 1000.0
+
+
+def _lugar_rotulo(poli: QPolygonF) -> tuple[QPointF, float]:
+    """Punto de pantalla para el rótulo de un polígono y el ancho libre a su altura.
+    Prueba la altura del centro y, si cae afuera o queda angosta, otras alturas del
+    recuadro; en cada una toma el tramo de adentro más ancho (cruces con los lados)."""
+    caja = poli.boundingRect()
+    puntos = [poli.at(k) for k in range(poli.size())]
+    mejor = (caja.center(), 0.0)
+    for f in (0.5, 0.35, 0.65, 0.2, 0.8):
+        y = caja.top() + caja.height() * f
+        cruces = sorted(
+            a.x() + (y - a.y()) * (b.x() - a.x()) / (b.y() - a.y())
+            for a, b in zip(puntos, puntos[1:] + puntos[:1], strict=True)
+            if (a.y() <= y) != (b.y() <= y)
+        )
+        for x1, x2 in zip(cruces[0::2], cruces[1::2], strict=False):
+            if x2 - x1 > mejor[1]:
+                mejor = (QPointF((x1 + x2) / 2, y), x2 - x1)
+        if f == 0.5 and mejor[1] >= 0.8 * caja.width():
+            break
+    return mejor
+
+
+def mezcla(color: str, peso: float) -> QColor:
+    """``color`` sobre el fondo del lienzo (``PANEL``) con ``peso`` entre 0 y 1: el
+    relleno de la vista sólida, opaco, que se lee igual en los dos temas."""
+    a, b = QColor(color), QColor(estilo.PANEL)
+    return QColor.fromRgbF(
+        b.redF() + (a.redF() - b.redF()) * peso,
+        b.greenF() + (a.greenF() - b.greenF()) * peso,
+        b.blueF() + (a.blueF() - b.blueF()) * peso,
+    )
+
+
 def resultante(reparto: RepartoCargas, apoyo: tuple[str, int], caso: str) -> float:
     """Fuerza que recibe el apoyo en ``caso`` (``"total"`` suma los tres)."""
     casos = CASOS if caso == "total" else (caso,)
@@ -702,6 +740,11 @@ class PlantaEdificio(Navegable, QWidget):
         #: diagramas sobre las vigas.
         self.luces_vigas = True
         self.boton_cotas = cotas.BotonCotas(self)
+        #: Vista sólida (por defecto): cada elemento relleno con el color de su material
+        #: y rótulos cortos que no se pisan; ``False``, la vista alámbrica de antes
+        #: (*Ver > Vista alámbrica*, 26/12/2026; muestra ``gui/volumenes-material/``).
+        self.vista_solida = True
+        self.b_alambrica = self.botones_navegacion.agregar_alambrica()
         #: Ventanas emergentes de la etapa (``etapas.EMERGENTES``): con ``"columna"``,
         #: doble clic sobre una columna abre la ventana *Columna* (Idea 6).
         self.emergentes: tuple[str, ...] = ("columna",)
@@ -909,7 +952,17 @@ class PlantaEdificio(Navegable, QWidget):
             return QColor(
                 {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}.get(estado, estilo.TEXTO_3)
             )
+        if self.vista_solida and self._tipo_material(el) == "acero":
+            # Vista sólida: el acero cortado con su color de material (P10).
+            return QColor(estilo.color_material("acero"))
         return QColor(estilo.ESTRUCTURA)
+
+    def _tipo_material(self, el: dict) -> str:
+        """Tipo del material del elemento (``"hormigon"`` si no tiene)."""
+        tipos = {
+            m["id"]: m.get("tipo", "hormigon") for m in self.estado.modelo().lista("materiales")
+        }
+        return str(tipos.get(el.get("material"), "hormigon"))
 
     def _losas(self, p, t, mf, losas, elegido, reparto=None, huecos=()) -> None:
         if huecos:
@@ -923,11 +976,15 @@ class PlantaEdificio(Navegable, QWidget):
             self._losas(p, t, mf, losas, elegido, reparto)
             p.restore()
             return
+        solida = self.vista_solida and reparto is None
         for losa in losas:
             poli = QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]])
             sel = ("losas", losa["id"]) in elegido
             relleno = QColor(estilo.ACENTO if sel else estilo.ESTRUCTURA)
             relleno.setAlphaF(0.12 if sel else 0.05)
+            if solida and not sel:
+                # Vista sólida: la losa en un tono claro de su material.
+                relleno = mezcla(estilo.color_material(self._tipo_material(losa)), 0.35)
             p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.NoPen)
             p.setBrush(relleno)
             p.drawPolygon(poli)
@@ -935,6 +992,9 @@ class PlantaEdificio(Navegable, QWidget):
             f = QFont(self.font().family(), 8)
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
+            if solida:
+                self._rotulo_losa(p, mf, losa, poli, sel)
+                continue
             if reparto is not None:
                 nombre = nombre_elemento("losas", losa)
                 caja = QRectF(0, 0, p.fontMetrics().horizontalAdvance(nombre) + 12, 16)
@@ -982,6 +1042,36 @@ class PlantaEdificio(Navegable, QWidget):
                 p.restore()
             p.drawText(QRectF(centro.x() - 130, centro.y(), 260, 16), Qt.AlignCenter, texto)
 
+    def _rotulo_losa(self, p: QPainter, mf, losa: dict, poli: QPolygonF, sel: bool) -> None:
+        """Rótulo de la losa en la vista sólida: el nombre, acortado al ancho del paño,
+        y debajo el espesor y el área, solo si entran; nada que se pise con lo vecino."""
+        caja = poli.boundingRect()
+        if caja.height() < 18:
+            return
+        # En una losa no convexa (con un recorte por un hueco) el centro del recuadro
+        # puede caer afuera: se busca la fila de puntos de adentro más ancha.
+        centro, ancho = _lugar_rotulo(poli)
+        ancho -= 12
+        if ancho < 30:
+            return
+        nombre = p.fontMetrics().elidedText(
+            nombre_elemento("losas", losa), Qt.TextElideMode.ElideRight, int(ancho)
+        )
+        dato = f"e = {_medida(losa['espesor'])} cm · {_kn(mf.area_losa(losa['id']))} {mf.longitud}²"
+        p.setFont(QFont(self.font().family(), 8))
+        dos = caja.height() >= 40 and p.fontMetrics().horizontalAdvance(dato) <= ancho
+        f = QFont(self.font().family(), 8)
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
+        alto = centro.y() - (16 if dos else 8)
+        izquierda = centro.x() - ancho / 2
+        p.drawText(QRectF(izquierda, alto, ancho, 16), Qt.AlignCenter, nombre)
+        if dos:
+            p.setFont(QFont(self.font().family(), 8))
+            p.setPen(QColor(estilo.TEXTO_3))
+            p.drawText(QRectF(izquierda, centro.y(), ancho, 16), Qt.AlignCenter, dato)
+
     def _huecos(self, p, t, mf, huecos, elegido) -> None:
         """Huecos del piso (#148) con la convención de los planos de estructura: contorno
         continuo y cruz en diagonal, sin relleno, con su nombre y su área (P10)."""
@@ -1006,6 +1096,12 @@ class PlantaEdificio(Navegable, QWidget):
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             texto = f"{nombre_elemento('huecos', h)} · {area_hueco(h):.1f} {mf.longitud}²"
+            if self.vista_solida:
+                # Vista sólida: el rótulo, acortado al ancho del hueco, no se sale de él.
+                ancho = int(caja.width() - 16)
+                if ancho < 30:
+                    continue
+                texto = p.fontMetrics().elidedText(texto, Qt.TextElideMode.ElideRight, ancho)
             r = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 10, 16)
             r.moveCenter(caja.center())
             p.setPen(Qt.NoPen)
@@ -1156,11 +1252,19 @@ class PlantaEdificio(Navegable, QWidget):
             ancho = s.get("b", s.get("d", 200.0))
             color = self._color("vigas", v, elegido)
             elegida = ("vigas", v["id"]) in elegido
+            solida = self.vista_solida and self.estados is None and not elegida
+            banda = ancho >= ANCHO_BANDA
             if self.estados is not None and not elegida:
                 p.setPen(QPen(color, 2))
                 fondo = QColor(color)
                 fondo.setAlphaF(0.18)
                 p.setBrush(fondo)
+            elif solida:
+                # Vista sólida: la viga con el color de su material; la banda (viga
+                # ancha que hace de losa) más clara, entre la losa y la viga.
+                material = estilo.color_material(self._tipo_material(v))
+                p.setPen(QPen(QColor(estilo.TEXTO_3 if banda else estilo.ESTRUCTURA), 0.9))
+                p.setBrush(mezcla(material, 0.6 if banda else 0.95))
             else:
                 p.setPen(QPen(color, 2 if elegida else 1.2))
                 p.setBrush(QColor(estilo.ACENTO_SUAVE) if elegida else QColor(estilo.PANEL))
@@ -1191,6 +1295,19 @@ class PlantaEdificio(Navegable, QWidget):
             if reparto is not None:
                 r = resultante(reparto, ("vigas", v["id"]), self.estado.caso)
                 texto = f"{nombre_elemento('vigas', v)} · {_kn(r)} kN"
+            elif self.vista_solida and self.estados is None:
+                # Vista sólida: solo las medidas, y solo si entran a lo largo de la viga
+                # (el nombre está en Propiedades y en la ayuda); la banda, adentro.
+                texto = f"Banda {medidas_seccion(s)}" if banda else medidas_seccion(s)
+                largo = math.hypot(b.x() - a.x(), b.y() - a.y())
+                if p.fontMetrics().horizontalAdvance(texto) + 16 > largo:
+                    p.restore()
+                    continue
+                if banda and alto >= 8:
+                    p.setPen(QColor(estilo.ACENTO if elegida else estilo.TEXTO_2))
+                    p.drawText(QRectF(-largo / 2, -7, largo, 14), Qt.AlignCenter, texto)
+                    p.restore()
+                    continue
             p.drawText(QRectF(-90, -alto - 16, 180, 14), Qt.AlignCenter, texto)
             p.restore()
 
@@ -1198,7 +1315,9 @@ class PlantaEdificio(Navegable, QWidget):
         for m in muros:
             color = self._color("muros", m, elegido)
             relleno = QColor(color)
-            relleno.setAlphaF(0.5)
+            # Vista sólida: el muro cortado lleno, como las columnas.
+            solido = self.vista_solida and self.estados is None
+            relleno.setAlphaF(1.0 if solido and (("muros", m["id"]) not in elegido) else 0.5)
             p.setPen(QPen(color, 1.2))
             p.setBrush(relleno)
             p.drawPolygon(self._franja(t, m, m["espesor"], mf.longitud))

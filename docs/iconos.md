@@ -117,6 +117,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `alejar` | Alejar | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `encuadrar` | Encuadrar todo | en uso | Planta del edificio y vista 2D (zoom); visor 3D (#30) |
 | `vista_3d` | Vista 3D | en uso | Selector Vista del visor: vista 3D (#30) |
+| `vista_alambrica` | Vista alámbrica | en uso | Vista alámbrica del edificio en la planta y el 3D (Ver › Vista alámbrica, 26/12/2026) |
 | `vista_planta` | Vista en planta | en uso | Selector Vista: planta del edificio (#30, #73) |
 | `vista_alzado` | Vista en alzado | en uso | Selector Vista del visor: vista de frente (#30); alzados del edificio (#73) |
 | `rejilla` | Rejilla | reservado | Edición gráfica (#31) |

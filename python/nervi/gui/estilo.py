@@ -141,6 +141,17 @@ TEMAS = {"claro": CLARO, "oscuro": OSCURO}
 
 actual: Tema = CLARO
 
+#: Color de cada tipo de material en la vista sólida del edificio (planta y 3D),
+#: aprobado el 26/12/2026 con la muestra ``gui/volumenes-material/``. Es una convención
+#: técnica (P10): el mismo en los dos temas, como en los planos: hormigón gris, acero
+#: azul acero. Un tipo que no esté acá se dibuja como hormigón.
+COLORES_MATERIAL = {"hormigon": "#B4B9C0", "acero": "#4F7398"}
+
+
+def color_material(tipo: str) -> str:
+    """Color de la vista sólida para el tipo de material ``tipo``."""
+    return COLORES_MATERIAL.get(tipo, COLORES_MATERIAL["hormigon"])
+
 
 def _colores_de_dibujo(t: Tema) -> None:
     """Pasa el tema a las constantes que leen los dibujos propios (vista 2D, visor 3D, tablas)."""
