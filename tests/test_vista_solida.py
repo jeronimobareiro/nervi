@@ -104,6 +104,31 @@ def test_vista_solida_por_defecto_y_alambrica_como_opcion(ventana):  # noqa: F81
     assert ajustes.leer("interfaz/alambrica") == "no"
 
 
+def test_la_vista_solida_no_rehace_el_modelo_por_elemento(ventana, monkeypatch):  # noqa: F811
+    """El color por material sale del modelo que ya tiene el dibujo: rehacer el modelo
+    de la sesión por cada columna, viga y losa trababa la planta (27/12/2026)."""
+    planta = ventana.planta
+    assert planta.vista_solida
+    clase = type(planta.estado)
+    original = clase.modelo
+    llamadas = []
+
+    def contar(self: object) -> ModeloFisico:
+        llamadas.append(1)
+        return original(self)
+
+    monkeypatch.setattr(clase, "modelo", contar)
+    planta.grab()
+    solida = len(llamadas)
+    elementos = sum(len(original(planta.estado).lista(k)) for k in ("columnas", "vigas", "losas"))
+    assert 0 < solida < elementos
+    ventana.a_alambrica.trigger()
+    llamadas.clear()
+    planta.grab()
+    # La sólida pide el modelo las mismas veces que la alámbrica.
+    assert len(llamadas) == solida
+
+
 def test_las_preferencias_eligen_la_vista(ventana):  # noqa: F811
     ajustes.guardar("interfaz/alambrica", "si")
     ventana._aplicar_experiencia()
