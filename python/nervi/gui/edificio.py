@@ -268,6 +268,16 @@ def _lugar_rotulo(poli: QPolygonF) -> tuple[QPointF, float]:
     return mejor
 
 
+def _tipo_material(mf: ModeloFisico, el: dict) -> str:
+    """Tipo del material del elemento (``"hormigon"`` si no tiene), leído del modelo
+    que ya tiene en la mano quien dibuja: rehacer el modelo de la sesión por cada
+    elemento trababa la planta (27/12/2026)."""
+    for m in mf.lista("materiales"):
+        if m["id"] == el.get("material"):
+            return str(m.get("tipo", "hormigon"))
+    return "hormigon"
+
+
 def mezcla(color: str, peso: float) -> QColor:
     """``color`` sobre el fondo del lienzo (``PANEL``) con ``peso`` entre 0 y 1: el
     relleno de la vista sólida, opaco, que se lee igual en los dos temas."""
@@ -943,7 +953,7 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawEllipse(c, 11, 11)
             p.drawText(QRectF(c.x() - 11, c.y() - 11, 22, 22), Qt.AlignCenter, e["nombre"][:3])
 
-    def _color(self, lista: str, el: dict, elegido) -> QColor:
+    def _color(self, lista: str, el: dict, elegido, mf: ModeloFisico) -> QColor:
         if (lista, el["id"]) in elegido:
             return QColor(estilo.ACENTO)
         if self.estados is not None and lista in ("vigas", "columnas", "muros"):
@@ -952,17 +962,10 @@ class PlantaEdificio(Navegable, QWidget):
             return QColor(
                 {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}.get(estado, estilo.TEXTO_3)
             )
-        if self.vista_solida and self._tipo_material(el) == "acero":
+        if self.vista_solida and _tipo_material(mf, el) == "acero":
             # Vista sólida: el acero cortado con su color de material (P10).
             return QColor(estilo.color_material("acero"))
         return QColor(estilo.ESTRUCTURA)
-
-    def _tipo_material(self, el: dict) -> str:
-        """Tipo del material del elemento (``"hormigon"`` si no tiene)."""
-        tipos = {
-            m["id"]: m.get("tipo", "hormigon") for m in self.estado.modelo().lista("materiales")
-        }
-        return str(tipos.get(el.get("material"), "hormigon"))
 
     def _losas(self, p, t, mf, losas, elegido, reparto=None, huecos=()) -> None:
         if huecos:
@@ -984,7 +987,7 @@ class PlantaEdificio(Navegable, QWidget):
             relleno.setAlphaF(0.12 if sel else 0.05)
             if solida and not sel:
                 # Vista sólida: la losa en un tono claro de su material.
-                relleno = mezcla(estilo.color_material(self._tipo_material(losa)), 0.35)
+                relleno = mezcla(estilo.color_material(_tipo_material(mf, losa)), 0.35)
             p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.NoPen)
             p.setBrush(relleno)
             p.drawPolygon(poli)
@@ -1250,7 +1253,7 @@ class PlantaEdificio(Navegable, QWidget):
         for v in vigas:
             s = secciones[v["seccion"]]
             ancho = s.get("b", s.get("d", 200.0))
-            color = self._color("vigas", v, elegido)
+            color = self._color("vigas", v, elegido, mf)
             elegida = ("vigas", v["id"]) in elegido
             solida = self.vista_solida and self.estados is None and not elegida
             banda = ancho >= ANCHO_BANDA
@@ -1262,7 +1265,7 @@ class PlantaEdificio(Navegable, QWidget):
             elif solida:
                 # Vista sólida: la viga con el color de su material; la banda (viga
                 # ancha que hace de losa) más clara, entre la losa y la viga.
-                material = estilo.color_material(self._tipo_material(v))
+                material = estilo.color_material(_tipo_material(mf, v))
                 p.setPen(QPen(QColor(estilo.TEXTO_3 if banda else estilo.ESTRUCTURA), 0.9))
                 p.setBrush(mezcla(material, 0.6 if banda else 0.95))
             else:
@@ -1313,7 +1316,7 @@ class PlantaEdificio(Navegable, QWidget):
 
     def _muros(self, p, t, mf, muros, elegido) -> None:
         for m in muros:
-            color = self._color("muros", m, elegido)
+            color = self._color("muros", m, elegido, mf)
             relleno = QColor(color)
             # Vista sólida: el muro cortado lleno, como las columnas.
             solido = self.vista_solida and self.estados is None
@@ -1411,7 +1414,7 @@ class PlantaEdificio(Navegable, QWidget):
             # Sobre su eje, que no es el punto fijo si va por la cara o la esquina (#144).
             centro = t.a_pantalla(*mf.centro_columna(c["id"], piso))
             p.setPen(Qt.NoPen)
-            p.setBrush(self._color("columnas", c, elegido))
+            p.setBrush(self._color("columnas", c, elegido, mf))
             if s["forma"] == "circular":
                 r = t.escala * _metros(s["d"], mf.longitud) / 2
                 p.drawEllipse(centro, r, r)
