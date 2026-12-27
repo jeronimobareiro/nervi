@@ -2,7 +2,8 @@
 
 - **Agente:** Claude (Opus 5.5)
 - **Pedido por:** Jerónimo Bareiro
-- **Rama / PR / commit:** `claude/project-thread-lsd3oc`
+- **Rama / PR / commit:** `claude/project-thread-lsd3oc`, PR #197
+- **Firma DCO:** la agrega Claude en nombre de Jerónimo Bareiro, con su correo `noreply` de GitHub, por su autorización escrita en el hilo del pedido ("firmalo por mi", 27/12/2026), según AGENTS.md §3.5.
 - **Fase de la hoja de ruta:** Fase 7 (#73), interfaz del edificio; corrección de la entrada [2026-12-26-02](2026-12-26-02-vista-solida-por-material.md).
 
 ## Qué se pidió
