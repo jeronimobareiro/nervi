@@ -1014,7 +1014,8 @@ class Proyecto:
             res = self.resultados_edificio
         mf = ModeloFisico.desde_json(self.doc.fisico or {})
         # Con P-Δ prendido el diseño sigue sobre el análisis lineal y amplifica con δs
-        # (ACI 318-19 §6.6.4.6): usar los esfuerzos P-Δ contaría el efecto dos veces.
+        # (ACI 318-19 §6.6.4.6, CIRSOC 201-2005 §10.13.4): usar los esfuerzos P-Δ
+        # contaría el efecto dos veces.
         resultado = diseno_edificio.disenar(self.modelo_calculo(), _lineal(res), mf, self.diseno)
         if self.doc.diseno is None:
             # Desde que se diseña, los datos de diseño son parte del proyecto.
@@ -1309,7 +1310,7 @@ class Proyecto:
 
     def _memoria_edificio(self, datos_proyecto: dict[str, str] | None, excluir: list[str]):
         from . import normas
-        from .design.proyecto import AVISO_EXPERIMENTAL
+        from .design.proyecto import aviso_experimental
         from .fisico import ModeloFisico
         from .memoria.edificio import Normas, memoria_edificio
 
@@ -1344,7 +1345,7 @@ class Proyecto:
             combinaciones,
             Normas(activas["cargas"].titulo, activas["hormigon"].titulo),
             diseno=diseno,
-            aviso_diseno=AVISO_EXPERIMENTAL,
+            aviso_diseno=aviso_experimental(activas["hormigon"].id),
             datos_proyecto=self._datos_caratula(datos_proyecto),
             excluir=excluir,
         )
@@ -1377,7 +1378,9 @@ class Proyecto:
                 else self.disenar()
             )
             doc.agregar(diseno_proyecto.capitulo_memoria(diseno, self.diseno))
-            doc.avisos.append(diseno_proyecto.AVISO_EXPERIMENTAL)
+            doc.avisos.append(
+                diseno_proyecto.aviso_experimental(diseno_proyecto.norma_hormigon(self.diseno).id)
+            )
             doc.normas.append(diseno_proyecto.norma_hormigon(self.diseno).titulo)
         # Si el proyecto tiene datos de dinámica con masa, suma el análisis dinámico.
         if self.doc.dinamica is not None and any(self.dinamica["masas"]["casos"].values()):

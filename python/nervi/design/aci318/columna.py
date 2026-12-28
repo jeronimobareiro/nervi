@@ -391,7 +391,7 @@ def resistencia_axial(
 
 def _resistencia_axial(ag: float, ast: float, mat: Materiales, zunchada: bool) -> ResistenciaAxial:
     po = 0.85 * mat.fc * (ag - ast) + mat.fy * ast
-    phi_c, alfa = (0.75, 0.85) if zunchada else (0.65, 0.80)
+    phi_c, alfa = (mat.PHI_ZUNCHO, 0.85) if zunchada else (0.65, 0.80)
     pnt = mat.fy * ast
     return ResistenciaAxial(po / 1e3, phi_c * alfa * po / 1e3, pnt / 1e3, 0.90 * pnt / 1e3)
 
@@ -429,7 +429,7 @@ def _seccion_en(geo, mat: Materiales, theta, c, zunchada: bool):
     theta, c = np.broadcast_arrays(_f64(theta), _f64(c))
     r = _core.columna_seccion_en(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
-        mat.fc, mat.fy, zunchada, *_contiguos(theta.ravel(), c.ravel()),
+        mat.fc, mat.fy, zunchada, *_contiguos(theta.ravel(), c.ravel()), norma=mat.NORMA,
     )  # fmt: skip
     return tuple(r[k].reshape(theta.shape) for k in ("pn", "mz", "my", "eps_t", "phi"))
 
@@ -446,7 +446,7 @@ def _capacidad_en_direccion(geo, mat, p_obj, alfa, zunchada):
     p_obj, alfa = np.broadcast_arrays(_f64(p_obj), _f64(alfa))
     cap, tf, cf, ok = _core.columna_capacidad(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
-        mat.fc, mat.fy, zunchada, *_contiguos(p_obj.ravel(), alfa.ravel()),
+        mat.fc, mat.fy, zunchada, *_contiguos(p_obj.ravel(), alfa.ravel()), norma=mat.NORMA,
     )  # fmt: skip
     forma = p_obj.shape
     return cap.reshape(forma), tf.reshape(forma), cf.reshape(forma), ok.reshape(forma)
@@ -463,7 +463,7 @@ def _razones(geo, mat, pu, mz, my, zunchada, phi_pn_max, phi_pnt):
     sol = np.ascontiguousarray(np.stack([pu.ravel(), mz.ravel(), my.ravel()], axis=1))
     salida = _core.columna_razones(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
-        mat.fc, mat.fy, zunchada, sol, float(phi_pn_max), float(phi_pnt),
+        mat.fc, mat.fy, zunchada, sol, float(phi_pn_max), float(phi_pnt), norma=mat.NORMA,
     )  # fmt: skip
     return tuple(x.reshape(pu.shape) for x in salida)
 
@@ -534,7 +534,7 @@ def diagrama_interaccion(
     """
     avisar()
     ax = resistencia_axial(seccion, mat, zunchada)
-    p_top = 0.75 * ax.Po if zunchada else 0.65 * ax.Po
+    p_top = mat.PHI_ZUNCHO * ax.Po if zunchada else 0.65 * ax.Po
     niveles = np.linspace(-ax.phiPnt, p_top, n + 2)[1:-1] * 1e3
     geo = _geo(seccion)
     cap, tf, cf, ok = _capacidad_en_direccion(geo, mat, niveles, angulo, zunchada)
@@ -547,7 +547,7 @@ def diagrama_interaccion(
         "phiMn": phi_mn,
         "Pn": np.concatenate([[-ax.Pnt], pn[ok] / 1e3, [ax.Po]]),
         "Mn": np.concatenate([[0.0], mn[ok] / 1e6, [0.0]]),
-        "phi": np.concatenate([[0.9], phi[ok], [0.75 if zunchada else 0.65]]),
+        "phi": np.concatenate([[0.9], phi[ok], [mat.PHI_ZUNCHO if zunchada else 0.65]]),
         "phiPn_max": np.array(ax.phiPn_max),
     }
 
@@ -1080,7 +1080,9 @@ def elegir_armadura_columna(
         raise ValueError("no hay solicitaciones")
     # Rust descarta armaduras contra un grupo chico de solicitaciones que crece con
     # la que hace fallar a la mejor candidata; la que queda se verifica con todas.
-    k = _core.columna_elegir_armadura(_core.VERSION_CONTRATO_DISENO, *lote[:5], *lote[5:], todos)
+    k = _core.columna_elegir_armadura(
+        _core.VERSION_CONTRATO_DISENO, *lote[:5], *lote[5:], todos, norma=mat.NORMA
+    )
     if k is not None:
         _, _, cant, d = candidatas[k]
         return seccion.con_barras(cant, d)
