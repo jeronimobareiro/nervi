@@ -234,6 +234,164 @@ pub fn factor_tamano_aci318_19(d: f64) -> f64 {
     (2.0 / (1.0 + 0.004 * d)).sqrt().min(1.0)
 }
 
+/// CIRSOC 201-2005, *Reglamento Argentino de Estructuras de Hormigón* (INTI-CIRSOC).
+///
+/// Sigue el método de ACI 318-05; lo que difiere de [`Aci318_19`] es: `β1` baja
+/// desde 30 MPa (§10.2.7.3); `φ` de transición entre el límite de compresión
+/// controlada `fy/Es` (§10.3.3) y el de tracción controlada `0.005` (§10.3.4), con
+/// 0.70 en columnas zunchadas (§9.3.2.2); `Vc = (1/6) √f'c bw d` sin el efecto de
+/// tamaño (§11.3.1.1); `Vs ≤ (2/3) √f'c bw d` (§11.5.7.9); `Av,min` con `1/16` y
+/// `1/3` (§11.5.6.3) y separación de estribos `d/2 ≤ 400 mm` o `d/4 ≤ 200 mm`
+/// (§11.5.5.1 y §11.5.5.3).
+///
+/// Se implementa el método y se cita el artículo; no se transcribe el reglamento.
+/// **Experimental**: falta la revisión de un ingeniero estructural.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cirsoc201_2005;
+
+/// Módulo de elasticidad del acero de armar, MPa (CIRSOC 201-2005 §8.5.2).
+pub const ES_CIRSOC201_2005: f64 = 200_000.0;
+/// Deformación última del hormigón (CIRSOC 201-2005 §10.2.3).
+pub const EPS_CU_CIRSOC201_2005: f64 = 0.003;
+/// Deformación de tracción controlada (CIRSOC 201-2005 §10.3.4).
+pub const EPS_TRACCION_CONTROLADA_CIRSOC201_2005: f64 = 0.005;
+
+impl Cirsoc201_2005 {
+    /// Fracción de la zona de transición de `φ` (§9.3.2.2): 0 con `εt` en el
+    /// límite de compresión controlada `fy/Es` (§10.3.3) y 1 en el de tracción
+    /// controlada (§10.3.4). Se usa `fy/Es` y no el 0.002 que el reglamento
+    /// permite para `fy = 420 MPa`, que daría un `φ` algo mayor.
+    #[inline(always)]
+    fn transicion(fy: f64, eps_t: f64) -> f64 {
+        let eps_y = fy / ES_CIRSOC201_2005;
+        ((eps_t - eps_y) / (EPS_TRACCION_CONTROLADA_CIRSOC201_2005 - eps_y)).clamp(0.0, 1.0)
+    }
+}
+
+impl NormaHormigon for Cirsoc201_2005 {
+    const ID: &'static str = "CIRSOC 201-2005";
+
+    #[inline(always)]
+    fn es(&self) -> f64 {
+        ES_CIRSOC201_2005
+    }
+
+    #[inline(always)]
+    fn eps_cu(&self) -> f64 {
+        EPS_CU_CIRSOC201_2005
+    }
+
+    /// `0.85 f'c` (§10.2.7.1).
+    #[inline(always)]
+    fn alfa1(&self, _fc: f64) -> f64 {
+        0.85
+    }
+
+    /// §10.2.7.3: 0.85 hasta 30 MPa, 0.05 menos cada 7 MPa, nunca menos de 0.65.
+    #[inline(always)]
+    fn beta1(&self, fc: f64) -> f64 {
+        if fc <= 30.0 {
+            0.85
+        } else {
+            (0.85 - 0.05 * (fc - 30.0) / 7.0).max(0.65)
+        }
+    }
+
+    /// §9.3.2.1 y §9.3.2.2: 0.90 con tracción controlada, 0.65 con compresión
+    /// controlada (sin zunchos) y lineal en la transición.
+    #[inline(always)]
+    fn phi_flexion(&self, fy: f64, eps_t: f64) -> f64 {
+        0.65 + 0.25 * Self::transicion(fy, eps_t)
+    }
+
+    /// §9.3.2.2: 0.70 con zunchos en espiral y 0.65 con estribos cerrados, hasta
+    /// 0.90 con tracción controlada.
+    #[inline(always)]
+    fn phi_flexocompresion(&self, fy: f64, eps_t: f64, zunchada: bool) -> f64 {
+        let phi_c = if zunchada { 0.70 } else { 0.65 };
+        phi_c + (0.90 - phi_c) * Self::transicion(fy, eps_t)
+    }
+
+    /// §10.5.1: `max(√f'c / (4 fy), 1.4 / fy) bw d`.
+    #[inline(always)]
+    fn armadura_minima_viga(&self, fc: f64, fy: f64, b: f64, d: f64) -> f64 {
+        (0.25 * fc.sqrt() / fy).max(1.4 / fy) * b * d
+    }
+
+    /// §7.6.1 (`db` y 25 mm) y §3.3.2 (4/3 del agregado máximo).
+    #[inline(always)]
+    fn separacion_libre_minima(&self, d_b: f64, d_agregado: f64) -> f64 {
+        25.0_f64.max(d_b).max(4.0 / 3.0 * d_agregado)
+    }
+
+    /// §7.6.2.
+    #[inline(always)]
+    fn separacion_entre_capas(&self) -> f64 {
+        25.0
+    }
+
+    /// §9.3.2.3.
+    #[inline(always)]
+    fn phi_cortante(&self) -> f64 {
+        0.75
+    }
+
+    /// §11.5.2: 420 MPa para barras (el reglamento admite más solo en mallas
+    /// soldadas, que Nervi todavía no arma).
+    #[inline(always)]
+    fn fyt_max_cortante(&self) -> f64 {
+        420.0
+    }
+
+    /// §11.1.2: `√f'c ≤ 8.3 MPa`.
+    #[inline(always)]
+    fn raiz_fc_cortante(&self, fc: f64) -> f64 {
+        fc.sqrt().min(8.3)
+    }
+
+    /// §11.3.1.1: `(1/6) √f'c bw d`, con `λ` para el hormigón liviano.
+    #[inline(always)]
+    fn vc_con_estribos(&self, lam: f64, rf: f64, b: f64, d: f64) -> f64 {
+        lam * rf * b * d / 6.0
+    }
+
+    /// §11.5.7.9: `(2/3) √f'c bw d`.
+    #[inline(always)]
+    fn vs_tope_seccion(&self, rf: f64, b: f64, d: f64) -> f64 {
+        2.0 * rf * b * d / 3.0
+    }
+
+    /// §11.5.6.1: estribos mínimos si `Vu > φ Vc / 2`, es decir `φ (1/12) √f'c bw d`.
+    #[inline(always)]
+    fn coef_estribos_minimos(&self) -> f64 {
+        1.0 / 12.0
+    }
+
+    /// §11.3.1.1: el mismo `Vc` simplificado (no se usa la expresión detallada de
+    /// §11.3.2.1, que pide `Vu d / Mu` en cada sección).
+    #[inline(always)]
+    fn vc_sin_estribos(&self, lam: f64, rf: f64, _rho_w: f64, b: f64, d: f64) -> f64 {
+        self.vc_con_estribos(lam, rf, b, d)
+    }
+
+    /// §11.5.6.3: `max(√f'c / 16, 1/3) bw / fyt`.
+    #[inline(always)]
+    fn av_s_minima(&self, rf: f64, b: f64, fyt: f64) -> f64 {
+        (rf / 16.0).max(1.0 / 3.0) * b / fyt
+    }
+
+    /// §11.5.5.1: `min(d/2, 400)`; §11.5.5.3: `min(d/4, 200)` si
+    /// `Vs > (1/3) √f'c bw d`.
+    #[inline(always)]
+    fn separacion_maxima_estribos(&self, vs: f64, rf: f64, b: f64, d: f64) -> f64 {
+        if vs <= rf * b * d / 3.0 {
+            (d / 2.0).min(400.0)
+        } else {
+            (d / 4.0).min(200.0)
+        }
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -250,5 +408,24 @@ mod pruebas {
         assert_eq!(n.phi_flexion(420.0, 0.002), 0.65);
         assert_eq!(n.phi_flexocompresion(420.0, 0.0, true), 0.75);
         assert_eq!(n.separacion_libre_minima(20.0, 19.0), 25.333333333333332);
+    }
+
+    #[test]
+    fn cirsoc201_2005_valores_de_referencia() {
+        let n = Cirsoc201_2005;
+        assert_eq!(Cirsoc201_2005::ID, "CIRSOC 201-2005");
+        // §10.2.7.3: el umbral es 30 MPa (ACI 318-19 usa 28).
+        assert_eq!(n.beta1(30.0), 0.85);
+        assert!((n.beta1(37.0) - 0.80).abs() < 1e-15);
+        assert_eq!(n.beta1(80.0), 0.65);
+        // §9.3.2: tracción controlada desde 0.005, compresión hasta fy/Es.
+        assert_eq!(n.phi_flexion(420.0, 0.005), 0.90);
+        assert_eq!(n.phi_flexion(420.0, 0.0021), 0.65);
+        assert_eq!(n.phi_flexocompresion(420.0, 0.0, true), 0.70);
+        assert_eq!(n.phi_flexocompresion(420.0, 0.0, false), 0.65);
+        assert!((n.phi_flexion(420.0, 0.0021 + 0.0029 / 2.0) - 0.775).abs() < 1e-12);
+        // §11.5.5: separación máxima de estribos.
+        assert_eq!(n.separacion_maxima_estribos(0.0, 5.0, 200.0, 900.0), 400.0);
+        assert_eq!(n.separacion_maxima_estribos(1e9, 5.0, 200.0, 900.0), 200.0);
     }
 }

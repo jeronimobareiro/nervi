@@ -14,7 +14,7 @@ use nervi_core::diseno::cortante::{
     armadura_cortante, elegir_estribos, separacion_maxima, ErrorCortante, MaterialCortante,
     ResultadoCortante,
 };
-use nervi_core::diseno::norma::{Aci318_19, NormaHormigon};
+use nervi_core::diseno::norma::{Aci318_19, Cirsoc201_2005, NormaHormigon};
 use nervi_core::diseno::viga::Disposicion;
 use nervi_core::diseno::viga::{
     armadura_simple, elegir_barras, resistencia, MaterialViga, ResistenciaFlexion, SeccionViga,
@@ -32,12 +32,51 @@ use pyo3::types::PyDict;
 use crate::verificar_forma;
 
 /// Versión del contrato de datos del diseño.
-pub const VERSION_CONTRATO_DISENO: u32 = 2;
+pub const VERSION_CONTRATO_DISENO: u32 = 3;
 
-/// Normas de hormigón que el motor sabe calcular (`NormaHormigon::ID`). Hoy los
-/// materiales se arman con ACI 318-19; cuando haya otra, cada función suma su
-/// argumento `norma` y elige el tipo con un `match` sobre este nombre.
-pub const NORMAS_HORMIGON: [&str; 1] = [Aci318_19::ID];
+/// Normas de hormigón que el motor sabe calcular (`NormaHormigon::ID`). Las
+/// funciones de sección (vigas y columnas sueltas) reciben el argumento `norma`
+/// (por defecto ACI 318-19) y eligen el tipo con [`con_norma!`]; el diseño por lotes
+/// del edificio (`vigas_continuas`, `columnas_tramos`, `viga_armado_*`) sigue con
+/// ACI 318-19.
+pub const NORMAS_HORMIGON: [&str; 2] = [Aci318_19::ID, Cirsoc201_2005::ID];
+
+/// Norma de hormigón por defecto de las funciones con argumento `norma`.
+const NORMA_POR_DEFECTO: &str = Aci318_19::ID;
+
+/// Norma de hormigón elegida por su identificador.
+#[derive(Clone, Copy)]
+enum Norma {
+    Aci318_19,
+    Cirsoc201_2005,
+}
+
+fn norma(id: &str) -> PyResult<Norma> {
+    match id {
+        Aci318_19::ID => Ok(Norma::Aci318_19),
+        Cirsoc201_2005::ID => Ok(Norma::Cirsoc201_2005),
+        _ => Err(PyValueError::new_err(format!(
+            "norma de hormigón {id:?} desconocida para el motor; disponibles: {NORMAS_HORMIGON:?}"
+        ))),
+    }
+}
+
+/// Evalúa `$cuerpo` con `$n` igual al tipo de la norma `$id` (despacho estático:
+/// cada rama se compila con su norma, con la misma aritmética que antes).
+macro_rules! con_norma {
+    ($id:expr, $n:ident => $cuerpo:expr) => {
+        match norma($id)? {
+            Norma::Aci318_19 => {
+                let $n = Aci318_19;
+                $cuerpo
+            }
+            Norma::Cirsoc201_2005 => {
+                let $n = Cirsoc201_2005;
+                $cuerpo
+            }
+        }
+    };
+}
 
 fn verificar_version(version: u32) -> PyResult<()> {
     if version != VERSION_CONTRATO_DISENO {
@@ -82,10 +121,24 @@ fn solicitaciones(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Vec<Solicitacion>> 
 }
 
 fn material(fc: f64, fy: f64, zunchada: bool) -> PyResult<MaterialColumna> {
+    material_con(fc, fy, zunchada, Aci318_19)
+}
+
+fn material_con<N: NormaHormigon>(
+    fc: f64,
+    fy: f64,
+    zunchada: bool,
+    norma: N,
+) -> PyResult<MaterialColumna<N>> {
     if !(fc > 0.0 && fy > 0.0) {
         return Err(PyValueError::new_err("f'c y fy tienen que ser positivos"));
     }
-    Ok(MaterialColumna::new(fc, fy, zunchada))
+    Ok(MaterialColumna {
+        fc,
+        fy,
+        zunchada,
+        norma,
+    })
 }
 
 fn arreglo<'py>(py: Python<'py>, v: Vec<f64>) -> Bound<'py, PyArray1<f64>> {
@@ -95,6 +148,7 @@ fn arreglo<'py>(py: Python<'py>, v: Vec<f64>) -> Bound<'py, PyArray1<f64>> {
 /// Resultantes nominales para los ejes neutros `(theta[i], c[i])`: diccionario con
 /// `pn` (N), `mz`, `my` (N·mm), `eps_t` y `phi`.
 #[pyfunction]
+#[pyo3(signature = (version, contorno, barras, areas, fc, fy, zunchada, theta, c, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 pub fn columna_seccion_en<'py>(
     py: Python<'py>,
@@ -107,17 +161,20 @@ pub fn columna_seccion_en<'py>(
     zunchada: bool,
     theta: PyReadonlyArray1<'py, f64>,
     c: PyReadonlyArray1<'py, f64>,
+    norma: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
     verificar_version(version)?;
     let sec = seccion(&contorno, &barras, &areas)?;
-    let mat = material(fc, fy, zunchada)?;
     let (theta, c) = (theta.as_array(), c.as_array());
     verificar_forma("c", c.shape(), &[theta.len()])?;
-    let r: Vec<_> = theta
-        .iter()
-        .zip(c.iter())
-        .map(|(&t, &c)| seccion_en(&sec, &mat, t, c))
-        .collect();
+    let r: Vec<_> = con_norma!(norma, n => {
+        let mat = material_con(fc, fy, zunchada, n)?;
+        theta
+            .iter()
+            .zip(c.iter())
+            .map(|(&t, &c)| seccion_en(&sec, &mat, t, c))
+            .collect()
+    });
     let out = PyDict::new(py);
     out.set_item("pn", arreglo(py, r.iter().map(|x| x.pn).collect()))?;
     out.set_item("mz", arreglo(py, r.iter().map(|x| x.mz).collect()))?;
@@ -130,6 +187,7 @@ pub fn columna_seccion_en<'py>(
 /// Resistencia de diseño con `φPn = p_obj[i]` (N) en la dirección `alfa[i]`:
 /// `(phi_mn (N·mm), theta, c, ok)`.
 #[pyfunction]
+#[pyo3(signature = (version, contorno, barras, areas, fc, fy, zunchada, p_obj, alfa, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn columna_capacidad<'py>(
@@ -143,6 +201,7 @@ pub fn columna_capacidad<'py>(
     zunchada: bool,
     p_obj: PyReadonlyArray1<'py, f64>,
     alfa: PyReadonlyArray1<'py, f64>,
+    norma: &str,
 ) -> PyResult<(
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArray1<f64>>,
@@ -151,7 +210,6 @@ pub fn columna_capacidad<'py>(
 )> {
     verificar_version(version)?;
     let sec = seccion(&contorno, &barras, &areas)?;
-    let mat = material(fc, fy, zunchada)?;
     let pares: Vec<(f64, f64)> = p_obj
         .as_array()
         .iter()
@@ -159,7 +217,10 @@ pub fn columna_capacidad<'py>(
         .zip(alfa.as_array().iter().copied())
         .collect();
     verificar_forma("alfa", &[alfa.as_array().len()], &[p_obj.as_array().len()])?;
-    let r = py.detach(|| capacidades(&sec, &mat, &pares));
+    let r = con_norma!(norma, n => {
+        let mat = material_con(fc, fy, zunchada, n)?;
+        py.detach(|| capacidades(&sec, &mat, &pares))
+    });
     Ok((
         arreglo(py, r.iter().map(|x| x.phi_mn).collect()),
         arreglo(py, r.iter().map(|x| x.theta).collect()),
@@ -171,6 +232,7 @@ pub fn columna_capacidad<'py>(
 /// Razones demanda/capacidad de `solicitaciones (m, 3)` = `(Pu, Mz, My)` en kN y
 /// kN·m: `(phi_mn (kN·m), razon_momento, razon_axial, razon)`.
 #[pyfunction]
+#[pyo3(signature = (version, contorno, barras, areas, fc, fy, zunchada, solicitaciones_kn, phi_pn_max, phi_pnt, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn columna_razones<'py>(
@@ -185,6 +247,7 @@ pub fn columna_razones<'py>(
     solicitaciones_kn: PyReadonlyArray2<'py, f64>,
     phi_pn_max: f64,
     phi_pnt: f64,
+    norma: &str,
 ) -> PyResult<(
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArray1<f64>>,
@@ -193,9 +256,11 @@ pub fn columna_razones<'py>(
 )> {
     verificar_version(version)?;
     let sec = seccion(&contorno, &barras, &areas)?;
-    let mat = material(fc, fy, zunchada)?;
     let s = solicitaciones(&solicitaciones_kn)?;
-    let r = py.detach(|| verificar(&sec, &mat, &s, phi_pn_max, phi_pnt));
+    let r = con_norma!(norma, n => {
+        let mat = material_con(fc, fy, zunchada, n)?;
+        py.detach(|| verificar(&sec, &mat, &s, phi_pn_max, phi_pnt))
+    });
     Ok((
         arreglo(py, r.iter().map(|x| x.phi_mn).collect()),
         arreglo(py, r.iter().map(|x| x.momento).collect()),
@@ -208,6 +273,7 @@ pub fn columna_razones<'py>(
 /// o `None`. `barras (K, n, 2)` y `areas (K, n)` traen las K candidatas completadas
 /// con barras de área nula; `phi_pn_max` y `phi_pnt` (K,) en kN.
 #[pyfunction]
+#[pyo3(signature = (version, contorno, barras, areas, phi_pn_max, phi_pnt, fc, fy, zunchada, solicitaciones_kn, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 pub fn columna_elegir_armadura(
     py: Python<'_>,
@@ -221,13 +287,16 @@ pub fn columna_elegir_armadura(
     fy: f64,
     zunchada: bool,
     solicitaciones_kn: PyReadonlyArray2<'_, f64>,
+    norma: &str,
 ) -> PyResult<Option<usize>> {
     verificar_version(version)?;
     let contorno = puntos("contorno", contorno.as_array())?;
-    let mat = material(fc, fy, zunchada)?;
     let candidatas = candidatas(&contorno, &barras, &areas, &phi_pn_max, &phi_pnt)?;
     let s = solicitaciones(&solicitaciones_kn)?;
-    Ok(py.detach(|| elegir_armadura(&candidatas, &mat, &s)))
+    Ok(con_norma!(norma, n => {
+        let mat = material_con(fc, fy, zunchada, n)?;
+        py.detach(|| elegir_armadura(&candidatas, &mat, &s))
+    }))
 }
 
 /// Candidatas `(K, n)` completadas con barras de área nula, como en
@@ -369,6 +438,7 @@ fn tupla(r: &ResistenciaFlexion) -> Resistencia8 {
 /// Resistencia a flexión de una sección rectangular (mm, mm², MPa):
 /// `(Mn, φ, φMn, c, a, εt, fs, fs_comp)` con los momentos en kN·m.
 #[pyfunction]
+#[pyo3(signature = (version, b, d, as_, fc, fy, as_comp, d_comp, dt, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 pub fn viga_resistencia(
     version: u32,
@@ -380,15 +450,19 @@ pub fn viga_resistencia(
     as_comp: f64,
     d_comp: f64,
     dt: f64,
+    norma: &str,
 ) -> PyResult<Resistencia8> {
     verificar_version(version)?;
-    let mat = material_viga(fc, fy)?;
-    Ok(tupla(&resistencia(b, d, as_, &mat, as_comp, d_comp, dt)))
+    con_norma!(norma, n => {
+        let mat = material_viga(fc, fy, n)?;
+        Ok(tupla(&resistencia(b, d, as_, &mat, as_comp, d_comp, dt)))
+    })
 }
 
 /// Armadura simple para `mu` (kN·m) con `εt ≥ lim`: `(As_lim, c_lim, resistencia
 /// límite, simple)`, donde `simple` es `None` o `(As_req, As, resistencia)`.
 #[pyfunction]
+#[pyo3(signature = (version, mu, b, d, dt, fc, fy, lim, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn viga_armadura_simple(
@@ -400,10 +474,13 @@ pub fn viga_armadura_simple(
     fc: f64,
     fy: f64,
     lim: f64,
+    norma: &str,
 ) -> PyResult<(f64, f64, Resistencia8, Option<(f64, f64, Resistencia8)>)> {
     verificar_version(version)?;
-    let mat = material_viga(fc, fy)?;
-    let f = armadura_simple(mu, b, d, dt, &mat, lim);
+    let f = con_norma!(norma, n => {
+        let mat = material_viga(fc, fy, n)?;
+        armadura_simple(mu, b, d, dt, &mat, lim)
+    });
     Ok((
         f.as_lim,
         f.c_lim,
@@ -417,6 +494,7 @@ pub fn viga_armadura_simple(
 /// s_libre, As_req, resistencia)`, con las capas como listas de índices en
 /// `diametros`.
 #[pyfunction]
+#[pyo3(signature = (version, mu, b, h, recubrimiento, d_estribo, d_agregado, fc, fy, lim, diametros, max_capas, max_barras, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn viga_elegir_barras(
@@ -434,9 +512,9 @@ pub fn viga_elegir_barras(
     diametros: PyReadonlyArray1<'_, f64>,
     max_capas: usize,
     max_barras: usize,
+    norma: &str,
 ) -> PyResult<Option<(Vec<Vec<usize>>, f64, f64, f64, f64, f64, f64, Resistencia8)>> {
     verificar_version(version)?;
-    let mat = material_viga(fc, fy)?;
     let diametros = diametros.as_array().to_vec();
     if diametros.is_empty() || diametros.iter().any(|&x| x.is_nan() || x <= 0.0) {
         return Err(PyValueError::new_err(
@@ -450,7 +528,10 @@ pub fn viga_elegir_barras(
         d_estribo,
         d_agregado,
     };
-    let r = py.detach(|| elegir_barras(mu, &seccion, &mat, lim, &diametros, max_capas, max_barras));
+    let r = con_norma!(norma, n => {
+        let mat = material_viga(fc, fy, n)?;
+        py.detach(|| elegir_barras(mu, &seccion, &mat, lim, &diametros, max_capas, max_barras))
+    });
     Ok(r.map(|x| {
         (
             x.capas,
@@ -465,11 +546,11 @@ pub fn viga_elegir_barras(
     }))
 }
 
-fn material_viga(fc: f64, fy: f64) -> PyResult<MaterialViga> {
+fn material_viga<N: NormaHormigon>(fc: f64, fy: f64, norma: N) -> PyResult<MaterialViga<N>> {
     if !(fc > 0.0 && fy > 0.0) {
         return Err(PyValueError::new_err("f'c y fy tienen que ser positivos"));
     }
-    Ok(MaterialViga::new(fc, fy))
+    Ok(MaterialViga { fc, fy, norma })
 }
 
 // --- Cortante de vigas (`nervi_core::diseno::cortante`) -------------------------
@@ -493,7 +574,12 @@ fn tupla_cortante(r: &ResultadoCortante) -> TuplaCortante {
     )
 }
 
-fn material_cortante(fc: f64, fyt: f64, lam: f64) -> PyResult<MaterialCortante<Aci318_19>> {
+fn material_cortante<N: NormaHormigon>(
+    fc: f64,
+    fyt: f64,
+    lam: f64,
+    norma: N,
+) -> PyResult<MaterialCortante<N>> {
     if !(fc > 0.0 && fyt > 0.0 && lam > 0.0) {
         return Err(PyValueError::new_err(
             "f'c, fyt y λ tienen que ser positivos",
@@ -503,7 +589,7 @@ fn material_cortante(fc: f64, fyt: f64, lam: f64) -> PyResult<MaterialCortante<A
         fc,
         fyt,
         lam,
-        norma: Aci318_19,
+        norma,
     })
 }
 
@@ -519,7 +605,7 @@ fn error_cortante(e: ErrorCortante) -> PyErr {
 
 /// Estribos necesarios para `vu` (kN) en una sección `b` × `d` (mm).
 #[pyfunction]
-#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w=None))]
+#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w=None, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 pub fn viga_armadura_cortante(
     version: u32,
@@ -530,18 +616,21 @@ pub fn viga_armadura_cortante(
     fyt: f64,
     lam: f64,
     rho_w: Option<f64>,
+    norma: &str,
 ) -> PyResult<TuplaCortante> {
     verificar_version(version)?;
-    let m = material_cortante(fc, fyt, lam)?;
-    armadura_cortante(&m, vu, b, d, rho_w)
-        .map(|r| tupla_cortante(&r))
-        .map_err(error_cortante)
+    con_norma!(norma, n => {
+        let m = material_cortante(fc, fyt, lam, n)?;
+        armadura_cortante(&m, vu, b, d, rho_w)
+            .map(|r| tupla_cortante(&r))
+            .map_err(error_cortante)
+    })
 }
 
 /// Estribos elegidos: `None` si no hacen falta, o `(diámetro, ramas, s, Av,
 /// Av/s, Vs, φVn, requerido)`.
 #[pyfunction]
-#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w, diametros, ramas, s_min, paso))]
+#[pyo3(signature = (version, vu, b, d, fc, fyt, lam, rho_w, diametros, ramas, s_min, paso, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn viga_elegir_estribos(
@@ -557,6 +646,7 @@ pub fn viga_elegir_estribos(
     ramas: Vec<u32>,
     s_min: f64,
     paso: f64,
+    norma: &str,
 ) -> PyResult<Option<(u32, u32, f64, f64, f64, f64, f64, TuplaCortante)>> {
     verificar_version(version)?;
     if paso.is_nan() || paso <= 0.0 {
@@ -564,9 +654,11 @@ pub fn viga_elegir_estribos(
             "el paso de los estribos tiene que ser positivo",
         ));
     }
-    let m = material_cortante(fc, fyt, lam)?;
-    let r = elegir_estribos(&m, vu, b, d, rho_w, &diametros, &ramas, s_min, paso)
-        .map_err(error_cortante)?;
+    let r = con_norma!(norma, n => {
+        let m = material_cortante(fc, fyt, lam, n)?;
+        elegir_estribos(&m, vu, b, d, rho_w, &diametros, &ramas, s_min, paso)
+            .map_err(error_cortante)?
+    });
     Ok(r.map(|e| {
         (
             e.diametro,
@@ -583,10 +675,20 @@ pub fn viga_elegir_estribos(
 
 /// Separación máxima de estribos verticales, mm, con `vs` en kN.
 #[pyfunction]
-pub fn viga_separacion_maxima(version: u32, vs: f64, b: f64, d: f64, fc: f64) -> PyResult<f64> {
+#[pyo3(signature = (version, vs, b, d, fc, norma=NORMA_POR_DEFECTO))]
+pub fn viga_separacion_maxima(
+    version: u32,
+    vs: f64,
+    b: f64,
+    d: f64,
+    fc: f64,
+    norma: &str,
+) -> PyResult<f64> {
     verificar_version(version)?;
-    let m = material_cortante(fc, 1.0, 1.0)?;
-    Ok(separacion_maxima(&m, vs, b, d))
+    con_norma!(norma, n => {
+        let m = material_cortante(fc, 1.0, 1.0, n)?;
+        Ok(separacion_maxima(&m, vs, b, d))
+    })
 }
 
 // --- Vigas continuas del edificio (`nervi_core::diseno::viga_continua`) ----------
