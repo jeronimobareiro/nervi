@@ -32,9 +32,12 @@ def test_articulo():
 
 
 def test_motor_y_registro_conocen_las_mismas_normas_de_hormigon():
-    # Toda norma de hormigón implementada en Python tiene su tipo en nervi-core.
+    # Toda norma de hormigón implementada en Python tiene su tipo en nervi-core. El
+    # motor puede saber más (CIRSOC 201-2005 calcula secciones antes de tener los
+    # diseñadores del proyecto), pero cada norma del motor está registrada.
     implementadas = [n.id for n in normas.disponibles("hormigon", solo_implementadas=True)]
-    assert implementadas == list(_core.NORMAS_HORMIGON)
+    assert set(implementadas) <= set(_core.NORMAS_HORMIGON)
+    assert set(_core.NORMAS_HORMIGON) <= set(normas.ids("hormigon"))
     assert set(proyecto.DISENADORES_POR_NORMA) == set(implementadas)
 
 
@@ -50,7 +53,7 @@ def test_asce7_16_da_los_mismos_factores_que_aci318_19_citando_asce():
     resistencia = [c for c in asce if c.estado == "resistencia"]
     assert all(c.referencia.startswith("ASCE 7-16 2.3.") for c in resistencia)
     assert resistencia[0].nombre == "2.3.1(1): 1.4·D"
-    assert design.normas_disponibles() == ["ASCE 7-16", "aci318-19"]
+    assert design.normas_disponibles() == ["ASCE 7-16", "CIRSOC 101-2005", "aci318-19"]
 
 
 def test_el_edificio_usa_la_norma_de_cargas_del_proyecto():

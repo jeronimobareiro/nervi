@@ -192,9 +192,11 @@ Funciones (issue #19, tarea C6), con el diccionario `modelo` del contrato 3D. Se
 
 Errores: los del contrato 3D y, en `pdelta_3d`, `InestabilidadError` (subclase de `RuntimeError`) si la carga de una combinación supera la crítica.
 
-# Contrato de datos del diseño (versión 2)
+# Contrato de datos del diseño (versión 3)
 
-Funciones de `nervi._core` que usan `nervi.design.aci318.columna` (issue #24) para la flexocompresión biaxial de columnas, calculada en `nervi_core::diseno::columna`, y `nervi.design.aci318.flexion` (issue #22) para la flexión de vigas, calculada en `nervi_core::diseno::viga`. No son API pública: se llaman a través de `verificar_columna`, `diagrama_interaccion`, `elegir_armadura_columna`, `disenar_columna`, `resistencia_flexion`, `armadura_flexion`, `elegir_barras` y `disenar_viga`, que no cambiaron. Se versiona aparte con `nervi._core.VERSION_CONTRATO_DISENO` (hoy 2); los contratos del análisis no cambian.
+**Versión 3** (entrada 2026-12-28-01): las funciones de sección (`columna_seccion_en`, `columna_capacidad`, `columna_razones`, `columna_elegir_armadura`, `viga_resistencia`, `viga_armadura_simple`, `viga_elegir_barras`, `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima`) suman un último argumento por nombre, `norma`, con el identificador de una norma de `nervi._core.NORMAS_HORMIGON` (`"ACI 318-19"` por defecto, o `"CIRSOC 201-2005"`); una norma desconocida da `ValueError`. Sin `norma` los resultados son los de la versión 2, bit a bit. `columnas_tramos`, `vigas_continuas` y las de armado siguen con ACI 318-19.
+
+Funciones de `nervi._core` que usan `nervi.design.aci318.columna` (issue #24) para la flexocompresión biaxial de columnas, calculada en `nervi_core::diseno::columna`, y `nervi.design.aci318.flexion` (issue #22) para la flexión de vigas, calculada en `nervi_core::diseno::viga`. No son API pública: se llaman a través de `verificar_columna`, `diagrama_interaccion`, `elegir_armadura_columna`, `disenar_columna`, `resistencia_flexion`, `armadura_flexion`, `elegir_barras` y `disenar_viga`, que no cambiaron. Se versiona aparte con `nervi._core.VERSION_CONTRATO_DISENO` (hoy 3); los contratos del análisis no cambian. `nervi.design.cirsoc201` usa las mismas funciones con `norma="CIRSOC 201-2005"`.
 
 Argumentos comunes (float64 contiguos, mm y MPa): `contorno (k, 2)` con los vértices `(y, z)` del polígono convexo antihorario con el origen en el baricentro, `barras (n, 2)` con las posiciones `(y, z)`, `areas (n,)` en mm² (las barras de área nula se ignoran), `fc`, `fy` y `zunchada`. Signos de [`convenciones.md`](convenciones.md) y del módulo de Python: `Pn` y `Pu` positivos en compresión.
 

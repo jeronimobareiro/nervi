@@ -107,7 +107,7 @@ pub fn armadura_cortante<N: NormaHormigon>(
                     av_s_min: 0.0,
                     av_s: 0.0,
                     requiere_estribos: false,
-                    s_max: (d / 2.0).min(600.0),
+                    s_max: n.separacion_maxima_estribos(0.0, rf, b, d),
                     vu_max_seccion: vu_max / 1e3,
                 });
             }
