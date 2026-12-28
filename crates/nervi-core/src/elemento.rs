@@ -413,6 +413,72 @@ pub fn flecha_biempotrada(l: f64, ea: f64, ei: f64, carga: &CargaLocal, x: f64) 
     }
 }
 
+/// Giro `dv/dx` en ejes locales de una barra biempotrada bajo la carga, a la
+/// distancia `x` del nudo `i`: la derivada exacta de la flecha de
+/// [`flecha_biempotrada`], rama por rama (mismas fórmulas cerradas, derivadas a
+/// mano). En la trapezoidal, la derivada de la flecha de una carga unitaria en
+/// `s` sigue siendo cúbica en `s` a cada lado de `x`, así que Gauss de 3 puntos
+/// sigue siendo exacto. La térmica no mueve la barra biempotrada.
+pub fn giro_biempotrada(l: f64, ea: f64, ei: f64, carga: &CargaLocal, x: f64) -> f64 {
+    match *carga {
+        // v = qy x² (L - x)² / (24 EI)  ⇒  v' = qy x (L - x) (L - 2x) / (12 EI).
+        CargaLocal::Uniforme { qy, .. } => qy * x * (l - x) * (l - 2.0 * x) / (12.0 * ei),
+        CargaLocal::Puntual { a, py, .. } => {
+            let b = l - a;
+            // Derivada de la rama de `flecha_biempotrada` para x <= a:
+            // d/dx [x² (3aL - x (3a + b))] = 6aL x - 3 (3a + b) x².
+            let tramo = |p: f64, a: f64, b: f64, x: f64| {
+                p * b * b * (6.0 * a * l * x - 3.0 * (3.0 * a + b) * x * x) / (6.0 * ei * l.powi(3))
+            };
+            if x <= a {
+                tramo(py, a, b, x)
+            } else {
+                -tramo(py, b, a, l - x)
+            }
+        }
+        CargaLocal::Trapezoidal {
+            a,
+            b,
+            qx1,
+            qy1,
+            qx2,
+            qy2,
+        } => {
+            let mut tramos = Vec::with_capacity(2);
+            if x > a && x < b {
+                tramos.push((a, x));
+                tramos.push((x, b));
+            } else {
+                tramos.push((a, b));
+            }
+            let mut giro = 0.0;
+            for (x0, x1) in tramos {
+                for (s, w) in gauss3(x0, x1) {
+                    let (qx, qy) = intensidad_trapezoidal(a, b, (qx1, qy1), (qx2, qy2), s);
+                    let p = CargaLocal::Puntual {
+                        a: s,
+                        px: w * qx,
+                        py: w * qy,
+                    };
+                    giro += giro_biempotrada(l, ea, ei, &p, x);
+                }
+            }
+            giro
+        }
+        CargaLocal::Momento { a, mz } => {
+            // Derivada de la integración de Macaulay de `flecha_biempotrada`.
+            let f = cargas_equivalentes(l, ea, ei, carga);
+            let (vi, mi) = (-f[1], -f[2]);
+            let mut g = -mi * x + vi * x * x / 2.0;
+            if x > a {
+                g -= mz * (x - a);
+            }
+            g / ei
+        }
+        CargaLocal::Termica { .. } => 0.0,
+    }
+}
+
 /// Barra preparada para el análisis: rigidez condensada por las liberaciones y
 /// datos para recuperar los desplazamientos internos de los GDL liberados.
 #[derive(Clone, Debug)]

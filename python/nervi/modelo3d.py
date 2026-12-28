@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from . import _core
+from .deformada import Deformada3D, deformada
 
 if TYPE_CHECKING:
     from .dinamica import ResultadosModal3D
@@ -489,7 +490,9 @@ class Modelo3D:
         )
         _poner_grupos(crudo, propios, parciales)
         pisos = _pisos(arreglos)
-        lineal = Resultados3D(nombres, crudo, pisos, combinaciones, None, n_estaciones)
+        lineal = Resultados3D(
+            nombres, crudo, pisos, combinaciones, None, n_estaciones, modelo=arreglos
+        )
         if not segundo_orden:
             return lineal
         pdelta = _core.pdelta_3d(
@@ -512,8 +515,17 @@ class Modelo3D:
             segundo["envolventes_grupo"] = pdelta["envolventes_grupo"]
         _poner_grupos(segundo, propios, parciales)
         iteraciones = dict(zip(combinaciones, pdelta["iteraciones"], strict=True))
+        axiles = dict(zip(combinaciones, pdelta["axiles_geometricos"], strict=True))
         return Resultados3D(
-            nombres, segundo, pisos, combinaciones, iteraciones, n_estaciones, primer_orden=lineal
+            nombres,
+            segundo,
+            pisos,
+            combinaciones,
+            iteraciones,
+            n_estaciones,
+            primer_orden=lineal,
+            modelo=arreglos,
+            axiles=axiles,
         )
 
     def _matriz_combinaciones(self, combinaciones: dict[str, dict[str, float]]) -> np.ndarray:
@@ -808,8 +820,16 @@ class Resultados3D:
         iteraciones_pdelta: dict[str, int] | None = None,
         n_estaciones: int = 11,
         primer_orden: Resultados3D | None = None,
+        modelo: dict[str, np.ndarray] | None = None,
+        axiles: dict[str, np.ndarray] | None = None,
     ) -> None:
         self._pisos = pisos
+        #: Arreglos del modelo resuelto (:meth:`Modelo3D.arreglos`), para pedirle al
+        #: motor la deformada (:meth:`deformada`) sin resolver de nuevo.
+        self._modelo = modelo
+        self._nombres_casos = list(nombres)
+        #: Con P-Δ, los axiles de la matriz geométrica de cada combinación.
+        self._axiles: dict[str, np.ndarray] = dict(axiles or {})
         #: Con segundo orden, los resultados lineales de las mismas combinaciones
         #: (con su envolvente y sus grupos), para comparar; ``None`` en un análisis
         #: lineal.
@@ -949,6 +969,46 @@ class Resultados3D:
         hacia arriba. Ver :func:`derivas_de_piso`."""
         caso = nombre if isinstance(nombre, ResultadoCaso3D) else self[nombre]
         return derivas_de_piso(self._pisos, caso.desplazamientos[None])
+
+    def deformada(
+        self,
+        nombre: str,
+        factores: dict[str, float] | None = None,
+        n_tramos: int = 12,
+    ) -> Deformada3D:
+        """Deformada de un caso o de una combinación resuelta, muestreada en
+        ``n_tramos`` tramos por barra con la elástica exacta de cada elemento, sus
+        variables (``|U|, Ux, Uy, Uz, θz`` y deriva), sus extremos y la deriva de
+        cada columna, todo en Rust (:mod:`nervi.deformada`). Con ``factores`` arma
+        una combinación lineal que no se resolvió con el modelo (por superposición,
+        como :meth:`combinar`); en segundo orden eso no vale y lanza ``ValueError``.
+        Las combinaciones P-Δ resueltas usan los axiles de su matriz geométrica."""
+        if self._modelo is None:
+            raise ValueError("estos resultados no guardan su modelo: resolvé de nuevo")
+        orden = self._nombres_casos
+        axiles = None
+        if factores is not None and nombre not in self._combinaciones:
+            if self.segundo_orden:
+                raise ValueError("en segundo orden una combinación no se arma por superposición")
+            desconocidos = set(factores) - set(orden)
+            if desconocidos:
+                raise ValueError(f"casos desconocidos: {sorted(desconocidos)}")
+            f = np.array([float(factores.get(c, 0.0)) for c in orden])
+            despl = sum(
+                (f[k] * self._casos[c].desplazamientos for k, c in enumerate(orden) if f[k]),
+                start=np.zeros_like(self._casos[orden[0]].desplazamientos),
+            )
+        elif nombre in self._casos:
+            f = np.array([1.0 if c == nombre else 0.0 for c in orden])
+            despl = self._casos[nombre].desplazamientos
+        elif nombre in self._combinaciones:
+            propios = self._factores[nombre]
+            f = np.array([float(propios.get(c, 0.0)) for c in orden])
+            despl = self._combinaciones[nombre].desplazamientos
+            axiles = self._axiles.get(nombre)
+        else:
+            raise KeyError(nombre)
+        return deformada(self._modelo, despl, f, axiles=axiles, n_tramos=n_tramos, nombre=nombre)
 
     def combinar(self, nombre: str, factores: dict[str, float]) -> ResultadoCaso3D:
         """Combinación lineal de casos, p. ej. ``{"D": 1.2, "L": 1.6}``, armada en

@@ -22,6 +22,7 @@ from nervi.gui import (
     brujula,
     columna,
     combinaciones,
+    deformada,
     dibujo,
     dibujo_calculo,
     edificio,
@@ -116,6 +117,8 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         # Vínculos y extremos del edificio y ventana Combinaciones (U5).
         *edificio.ICONOS_VINCULOS,
         *combinaciones.ICONOS,
+        # Ventana de deformada (Idea 13): botón de la barra de Cálculo y emulación.
+        *deformada.ICONOS,
         # Etapa Memoria (U10): abrir el PDF para imprimir y exportarlo.
         "imprimir",
         "exportar",

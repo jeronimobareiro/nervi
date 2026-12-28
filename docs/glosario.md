@@ -150,6 +150,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | momento torsor, torsor (`T`) | torque, twisting moment | momento torçor | крутящий момент |
 | diagrama (`diagrama`) | diagram | diagrama | эпюра |
 | deformada | deflected shape | deformada | деформированная схема |
+| deformada muestreada (`Deformada3D`, `deformada_3d`) | sampled deflected shape | deformada amostrada | деформированная схема по точкам |
+| tramo de barra (`n_tramos`) | member segment | trecho de barra | участок стержня |
+| emular (la deformada) | animate (the deflected shape) | animar (a deformada) | анимировать (деформированную схему) |
+| fase (de la emulación) | phase (of the animation) | fase (da animação) | фаза (анимации) |
 | flecha | deflection | flecha | прогиб |
 | envolvente (`envolvente`) | envelope | envoltória | огибающая |
 | masa (`masa_nodal`, `masa_lineal`) | mass | massa | масса |

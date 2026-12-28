@@ -340,6 +340,8 @@ class Proyecto:
         #: Edificio (#74): el último análisis del modelo de cálculo generado.
         self.resultados_edificio = None
         self.edificio_al_dia = False
+        #: Hora local en que se calculó el edificio (la ventana de deformada la muestra).
+        self.hora_calculo_edificio: datetime | None = None
         self._calculo_edificio = None
         self._combinadas: dict = {}
         #: La última envolvente pedida, con la clave que dice si sigue siendo esa.
@@ -816,6 +818,7 @@ class Proyecto:
         self._combinadas.clear()
         self._envolvente = None
         self.edificio_al_dia = True
+        self.hora_calculo_edificio = datetime.now()
         nombres = self.nombres_resultado()
         if self.combinacion not in nombres:
             self.combinacion = nombres[0]

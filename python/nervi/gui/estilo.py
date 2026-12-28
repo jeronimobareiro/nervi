@@ -148,6 +148,22 @@ actual: Tema = CLARO
 COLORES_MATERIAL = {"hormigon": "#B4B9C0", "acero": "#4F7398"}
 
 
+#: Escala de color de la ventana de deformada (Idea 13, aprobada el 03/12/2026 con la
+#: maqueta ``gui/deformada/``): el arcoíris habitual de los programas de estructuras, de
+#: azul (mínimo) a rojo (máximo). Es una convención técnica (P10): la misma en los dos
+#: temas. Las magnitudes van de 0 a máx; las variables con signo, de -máx a +máx con el
+#: cero en el verde.
+ESCALA_DEFORMADA = (
+    "#1E40FF",
+    "#00B4FF",
+    "#00D68F",
+    "#7CDB2A",
+    "#FFE01A",
+    "#FF9A1A",
+    "#E8221B",
+)
+
+
 def color_material(tipo: str) -> str:
     """Color de la vista sólida para el tipo de material ``tipo``."""
     return COLORES_MATERIAL.get(tipo, COLORES_MATERIAL["hormigon"])
