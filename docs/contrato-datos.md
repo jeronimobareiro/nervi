@@ -377,3 +377,16 @@ Funciones internas, sin versión propia: leen arreglos que ya dio el motor, no c
 - `extremos_por_valor(valores)`: lista de arreglos `(filas, columnas)` float64, uno por combinación. Devuelve `max`, `min`, `max_comb` y `min_comb` con esa forma.
 
 Errores: `ValueError` si los largos no coinciden, falta una columna o un diagrama nombra una barra que no está en `elemento`.
+
+# Predimensionado (`predimensionar_*`, versión 1)
+
+Predimensionado de losas, vigas y columnas y reducción de la sobrecarga por área de influencia (tarea C8, issues #79 y #82, `nervi_core::predimensionado`). Contrato propio, `VERSION_CONTRATO_PREDIMENSIONADO = 1`. Lo usa `nervi.predimensionado`; no es API pública. Las entradas son listas de tuplas, con longitudes en metros (también anchos y altos de las secciones), módulos y resistencias en MPa y cargas en kN/m². Los pisos van por su índice de abajo hacia arriba (0 es la base). Las reglas y sus artículos, en la documentación del módulo de Rust.
+
+| Función | Entrada | Salida por elemento |
+|---|---|---|
+| `predimensionar_losas(losas, vigas, muros, fy, tol)` | `losas`: `(piso, contorno, E)`; `vigas`: `(piso, x1, y1, x2, y2, b, h, E)`; `muros`: `(piso, x1, y1, x2, y2)`, uno por cada piso que apoya | `(estado, tipo, apoyos, luz, h, β, αfm)`: `estado` es `hecho` o el motivo (`no_rectangular`, `apoyos`, `sin_vigas`); `tipo` ∈ {`una_direccion`, `voladizo`, `dos_direcciones`}; `apoyos` ∈ {`simple`, `un_extremo_continuo`, `ambos_continuos`, `voladizo`} (vacío en dos direcciones); `luz` y `h` en m |
+| `predimensionar_vigas(vigas, columnas, muros, fy, tol)` | `columnas`: `(x, y, desde, hasta)` (apoya los pisos `desde + 1 … hasta`) | `(apoyos, luz, h)`; `apoyos` vacío si ningún extremo apoya |
+| `predimensionar_columnas(columnas, losas, pisos, *, fy, cuantia, phi, reducir, kll, tol)` | `columnas`: `(x, y, desde, hasta, f'c)`; `losas`: `(piso, contorno, D, L, Lr, S, reducible)` | Lista de tramos de abajo hacia arriba: `(piso, área del piso, área acumulada, D, L, Lr, S, L reducida, factor, Pu, Ag)`, áreas en m², cargas en kN, `Ag` en m² |
+| `factor_reduccion_sobrecarga(kll, area, pisos)` | | `L / L0` de ASCE 7-16 §4.7.2 |
+
+Garantías: el área de influencia de las columnas de un piso suma el área de sus losas (celdas de Voronoi recortadas, salvo el redondeo de la aritmética de doble precisión); una columna que nace en el piso donde termina otra y a menos de `tol` en planta le baja lo que junta, así que modelar las columnas piso por piso da lo mismo que de una pieza. Errores: `ValueError` si hay datos no finitos, una cuantía fuera de `[0, 1)`, `φ` no positivo o una columna con pisos fuera de orden.

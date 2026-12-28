@@ -39,6 +39,7 @@ Punto = Sequence[float]
 
 #: Qué listas pueden referirse a cada lista, y con qué claves.
 _REFERENCIAS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "destinos": (("pisos", ("destino",)), ("losas", ("destino",))),
     "pisos": (
         ("columnas", ("desde", "hasta")),
         ("vigas", ("piso",)),
@@ -318,12 +319,15 @@ class ModeloFisico:
         techo: float | None = None,
         nieve: float | None = None,
         viento: Sequence[float] | None = None,
+        destino: int | None = None,
     ) -> int:
         """Piso con su ``nivel`` (cota de la cara superior de la losa). ``permanente``,
         ``sobrecarga``, ``techo`` (sobrecarga de cubierta, caso ``Lr``) y ``nieve``
         (caso ``S``), en kN/m², son las cargas de superficie de sus losas, salvo las que
         den las suyas (:mod:`nervi.reparto`). ``viento`` es ``(Fx, Fy)``: las fuerzas
-        horizontales del viento en ese nivel, en kN (casos ``Wx`` y ``Wy``)."""
+        horizontales del viento en ese nivel, en kN (casos ``Wx`` y ``Wy``). ``destino``
+        es el id de un destino (:meth:`agregar_destino`): sus losas toman la sobrecarga
+        de ese uso salvo que el piso o la losa den la suya."""
         return self._agregar(
             "pisos",
             {
@@ -334,6 +338,33 @@ class ModeloFisico:
                 "techo": techo,
                 "nieve": nieve,
                 "viento": None if viento is None else [float(f) for f in viento],
+                "destino": destino,
+            },
+        )
+
+    def agregar_destino(
+        self,
+        nombre: str,
+        caso: str = "sobrecarga",
+        *,
+        clave: str | None = None,
+        valor: float | None = None,
+        reducible: bool | None = None,
+    ) -> int:
+        """Destino (uso de los locales, C8): ``caso`` es ``"sobrecarga"`` (``L``) o
+        ``"techo"`` (cubiertas, ``Lr``) y ``valor`` su carga en kN/m², que da quien
+        proyecta. ``clave`` lo une al catálogo de destinos de las normas de cargas
+        (:mod:`nervi.usos`, que cita el artículo); ``reducible`` dice si la sobrecarga
+        se puede reducir por área de influencia (sin darlo, lo dice el catálogo). Para
+        sumar uno del catálogo con su nombre, :func:`nervi.usos.agregar_destino`."""
+        return self._agregar(
+            "destinos",
+            {
+                "nombre": nombre,
+                "caso": caso,
+                "clave": clave,
+                "valor": None if valor is None else float(valor),
+                "reducible": reducible,
             },
         )
 
@@ -482,11 +513,12 @@ class ModeloFisico:
         sobrecarga: float | None = None,
         techo: float | None = None,
         nieve: float | None = None,
+        destino: int | None = None,
     ) -> int:
         """Losa del ``piso`` con su ``contorno`` en planta (polígono simple, sin repetir
         el primer punto) y ``espesor`` en mm. ``tipo`` por omisión ``"maciza"``.
         ``permanente``, ``sobrecarga``, ``techo`` y ``nieve`` (kN/m²) reemplazan a las
-        del piso."""
+        del piso; ``destino`` reemplaza al destino del piso."""
         return self._agregar(
             "losas",
             {
@@ -500,6 +532,7 @@ class ModeloFisico:
                 "sobrecarga": sobrecarga,
                 "techo": techo,
                 "nieve": nieve,
+                "destino": destino,
             },
         )
 
@@ -599,7 +632,7 @@ class ModeloFisico:
         clave_tramo = {"pisos": "piso", "secciones": "seccion"}.get(lista)
         for otra, claves in _REFERENCIAS.get(lista, ()):
             for el in self._datos[otra]:
-                if any(el[c] == id for c in claves) or (
+                if any(el.get(c) == id for c in claves) or (
                     clave_tramo and any(t[clave_tramo] == id for t in el.get("tramos", ()))
                 ):
                     raise FormatoError(

@@ -44,6 +44,7 @@ mod mecanismo;
 pub mod modelo;
 pub mod numeros;
 pub mod planta;
+pub mod predimensionado;
 pub mod solucion;
 
 pub use analisis::{analizar, Resultados, ResultadosCaso, Seccion};

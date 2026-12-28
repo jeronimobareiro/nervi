@@ -145,7 +145,7 @@ Todo el cálculo va en Rust con la misma API de Python y se mide con el banco de
 | C5 | 🧪 **Dimensionamiento del edificio**: vigas continuas por elemento físico (flexión y cortante) y columnas biaxiales por tramo sobre esfuerzos 3D, con envolventes 3D. Por tandas: 1 envolventes 3D por elemento físico en Rust (hecha el 10/12/2026, entrada 2026-12-10-01); 2a cortante de vigas en Rust (hecha el 10/12/2026, entrada 2026-12-10-02); 2b vigas continuas por elemento físico (hecha el 14/12/2026, entrada 2026-12-14-01); 3 columnas biaxiales por tramo (hecha el 14/12/2026, entrada 2026-12-14-05). Ya se ve en la etapa *Dimensionamiento* (U7, 22/12/2026). Cierre con `δs` de los pisos desplazables en las columnas (22/12/2026, entrada 2026-12-22-05) y en las vigas (#177, entrada 2026-12-22-06). Experimental hasta C7 | #22, #23, #24 | C4 | ene – mar 2027 |
 | C6 | 🧪 P-Δ con matriz geométrica y `δs` de columnas. Hecho en el motor y la API de Python del pórtico espacial, con carga crítica e índice de estabilidad por piso (22/12/2026, entrada 2026-12-22-03); `δs` ya entra al dimensionamiento de las columnas y las vigas del edificio (entradas 2026-12-22-05 y 06) | #19 | C3 | feb – mar 2027 |
 | C7 | Revisión de ingeniería y ejemplos publicados de vigas y columnas (< 0,5 %) | #21 a #24 | C5, C2 | mar – abr 2027 |
-| C8 | Cargas por uso y predimensionado | #79, #82 | C2, C4 | mar – may 2027 |
+| C8 | 🧪 **Cargas por uso y predimensionado**. Motor y API de Python hechos el 28/12/2026 (entrada 2026-12-28-04): destinos de uso con la tabla de la norma citada y los valores que carga quien proyecta (`fisico` 9), reducción de la sobrecarga por área, alturas mínimas de losas y vigas y columnas por área de influencia, en Rust. Faltan los perfiles de acero (con C9) y la ventana (U11, con muestra visual). Experimental hasta C7 | #79, #82 | C2, C4 | mar – may 2027 |
 | C9 | Acero: catálogo de perfiles y barras según AISC 360-22 | #83, #84 | C4, C6 | mar – jun 2027 |
 | C10 | Modelo de armado, planilla de armaduras y doblado | #93, #29 | C5 (C7 para dejar de ser experimental) | abr – jul 2027 |
 | C11 | Sismo normativo (espectro, `R`, escalado) y viento | #81, #80 | C2, C4, C6 | 2.º sem 2027 |
@@ -341,10 +341,10 @@ Desde noviembre de 2026 la interfaz es una **vía paralela**: `nervi.gui` (PySid
 
 | Estado | Issue | Tarea | Tamaño | Área |
 |:-:|---|---|---|---|
-| ⬜  [#79](https://github.com/jeronimobareiro/nervi/issues/79) | Cargas por uso del local según norma | PA | normas |
+| 🚧  [#79](https://github.com/jeronimobareiro/nervi/issues/79) | Cargas por uso del local según norma | PA | normas |
 | ⬜  [#80](https://github.com/jeronimobareiro/nervi/issues/80) | Cargas de viento según norma | PA | normas |
 | ⬜  [#81](https://github.com/jeronimobareiro/nervi/issues/81) | Fuerzas sísmicas estáticas y espectro normativo | PA | normas |
-| ⬜  [#82](https://github.com/jeronimobareiro/nervi/issues/82) | Predimensionado de losas, vigas, columnas y perfiles | PA | normas |
+| 🚧  [#82](https://github.com/jeronimobareiro/nervi/issues/82) | Predimensionado de losas, vigas, columnas y perfiles | PA | normas |
 
 ### Fase 9 · Estructuras de acero
 

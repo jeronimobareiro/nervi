@@ -383,7 +383,8 @@ def test_referencia_del_modulo_fisico_v8():
 
     esperado = _esperado(DATOS / "fisico-v8.nrv")
     doc = formato.abrir(DATOS / "fisico-v8.nrv")
-    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    # Desde fisico 9 (destinos, C8) se migra 8 → 9 sin cambios.
+    assert doc.fisico == esperado["fisico"] and doc.migrado_desde == {"fisico": 8}
     mf = ModeloFisico.desde_json(doc.fisico)
     assert len(mf.lista("cargas")) == 8
     r = mf.repartir_cargas()
@@ -404,6 +405,45 @@ def test_referencia_del_modulo_fisico_v8():
         for caso in r.casos:
             assert r.resultante(apoyo, caso) == pytest.approx(fila[caso], rel=1e-12, abs=1e-12)
     _calculo_igual(Proyecto(doc), esperado["calculo"])
+
+
+def test_referencia_del_modulo_fisico_v9():
+    # fisico-v9.nrv (cargas por uso, C8): el edificio de fisico-v8.nrv con cuatro
+    # destinos: Oficinas (2,5 kN/m²) en los pisos 1 y 2, Corredores (4 kN/m²) en L102,
+    # Cubierta inaccesible (techo 0,96 kN/m²) en el Piso 3 y Aulas sin valor en L301
+    # (que por eso toma el destino de su piso). Cada losa toma las mismas cargas, el
+    # reparto da los mismos totales y el predimensionado las mismas propuestas.
+    from nervi.fisico import ModeloFisico
+    from nervi.predimensionado import predimensionar
+
+    esperado = _esperado(DATOS / "fisico-v9.nrv")
+    doc = formato.abrir(DATOS / "fisico-v9.nrv")
+    assert doc.fisico == esperado["fisico"] and not doc.migrado_desde
+    mf = ModeloFisico.desde_json(doc.fisico)
+    for k, cargas in esperado["cargas_losas"].items():
+        assert mf.cargas_losa(int(k)) == pytest.approx(cargas, rel=1e-12)
+    r = mf.repartir_cargas()
+    for caso, total in esperado["reparto"]["totales"].items():
+        assert r.total(caso) == pytest.approx(total, rel=1e-12)
+    pred = predimensionar(mf, reducir_sobrecarga=True)
+    e = esperado["predimensionado"]
+    for x, fila in zip(pred.losas, e["losas"], strict=True):
+        assert (x.id, x.tipo, x.espesor, x.motivo) == (
+            fila["id"],
+            fila["tipo"],
+            fila["espesor"],
+            fila["motivo"],
+        )
+        assert x.h_minima == pytest.approx(fila["h_minima"], rel=1e-12)
+    for x, fila in zip(pred.vigas, e["vigas"], strict=True):
+        assert (x.id, x.apoyos, x.h) == (fila["id"], fila["apoyos"], fila["h"])
+        assert x.h_minima == pytest.approx(fila["h_minima"], rel=1e-12)
+    for c, fila in zip(pred.columnas, e["columnas"], strict=True):
+        assert c.id == fila["id"]
+        for t, ft in zip(c.tramos, fila["tramos"], strict=True):
+            assert (t.piso, t.lado) == (ft["piso"], ft["lado"])
+            for clave in ("area", "factor", "pu", "ag"):
+                assert getattr(t, clave) == pytest.approx(ft[clave], rel=1e-12)
 
 
 def test_fisico_v6_se_migra_a_7_sin_cambios():

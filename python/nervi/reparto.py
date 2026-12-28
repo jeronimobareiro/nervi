@@ -412,17 +412,38 @@ class RepartoCargas:
         )
 
 
+def _de_uso(el: dict, clave: str, destinos: dict[int, dict]) -> float | None:
+    """``clave`` (``"sobrecarga"`` o ``"techo"``) de un piso o una losa: su propio
+    valor, o el de su destino si tiene uno con valor (0 si el destino es del otro
+    caso); ``None`` si no da ninguno (``docs/formato-nrv.md`` §4f, versión 9)."""
+    if clave in el:
+        return float(el[clave])
+    destino = destinos.get(el.get("destino", 0))
+    if destino is None or "valor" not in destino:
+        return None
+    return float(destino["valor"]) if destino["caso"] == clave else 0.0
+
+
 def cargas_losa(mf, losa: dict) -> dict[str, float]:
     """Cargas de superficie de una losa (kN/m²) según las reglas del módulo."""
     ids = mf._ctx.ids  # solo lectura: sin copiar
     piso = ids["pisos"][losa["piso"]]
     material = ids["materiales"][losa["material"]]
     peso = material.get("peso", PESO_HORMIGON)
+    destinos = ids["destinos"]
+
+    def uso(clave: str) -> float:
+        for el in (losa, piso):
+            v = _de_uso(el, clave, destinos)
+            if v is not None:
+                return v
+        return 0.0
+
     return {
         "peso_propio": losa["espesor"] * 1e-3 * peso,
         "permanente": losa.get("permanente", piso.get("permanente", 0.0)),
-        "sobrecarga": losa.get("sobrecarga", piso.get("sobrecarga", 0.0)),
-        "techo": losa.get("techo", piso.get("techo", 0.0)),
+        "sobrecarga": uso("sobrecarga"),
+        "techo": uso("techo"),
         "nieve": losa.get("nieve", piso.get("nieve", 0.0)),
     }
 

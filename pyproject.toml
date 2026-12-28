@@ -158,6 +158,9 @@ ignore = [
 "python/nervi/design/aci318/columna.py" = ["ANN", "RUF001", "RUF002"]
 "python/nervi/design/aci318/__init__.py" = ["RUF002"]
 "tests/test_design_columnas_aci318.py" = ["RUF001", "RUF002", "RUF003"]
+# Notación de las normas en el predimensionado: α, β, ρ, ℓ, × y − en fórmulas.
+"python/nervi/predimensionado.py" = ["RUF001", "RUF002", "RUF003"]
+"tests/test_predimensionado.py" = ["RUF001", "RUF002", "RUF003"]
 # El diseño arma textos para la interfaz y la memoria: × (sección) y − (momento negativo).
 "python/nervi/design/proyecto.py" = ["ANN", "RUF001"]
 "python/nervi/design/edificio.py" = ["RUF001"]
