@@ -241,6 +241,24 @@ Los errores de cortante son `ValueError((tipo, a, b))` con `tipo` `"fyt"`, `"sec
 
 Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci318_19`). `nervi._core.NORMAS_HORMIGON` es la lista de normas de hormigón que sabe calcular el motor (hoy `["ACI 318-19"]`), con los mismos identificadores que `nervi.normas`. Cuando se sume otra, las funciones agregan un argumento `norma` y el contrato sube de versión ([`normas.md`](normas.md)).
 
+### Barras de acero según AISC 360-22
+
+`nervi.design.aisc360` llama a `nervi_core::diseno::acero` (issue #84, entrada 2026-12-28-05). Unidades coherentes cualesquiera (Nervi usa N, mm y MPa; momentos en N·mm). Vectores float64:
+
+- perfil `(18,)`: `[d, bf, tf, tw, h, ho, A, Ix, Iy, Sx, Sy, Zx, Zy, rx, ry, J, Cw, rts]` y `soldado` (bool); `h` es la altura del alma para la esbeltez y el corte (`d − 2k` en laminados, entre alas en soldados);
+- material `(4,)`: `[Fy, Fu, E, G]`;
+- datos de la barra `(7,)`: `[Lcx, Lcy, Lcz, Lb, Cb, An, U]`;
+- solicitaciones `(m, 5)`: `[N, Mx, My, Vx, Vy]`, con `N` positivo en tracción, `Mx` y `Vx` del eje fuerte (corte paralelo al alma) y `My` y `Vy` del débil;
+- `metodo`: `"LRFD"` (`φ Rn`) o `"ASD"` (`Rn/Ω`).
+
+| Función | Entrada propia | Salida |
+|---|---|---|
+| `acero_perfil_i(version, dimensiones, soldado)` | `[d, bf, tf, tw, r]`, `r` el radio del acuerdo (0 en soldados) | perfil `(18,)` |
+| `acero_resistencias(version, perfil, soldado, material, datos, metodo)` | los vectores de arriba | diccionario con `traccion`, `compresion`, `flexion_x`, `flexion_y`, `corte_alma` y `corte_alas` (cada uno `nominal`, `disponible`, `estado`, `articulo`), `fe`, `fn`, `ae`, `lp`, `lr`, `cv1` y `clasificacion` (por elemento `(λ, λp, λr, clase)` y `kc`) |
+| `acero_verificar_barras(version, perfiles (n, 18), soldados (n,), materiales (n, 4), datos (n, 7), solicitaciones (m, 5), inicio (n+1,), metodo)` | `inicio` int64 no decreciente de 0 a `m`: las filas de la barra `i` son `inicio[i]:inicio[i+1]` | diccionario de arreglos por barra: `razon`, `fila` (relativa a la barra, −1 sin filas), `gobierna` (0 H1-1a, 1 H1-1b, 2 corte del alma, 3 corte de las alas, −1 sin filas), `traccion`, `razon_h1`, `razon_corte_alma`, `razon_corte_alas` y `disponibles (n, 6)` = `[tracción, compresión, Mx, My, V alma, V alas]` |
+
+Errores: `ValueError` con el motivo (dimensiones o datos no positivos, `U > 1`, alma más esbelta que F13.2 sin rigidizadores; en el lote, con el número de barra).
+
 ### Historial de versiones (diseño)
 
 | Versión | Cambio |
@@ -251,6 +269,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
 | 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-05). |
 | 2 (ampliación compatible) | `armado_verificar` y `armado_optimizar`: armado de vigas barra por barra (Idea 12, entrada 2026-12-22-04). |
+| 3 (ampliación compatible) | `acero_perfil_i`, `acero_resistencias` y `acero_verificar_barras`: barras de acero según AISC 360-22 (#84, entrada 2026-12-28-05). |
 
 # Reparto de losas (`repartir_losas`)
 

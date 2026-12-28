@@ -78,7 +78,7 @@ macro_rules! con_norma {
     };
 }
 
-fn verificar_version(version: u32) -> PyResult<()> {
+pub(crate) fn verificar_version(version: u32) -> PyResult<()> {
     if version != VERSION_CONTRATO_DISENO {
         return Err(PyValueError::new_err(format!(
             "contrato de datos del diseño v{version} no soportado (el motor espera \

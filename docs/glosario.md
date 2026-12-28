@@ -191,6 +191,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | verificación | verification | verificação | верификация |
 | hormigón armado | reinforced concrete | concreto armado | железобетон |
 | acero | steel | aço | сталь |
+| perfil I de doble simetría, laminado, soldado (`aisc360.PerfilI`), acuerdo | doubly symmetric I-shape, rolled, welded (built-up), fillet | perfil I duplamente simétrico, laminado, soldado, raio de concordância | двутавр с двумя осями симметрии, прокатный, сварной, галтель |
+| pandeo lateral-torsional (`Lb`, `Lp`, `Lr`, `Cb`) | lateral-torsional buckling | flambagem lateral com torção | изгибно-крутильная потеря устойчивости |
+| pandeo local del ala, alma esbelta, ancho efectivo (`Ae`) | flange local buckling, slender web, effective width | flambagem local da mesa, alma esbelta, largura efetiva | местная потеря устойчивости полки, гибкая стенка, эффективная ширина |
+| resistencia nominal, disponible; LRFD (`φ Rn`), ASD (`Rn/Ω`) | nominal, available strength; LRFD, ASD | resistência nominal, disponível; LRFD, ASD | номинальная, расчётная несущая способность; LRFD, ASD |
 | armadura (`As`, `As_comp`) | reinforcement (tension / compression steel) | armadura | арматура |
 | barra de armadura, diámetro (`diametros`) | reinforcing bar, bar size | barra, bitola | арматурный стержень, диаметр |
 | estribo (`Estribos`, `elegir_estribos`) | stirrup | estribo | хомут |
