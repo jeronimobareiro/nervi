@@ -88,6 +88,7 @@ def generar(
     invertir_laterales: bool = True,
     reducir_sobrecarga: bool = False,
     empuje_permanente: bool = True,
+    nieve_sin_evacuar: bool = False,
 ) -> list[Combinacion]:
     """Genera las combinaciones de una norma.
 
@@ -108,6 +109,9 @@ def generar(
       ACI 318-19 §5.3.8) y con el que da cuando se opone: 0.9 si es permanente
       (``empuje_permanente=True``, lo habitual en un muro de sótano) o 0 si no lo es.
       La envolvente elige la que manda en cada esfuerzo.
+    - ``nieve_sin_evacuar`` es para cubiertas que no dejan escurrir la nieve: con
+      CIRSOC 101-2005 sube el factor ``f2`` de la nieve en la combinación sísmica de
+      CIRSOC 201-2005 §9.2.1 (9-5) de 0.2 a 0.7. Las demás normas lo ignoran.
     - ``estados`` elige ``"resistencia"``, ``"servicio"`` o ambos.
 
     Se omiten combinaciones repetidas.
@@ -135,6 +139,7 @@ def generar(
         "invertir_laterales": invertir_laterales,
         "reducir_sobrecarga": reducir_sobrecarga,
         "empuje_permanente": empuje_permanente,
+        "nieve_sin_evacuar": nieve_sin_evacuar,
     }
     salida: list[Combinacion] = []
     vistos: set[tuple] = set()

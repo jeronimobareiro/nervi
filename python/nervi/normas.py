@@ -19,7 +19,7 @@ módulo y registrarlo acá; ver ``docs/normas.md``.
 >>> n.implementada, n.modulo
 (True, 'nervi.design.aci318')
 >>> [x.id for x in normas.disponibles("hormigon")]
-['ACI 318-19', 'ACI 318-25']
+['ACI 318-19', 'ACI 318-25', 'CIRSOC 201-2005']
 >>> [x.id for x in normas.disponibles("acero")]
 ['AISC 360-22']
 >>> normas.obtener("acero", "AISC 360-22").implementada
@@ -181,6 +181,28 @@ registrar(
         titulo="ACI 318-25 · Building Code Requirements for Structural Concrete "
         "(American Concrete Institute)",
         prefijo="ACI 318-25",
+    )
+)
+registrar(
+    Norma(
+        id="CIRSOC 101-2005",
+        familia="cargas",
+        titulo="CIRSOC 101-2005 · Reglamento Argentino de Cargas Permanentes y "
+        "Sobrecargas Mínimas de Diseño para Edificios y Otras Estructuras (INTI-CIRSOC), "
+        "con las combinaciones de CIRSOC 201-2005 §9.2.1",
+        modulo="nervi.design.normas.cirsoc101_2005",
+        prefijo="CIRSOC 101-2005",
+    )
+)
+registrar(
+    Norma(
+        id="CIRSOC 201-2005",
+        familia="hormigon",
+        titulo="CIRSOC 201-2005 · Reglamento Argentino de Estructuras de Hormigón (INTI-CIRSOC)",
+        # El motor ya calcula secciones con este reglamento (nervi.design.cirsoc201);
+        # falta el diseño de los elementos del proyecto, así que en la interfaz
+        # aparece "en preparación".
+        prefijo="CIRSOC 201-2005",
     )
 )
 registrar(
