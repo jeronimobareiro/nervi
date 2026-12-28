@@ -985,7 +985,10 @@ class VentanaDeformada(QDialog):
             )
             if not ruta:
                 return None
-        if not self.imagen().save(ruta, b"PNG"):
+        if not ruta.lower().endswith(".png"):
+            ruta += ".png"
+        # El formato sale de la extensión.
+        if not self.imagen().save(ruta):
             from .avisos import aviso
 
             aviso(self, "No se pudo exportar la imagen", f"No se pudo escribir {ruta}.")

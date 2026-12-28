@@ -2112,6 +2112,8 @@ class Ventana(QMainWindow):
         self._espacio_combinacion.changeSize(
             0 if self._etapas_compactas else 8, 0, QSizePolicy.Fixed, QSizePolicy.Minimum
         )
+        # Compacta, la ventana de deformada queda en el menú Calcular y el buscador (E1).
+        self._ver_b_deformada()
         # Compacta, los diagramas quedan solo con su ícono.
         for clave, b in self.botones_diagrama.items():
             b.setText("" if self._etapas_compactas else LETRAS_DIAGRAMA[clave])
@@ -2986,7 +2988,7 @@ class Ventana(QMainWindow):
         self.combo_portico.setVisible(edificio)
         # El motor tiene P-Δ solo en el pórtico espacial del edificio.
         self.b_pdelta.setVisible(edificio)
-        self.b_deformada.setVisible(edificio)
+        self._ver_b_deformada()
         self._sincronizar_segundo_orden()
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
             for clave, b in self.botones_herramienta_calculo.items():
@@ -3281,6 +3283,13 @@ class Ventana(QMainWindow):
         d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
         d.open()
         return d
+
+    def _ver_b_deformada(self) -> None:
+        """El botón de la ventana de deformada, solo en un edificio y con la ventana
+        ancha: angosta, queda en el menú *Calcular* y en el buscador (error E1)."""
+        if hasattr(self, "b_deformada"):
+            compacta = getattr(self, "_etapas_compactas", False)
+            self.b_deformada.setVisible(self.modo == "edificio" and not compacta)
 
     def abrir_deformada(self) -> VentanaDeformada | None:
         """Ventana de deformada del edificio (Idea 13). Calcula si los resultados no
