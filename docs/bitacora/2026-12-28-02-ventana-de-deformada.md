@@ -44,10 +44,11 @@ Avanzar en el núcleo y en una idea de la bitácora: la Idea 13, una ventana esp
 - No hizo falta tocar README ni el sitio: siguen describiendo Nervi en general sin bajar a la etapa Cálculo; la hoja de ruta cambia solo con el visto bueno de quien mantiene el proyecto.
 - La lámina de íconos (`docs/img/iconos-*.png`) se regenera cuando se aprueben los cuatro íconos nuevos.
 
+Los cuatro íconos nuevos (`ventana_deformada`, `reproducir`, `pausa` y `al_extremo`) tienen el visto bueno de la persona del 28/12/2026 sobre la muestra `gui/deformada/iconos-nuevos-*.png` (`docs/iconos.md` §Cómo se agrega).
+
 ## Pendiente y problemas conocidos
 
 - *Copiar a la memoria* (la imagen de la deformada como figura de la memoria) y el límite de deriva de la norma activa en el pie.
-- Los cuatro íconos nuevos esperan el visto bueno de su dibujo (`docs/iconos.md` §Cómo se agrega).
 - La ventana es del edificio; el pórtico plano y un `Modelo3D` armado a mano siguen con la deformada del visor.
 
 ## Para quien siga
