@@ -35,6 +35,7 @@ la misma API que usa la interfaz; aquí solo se arman los pedidos y las respuest
 from __future__ import annotations
 
 import copy
+import math
 import os
 import warnings
 from pathlib import Path
@@ -42,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .. import CondicionamientoError, MecanismoError, formato
+from .. import CondicionamientoError, InestabilidadError, MecanismoError, formato
 from ..proyecto import PARTES_PROPONIBLES, Proyecto, resumir_parte
 from . import operaciones as ops
 
@@ -52,8 +53,14 @@ if TYPE_CHECKING:
 #: Orden de las componentes que devuelven las herramientas.
 COMPONENTES_NUDO = ("ux", "uy", "rz")
 COMPONENTES_REACCION = ("Rx", "Ry", "Mz")
+#: Reacciones de un apoyo del edificio (ejes globales).
+COMPONENTES_REACCION_3D = ("Rx", "Ry", "Rz", "Mx", "My", "Mz")
 COMPONENTES_EXTREMO = ("N_i", "V_i", "M_i", "N_j", "V_j", "M_j")
 ESFUERZOS = ("N", "V", "M")
+
+#: De qué carga del edificio sale un caso que no viene del reparto de las losas
+#: (:data:`nervi.idealizacion.CASOS` da los demás).
+ORIGEN_CASO = {"H": ("empuje de muros",), "Wx": ("viento de pisos",), "Wy": ("viento de pisos",)}
 
 #: Origen de las propuestas que llegan por MCP (``Proyecto.proponer``).
 ORIGEN = "ia: agente MCP"
@@ -170,6 +177,15 @@ def _id(valor: int | str, letra: str) -> int:
         ) from None
 
 
+def _cita(norma: str, tipo: str) -> str | None:
+    """Dónde define la norma de cargas ``norma`` el caso o las combinaciones ``tipo``
+    (``"ASCE 7-16 §4.3"``); ``None`` si su módulo no lo dice."""
+    from .. import normas
+
+    cita = normas.cita_caso(norma, tipo)
+    return f"{norma} {cita}" if cita else None
+
+
 def _lista(a) -> list:
     return np.asarray(a, dtype=np.float64).tolist()
 
@@ -227,6 +243,7 @@ class Herramientas:
         self.origen = origen
         self._cache: tuple | None = None
         self._cache_edificio: tuple | None = None
+        self._cache_p_delta: tuple | None = None
 
     @property
     def nombres(self) -> tuple[str, ...]:
@@ -838,6 +855,465 @@ class Herramientas:
             ],
         }
 
+    # --- Edificio: reacciones, derivas, reparto y soluciones ---------------------------
+    def reacciones_edificio(self, resultado: str | None = None) -> dict:
+        """Reacciones de cada apoyo del edificio (la base de columnas y muros) en ejes
+        globales: Rx, Ry, Rz en kN y Mx, My, Mz en kN por la unidad de longitud del
+        edificio, con la posición del apoyo. Con resultado (caso o combinación), sus
+        valores y la suma de todas (equilibrio con las cargas); sin resultado, la
+        envolvente de las combinaciones: máximo y mínimo de cada componente con la
+        combinación que lo da (no son simultáneos). Sirven para las fundaciones. Los
+        nudos se nombran como en la tabla Reacciones de la etapa Cálculo (N1, N2…)."""
+        from .. import _core
+
+        _p, _mf, mc, res = self._edificio()
+        apoyos = np.array(mc.apoyos, dtype=np.int64)
+        nombres = [f"N{int(k) + 1}" for k in apoyos]
+        posiciones = mc.nudos[apoyos]
+        unidades = {"fuerza": "kN", "longitud": mc.longitud}
+        if resultado is not None:
+            r = self._resultado_edificio(res, resultado)
+            valores = r.reacciones[apoyos]
+            return {
+                "resultado": resultado,
+                "unidades": unidades,
+                "apoyos": [
+                    {
+                        "nudo": nombre,
+                        "posicion": _por_componente(posiciones[k], ("x", "y", "z")),
+                        **_por_componente(valores[k], COMPONENTES_REACCION_3D),
+                    }
+                    for k, nombre in enumerate(nombres)
+                ],
+                "suma": _por_componente(valores.sum(axis=0), COMPONENTES_REACCION_3D),
+            }
+        if not res.combinaciones:
+            raise ErrorConsulta("El edificio no tiene combinaciones: indicá un caso.")
+        combinaciones = list(res.combinaciones)
+        env = _core.extremos_por_valor(
+            [np.ascontiguousarray(res[c].reacciones[apoyos]) for c in combinaciones]
+        )
+        apoyos_env = []
+        for k, nombre in enumerate(nombres):
+            fila: dict[str, Any] = {
+                "nudo": nombre,
+                "posicion": _por_componente(posiciones[k], ("x", "y", "z")),
+            }
+            for j, g in enumerate(COMPONENTES_REACCION_3D):
+                fila[g] = {
+                    "max": float(env["max"][k, j]),
+                    "combinacion_max": combinaciones[int(env["max_comb"][k, j])],
+                    "min": float(env["min"][k, j]),
+                    "combinacion_min": combinaciones[int(env["min_comb"][k, j])],
+                }
+            apoyos_env.append(fila)
+        return {"resultado": "envolvente", "unidades": unidades, "apoyos": apoyos_env}
+
+    def derivas_edificio(self, resultado: str | None = None) -> dict:
+        """Desplazamientos (ux, uy, rz) del centro de cada piso con diafragma y deriva
+        de piso en X e Y (diferencia de desplazamiento con el piso de abajo dividida
+        por la altura de entrepiso; el primero se compara con la base), de abajo hacia
+        arriba, con su nivel z y su altura h. Con resultado (caso o combinación), sus
+        valores; sin resultado, la envolvente de las combinaciones con la combinación
+        que da cada máximo y mínimo. Si el edificio tiene prendido el segundo orden
+        P-Δ y se pide una combinación, suma por piso la deriva de primer orden, la
+        P-Δ y su amplificación (P-Δ / primer orden; null donde la de primer orden es
+        nula). Los límites de deriva los fija la norma y el proyecto: comparalos y
+        citá de dónde salen. Desplazamientos en la unidad de longitud del edificio."""
+        from .. import _core
+
+        p, mf, mc, res = self._edificio()
+        nombres_piso = {int(e["id"]): str(e["nombre"]) for e in mf.lista("pisos")}
+        piso_de = {nudo: piso for piso, nudo in mc.maestros.items()}
+        unidades = {"longitud": mc.longitud, "deriva": "adimensional"}
+        try:
+            if resultado is not None:
+                r = self._resultado_edificio(res, resultado)
+                todas = [res.derivas(r)]
+                combinaciones = [resultado]
+            else:
+                if not res.combinaciones:
+                    raise ErrorConsulta("El edificio no tiene combinaciones: indicá un caso.")
+                combinaciones = list(res.combinaciones)
+                todas = [res.derivas(c) for c in combinaciones]
+        except ValueError:
+            raise ErrorConsulta(
+                "El edificio no tiene diafragmas (pisos con losas): no hay derivas de piso."
+            ) from None
+        base = todas[0]
+
+        def nombre(maestro: int) -> str:
+            piso = piso_de.get(int(maestro))
+            return nombres_piso.get(piso, str(piso)) if piso is not None else f"N{maestro + 1}"
+
+        pisos = [
+            {"piso": nombre(int(m)), "z": float(base["z"][k]), "h": float(base["h"][k])}
+            for k, m in enumerate(base["maestro"])
+        ]
+        columnas = ("ux", "uy", "rz", "deriva_x", "deriva_y")
+        if resultado is not None:
+            for k, fila in enumerate(pisos):
+                fila.update({c: float(base[c][k]) for c in columnas})
+            salida: dict[str, Any] = {"resultado": resultado, "unidades": unidades, "pisos": pisos}
+            if p.segundo_orden and resultado in res.combinaciones:
+                salida["segundo_orden"] = self._derivas_p_delta(p, mc, resultado, pisos)
+            return salida
+        env = _core.extremos_por_valor(
+            [np.ascontiguousarray(np.column_stack([d[c] for c in columnas])) for d in todas]
+        )
+        for k, fila in enumerate(pisos):
+            for j, c in enumerate(columnas):
+                fila[c] = {
+                    "max": float(env["max"][k, j]),
+                    "combinacion_max": combinaciones[int(env["max_comb"][k, j])],
+                    "min": float(env["min"][k, j]),
+                    "combinacion_min": combinaciones[int(env["min_comb"][k, j])],
+                }
+        return {"resultado": "envolvente", "unidades": unidades, "pisos": pisos}
+
+    def _derivas_p_delta(self, p: Proyecto, mc, nombre: str, pisos: list[dict]) -> list[dict]:
+        """Por piso, la deriva de primer orden, la P-Δ y su amplificación en la
+        combinación ``nombre`` (:func:`nervi.amplificacion.pisos`), resuelto con las
+        combinaciones del edificio en segundo orden (una llamada al motor)."""
+        from .. import amplificacion
+        from ..resultados import huella
+
+        combinaciones = p.combinaciones_edificio()
+        clave = (id(p), huella(p.fisico or {}), huella(combinaciones))
+        if self._cache_p_delta is None or self._cache_p_delta[0] != clave:
+            try:
+                res2 = mc.resolver(combinaciones, segundo_orden=True)
+            except (MecanismoError, CondicionamientoError, ValueError) as e:
+                raise ErrorConsulta(f"No se pudo resolver el segundo orden P-Δ: {e}") from None
+            self._cache_p_delta = (clave, res2)
+        comparacion = amplificacion.pisos(self._cache_p_delta[1], nombre)
+        salida = []
+        for k, fila in enumerate(pisos):
+            dato: dict[str, Any] = {"piso": fila["piso"]}
+            for d in "xy":
+                a = float(comparacion[f"amplificacion_{d}"][k])
+                dato[f"deriva_{d}_primer_orden"] = float(comparacion[f"deriva_{d}_1"][k])
+                dato[f"deriva_{d}_p_delta"] = float(comparacion[f"deriva_{d}_2"][k])
+                dato[f"amplificacion_{d}"] = a if np.isfinite(a) else None
+            salida.append(dato)
+        return salida
+
+    def reparto_losas(self, piso: str | int | None = None, elemento: str | None = None) -> dict:
+        """Cómo llegan las cargas de las losas y de las cargas en planta a las vigas y
+        los muros (áreas tributarias, el reparto que usa el modelo de cálculo). Sin
+        elemento: por cada viga y muro (de un piso, si se indica por nombre o id), el
+        área tributaria y la fuerza total que recibe en cada caso (peso_propio,
+        permanente, sobrecarga, techo, nieve; en kN), más los totales del reparto y el
+        equilibrio (lo que dan las losas y las cargas en planta contra lo que reciben
+        vigas y muros) y los avisos (losas que no se reparten, cargas que no llegan a
+        ningún apoyo). Con elemento (una viga o un muro: "V2", "M1" o su nombre): sus
+        tramos de carga trapezoidal (de a a b desde su p1, en la unidad de longitud;
+        ancho tributario y carga lineal en kN/m en a y en b por caso, y la losa o la
+        carga en planta de la que sale) y las fuerzas concentradas de las cargas en
+        planta. Sirve para explicar de dónde sale la carga de una viga."""
+        from ..fisico import ModeloFisico
+
+        p = self._proyecto()
+        if not p.es_edificio:
+            raise ErrorConsulta("El proyecto es una estructura de barras: no tiene losas.")
+        try:
+            mf = ModeloFisico.desde_json(p.fisico or {})
+            r = mf.repartir_cargas()
+        except (formato.FormatoError, KeyError, ValueError) as e:
+            raise ErrorConsulta(f"El edificio tiene un error: {e}") from None
+        from ..reparto import CASOS
+
+        pisos = {int(e["id"]): str(e["nombre"]) for e in mf.lista("pisos")}
+        unidades = {
+            "fuerza": "kN",
+            "carga_lineal": "kN/m",
+            "longitud": mf.longitud,
+            "area": f"{mf.longitud}²",
+        }
+        if elemento is not None:
+            lista, id_ = self._apoyo_reparto(mf, elemento)
+            el = mf.elemento(lista, id_)
+            return {
+                "elemento": codigo_elemento(lista, el),
+                "lista": lista,
+                "unidades": unidades,
+                "area_tributaria": r.area_tributaria((lista, id_)),
+                "resultante": {c: r.resultante((lista, id_), c) for c in CASOS},
+                "tramos": [
+                    {
+                        "desde": (
+                            {"losa": codigo_elemento("losas", mf.elemento("losas", t.losa))}
+                            if t.losa is not None
+                            else {"carga_en_planta": t.carga}
+                        ),
+                        "a": t.a,
+                        "b": t.b,
+                        "ancho": list(t.ancho),
+                        "cargas": {c: list(q) for c, q in t.cargas.items()},
+                    }
+                    for t in r.de((lista, id_))
+                ],
+                "puntuales": [
+                    {"carga_en_planta": q.carga, "s": q.s, "cargas": dict(q.cargas)}
+                    for q in r.puntuales_de((lista, id_))
+                ],
+            }
+        id_piso = None if piso is None else self._id_piso(mf, piso)
+        elementos = []
+        for lista in ("vigas", "muros"):
+            for el in mf.lista(lista):
+                if id_piso is not None and lista == "vigas" and el["piso"] != id_piso:
+                    continue
+                apoyo = (lista, int(el["id"]))
+                area = r.area_tributaria(apoyo)
+                resultantes = {c: r.resultante(apoyo, c) for c in CASOS}
+                if id_piso is not None and lista == "muros":
+                    # Un muro puede recibir losas de varios pisos: solo los del pedido.
+                    tramos = [t for t in r.de(apoyo) if t.piso == id_piso]
+                    puntuales = [q for q in r.puntuales_de(apoyo) if q.piso == id_piso]
+                    if not tramos and not puntuales:
+                        continue
+                    area = math.fsum(0.5 * (t.ancho[0] + t.ancho[1]) * (t.b - t.a) for t in tramos)
+                    resultantes = {
+                        c: math.fsum(
+                            [t.resultante(c) for t in tramos] + [q.cargas[c] for q in puntuales]
+                        )
+                        for c in CASOS
+                    }
+                elementos.append(
+                    {
+                        "elemento": codigo_elemento(lista, el),
+                        "lista": lista,
+                        "area_tributaria": area,
+                        "resultante": resultantes,
+                    }
+                )
+        salida: dict[str, Any] = {
+            "piso": None if id_piso is None else pisos[id_piso],
+            "unidades": unidades,
+            "elementos": elementos,
+        }
+        if id_piso is None:
+            salida["totales"] = {
+                c: {
+                    "losas": r.total_losas(c),
+                    "cargas_en_planta": r.total_cargas(c),
+                    "vigas_y_muros": r.total(c),
+                }
+                for c in CASOS
+            }
+        salida["avisos"] = [a.texto for a in r.avisos] + [a.texto for a in r.avisos_cargas]
+        return salida
+
+    @staticmethod
+    def _id_piso(mf, piso: str | int) -> int:
+        """Un piso por su ``id`` o su nombre."""
+        if isinstance(piso, bool):
+            raise ErrorConsulta(f"{piso!r} no es un piso")
+        for e in mf.lista("pisos"):
+            if piso == e["id"] or str(piso).strip().upper() == str(e["nombre"]).upper():
+                return int(e["id"])
+        if isinstance(piso, str) and piso.strip().isdigit():
+            return Herramientas._id_piso(mf, int(piso.strip()))
+        nombres = ", ".join(str(e["nombre"]) for e in mf.lista("pisos"))
+        raise ErrorConsulta(f"No existe el piso {piso!r}. Hay: {nombres or 'ninguno'}.")
+
+    @staticmethod
+    def _apoyo_reparto(mf, elemento: str) -> tuple[str, int]:
+        """Una viga o un muro por su código o su nombre."""
+        texto = str(elemento).strip().upper()
+        for lista in ("vigas", "muros"):
+            for e in mf.lista(lista):
+                if codigo_elemento(lista, e).upper() == texto:
+                    return lista, int(e["id"])
+        # La letra de la lista y el id (V2, M1), aunque el elemento tenga nombre.
+        for lista, letra in (("vigas", "V"), ("muros", "M")):
+            resto = texto.removeprefix(letra)
+            if resto != texto and resto.isdigit():
+                if int(resto) in {int(e["id"]) for e in mf.lista(lista)}:
+                    return lista, int(resto)
+        raise ErrorConsulta(
+            f"No existe la viga ni el muro {elemento!r}. Se nombran como en la interfaz "
+            "(V2, M1 o su nombre)."
+        )
+
+    def _diseno_edificio_copia(self) -> tuple[Proyecto, Any]:
+        """Una copia del proyecto con el edificio dimensionado (sin tocar el original)."""
+        p = Proyecto(copy.deepcopy(self._proyecto().doc))
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                diseno = p.disenar_edificio()
+        except MecanismoError as e:
+            raise ErrorConsulta(f"El edificio no se puede calcular: {e}") from None
+        except (CondicionamientoError, InestabilidadError, ValueError) as e:
+            raise ErrorConsulta(f"No se pudo dimensionar el edificio: {e}") from None
+        return p, diseno
+
+    @staticmethod
+    def _lista_diseno(lista: str) -> str:
+        if lista not in ("vigas", "columnas"):
+            raise ErrorConsulta('La lista es "vigas" o "columnas".')
+        return lista
+
+    def proponer_soluciones(
+        self, lista: str, elemento: int | str, juntos: list[int | str] | None = None
+    ) -> dict:
+        """Secciones rectangulares más grandes para una viga o columna del edificio
+        que no cumple ("vigas" o "columnas"; en una columna, para el tramo que no
+        cumple), las mismas que prueba la ventana Resolver no cumplimientos: por cada
+        una, dimensiona de nuevo todo el edificio sobre una copia (cambiar una sección
+        cambia la rigidez y los esfuerzos de los demás) y dice si los elementos
+        cambiados cumplen, con qué relación demanda/capacidad, y qué otros elementos
+        dejarían de cumplir. Marca la recomendada (la de menor sección entre las que
+        cumplen). juntos suma otros elementos de la misma lista que se cambian a la
+        vez; "parecidos" lista los que no cumplen con la misma sección. Una sección
+        no rectangular se cambia a mano. Experimental, como el dimensionamiento. No
+        cambia el proyecto: para aplicar una, aplicar_solucion con su b y h."""
+        from ..design import proyecto as diseno_proyecto
+        from ..design import soluciones
+        from ..fisico import ModeloFisico
+
+        lista = self._lista_diseno(lista)
+        p0 = self._proyecto()
+        if not p0.es_edificio:
+            raise ErrorConsulta("El proyecto es una estructura de barras: no es un edificio.")
+        mf = ModeloFisico.desde_json(p0.fisico or {})
+        id_ = self._id_elemento(mf, lista, elemento)
+        otros = [self._id_elemento(mf, lista, j) for j in juntos or []]
+        otros = [j for j in dict.fromkeys(otros) if j != id_]
+        p, diseno = self._diseno_edificio_copia()
+        prueba = soluciones.preparar(p, lista, id_, otros)
+        candidatas = prueba.candidatas()
+        if not candidatas:
+            raise ErrorConsulta(
+                f"La sección de {codigo_elemento(lista, mf.elemento(lista, id_))} no es "
+                "rectangular: se cambia a mano."
+            )
+
+        def nombre(lst: str, i: int) -> str:
+            return codigo_elemento(lst, mf.elemento(lst, i))
+
+        def estado(d, lst: str, i: int) -> dict:
+            el = d.elemento(lst, i)
+            return {
+                "elemento": nombre(lst, i),
+                "estado": d.estado(lst, i),
+                "relacion": None if el is None else ops.a_json(el.relacion),
+            }
+
+        lista_soluciones = [soluciones.probar(prueba, b, h) for b, h in candidatas]
+        mejor = soluciones.recomendada(lista_soluciones)
+        return {
+            "aviso": diseno_proyecto.AVISO_EXPERIMENTAL,
+            "norma": diseno_proyecto.norma_hormigon(p.diseno).titulo,
+            "unidades": {"b": "mm", "h": "mm"},
+            "seccion_actual": {
+                "nombre": str(prueba.seccion["nombre"]),
+                "b": float(prueba.seccion["b"]),
+                "h": float(prueba.seccion["h"]),
+            },
+            "antes": [estado(diseno, lst, i) for lst, i in prueba.elementos],
+            "parecidos": [
+                nombre(lista, i)
+                for i in soluciones.parecidos(mf, diseno, lista, id_)
+                if i not in otros
+            ],
+            "soluciones": [
+                {
+                    "b": s.b,
+                    "h": s.h,
+                    "cumple": s.cumple,
+                    "recomendada": s is mejor,
+                    "relacion": ops.a_json(s.relacion),
+                    "elementos": [estado(s.diseno, lst, i) for lst, i in s.elementos],
+                    "dejan_de_cumplir": [nombre(lst, i) for lst, i in s.nuevas_fallas],
+                }
+                for s in lista_soluciones
+            ],
+        }
+
+    def opciones_proyecto(self) -> dict:
+        """Qué acepta el proyecto antes de cambiarlo: las normas de cada familia
+        (cargas, hormigón y acero) con la activa, cuáles tienen diseño en Nervi y
+        cuáles son experimentales; en un edificio, los casos de carga que tiene (con
+        su nombre y el artículo de la norma de cargas que lo define) y los que puede
+        tener y de qué carga salen, y las combinaciones vigentes (propias del
+        edificio o generadas por la norma); los valores válidos de los datos de
+        diseño (diámetros, tipos de elemento) y los datos de diseño por defecto.
+        Usalo antes de reemplazar_datos para no inventar claves ni nombres de
+        norma."""
+        from .. import normas, rotulos
+        from ..formato import diseno as formato_diseno
+        from ..idealizacion import CASOS
+
+        p = self._proyecto()
+        activas = normas.activas(p.diseno)
+        salida: dict[str, Any] = {
+            "tipo_proyecto": p.tipo,
+            "normas": {
+                familia: {
+                    "nombre": titulo,
+                    "activa": activas[familia].id,
+                    "disponibles": [
+                        {
+                            "id": n.id,
+                            "titulo": n.titulo,
+                            "implementada": n.implementada,
+                            "experimental": n.experimental,
+                        }
+                        for n in normas.disponibles(familia)
+                    ],
+                }
+                for familia, titulo in normas.FAMILIAS.items()
+            },
+            "diseno": {
+                "parte": "diseno (leer_datos y reemplazar_datos)",
+                "normas": "normas.<familia> = el id de una norma de esa familia",
+                "tipos_elemento": list(formato_diseno.TIPOS),
+                "diametros_estribo": list(formato_diseno.DIAMETROS_ESTRIBO),
+                "diametros_columna": list(formato_diseno.DIAMETROS_COLUMNA),
+                "unidades": {"fc, fy, fyt": "MPa", "recubrimiento, d_estribo, d_agregado": "mm"},
+                "por_defecto": formato_diseno.nuevo(),
+            },
+        }
+        if p.es_edificio:
+            norma_cargas = activas["cargas"].id
+            casos = p.casos_edificio()
+            propias = p.edificio.get("combinaciones") is not None
+            salida["casos"] = {
+                "del_edificio": [
+                    {
+                        "caso": c,
+                        "nombre": rotulos.NOMBRES_CASO.get(c, c),
+                        "cita": _cita(norma_cargas, c),
+                    }
+                    for c in casos
+                ],
+                "posibles": {
+                    c: {
+                        "nombre": rotulos.NOMBRES_CASO.get(c, c),
+                        "de": list(origen) or list(ORIGEN_CASO.get(c, ())) or None,
+                    }
+                    for c, origen in CASOS.items()
+                },
+                "nota": "D y L están siempre; los demás aparecen cuando alguna carga del "
+                "edificio los usa (techo y nieve de pisos, losas o cargas en planta, viento "
+                "de un piso, empuje de un muro).",
+            }
+            salida["combinaciones"] = {
+                "origen": "propias del edificio" if propias else f"generadas por {norma_cargas}",
+                "lista": p.combinaciones_edificio(),
+                "cita": _cita(norma_cargas, "combinaciones"),
+            }
+        else:
+            salida["casos"] = {"del_modelo": [c["nombre"] for c in p.modelo["casos"]]}
+            salida["combinaciones"] = {
+                "origen": "propias del modelo",
+                "lista": {c["nombre"]: c["factores"] for c in p.modelo.get("combinaciones", [])},
+            }
+        return salida
+
     # --- Edición: directa en el proyecto propio, propuesta en la ventana ---------------
     def _editable(self) -> Proyecto:
         if isinstance(self.fuente, FuenteArchivo):
@@ -939,6 +1415,43 @@ class Herramientas:
         if not isinstance(datos, dict):
             raise ErrorConsulta("Los datos tienen que ser un objeto, como los de leer_datos.")
         return self._cambiar(parte, datos, descripcion)
+
+    def aplicar_solucion(
+        self,
+        lista: str,
+        elemento: int | str,
+        b: float,
+        h: float,
+        juntos: list[int | str] | None = None,
+        descripcion: str | None = None,
+    ) -> dict:
+        """Pone la sección rectangular b x h (mm) en una viga o columna del edificio
+        ("vigas" o "columnas"; en una columna, en el tramo que no cumple) y en los
+        juntos de la misma lista, como Aplicar en la ventana Resolver no
+        cumplimientos: usa una sección igual si ya existe o agrega una ("V 25x60").
+        Pensada para una solución de proponer_soluciones, que dice antes si cumple.
+        Con el proyecto propio se aplica (y se puede deshacer); con la ventana queda
+        como propuesta. Después, disenar_edificio o disenar_columnas para ver el
+        resultado."""
+        from ..design import soluciones
+        from ..fisico import ModeloFisico
+
+        lista = self._lista_diseno(lista)
+        p0 = self._editable()
+        if not p0.es_edificio:
+            raise ErrorConsulta("El proyecto es una estructura de barras: no es un edificio.")
+        for valor, nombre in ((b, "b"), (h, "h")):
+            if isinstance(valor, bool) or not isinstance(valor, int | float) or not valor > 0:
+                raise ErrorConsulta(f"{nombre} tiene que ser un número positivo en mm.")
+        mf = ModeloFisico.desde_json(p0.fisico or {})
+        id_ = self._id_elemento(mf, lista, elemento)
+        otros = [self._id_elemento(mf, lista, j) for j in juntos or []]
+        elementos = [(lista, i) for i in dict.fromkeys([id_, *otros])]
+        _p, diseno = self._diseno_edificio_copia()
+        nuevo = soluciones.aplicar(p0.fisico or {}, diseno, elementos, float(b), float(h))
+        nombres = ", ".join(codigo_elemento(lst, mf.elemento(lst, i)) for lst, i in elementos)
+        texto = descripcion or f"Sección {float(b) / 10:g}x{float(h) / 10:g} en {nombres}"
+        return self._cambiar("fisico", nuevo, texto)
 
     # --- Proyecto propio del agente (nervi-mcp --editar) -----------------------------
     def _trabajo(self) -> FuenteTrabajo:
@@ -1178,11 +1691,16 @@ NOMBRES = (
     "modos_edificio",
     "disenar_edificio",
     "disenar_columnas",
+    "reacciones_edificio",
+    "derivas_edificio",
+    "reparto_losas",
+    "proponer_soluciones",
+    "opciones_proyecto",
 )
 #: Herramientas que necesitan la ventana abierta.
 NOMBRES_VENTANA = ("leer_seleccion", "proponer_modelo", "proponer_dxf", "listar_propuestas")
 #: Herramientas de edición: directas en el proyecto propio, propuestas en la ventana.
-NOMBRES_EDICION = ("editar_edificio", "editar_barras", "reemplazar_datos")
+NOMBRES_EDICION = ("editar_edificio", "editar_barras", "reemplazar_datos", "aplicar_solucion")
 #: Herramientas del proyecto propio del agente (``nervi-mcp --editar``).
 NOMBRES_TRABAJO = (
     "nuevo_proyecto",

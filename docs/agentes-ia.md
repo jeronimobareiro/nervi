@@ -105,14 +105,20 @@ Las de consulta son de solo lectura (`readOnlyHint`) y devuelven JSON. Nudos y b
 | `modos_edificio` | Edificio: análisis modal con la masa de los casos del edificio (periodos, frecuencias, masa participante en X, Y y Z, y masa y centro de masa de cada diafragma) |
 | `disenar_edificio(vigas?)` | Edificio: vigas continuas de hormigón armado (experimental) con armadura superior por apoyo, inferior por tramo, estribos y cada verificación con su artículo |
 | `disenar_columnas(columnas?)` | Edificio: columnas de hormigón armado (experimental) a flexocompresión biaxial, un diseño por tramo entre pisos (`nervi.design.edificio.disenar_columnas`): armadura con barras iguales en el perímetro, solicitación que manda, resistencia axial, esbeltez y momentos magnificados (ACI 318-19 §6.6.4.5) y cada verificación con su artículo. Los estribos de columnas todavía no se diseñan |
+| `reacciones_edificio(resultado?)` | Edificio: reacciones `Rx, Ry, Rz, Mx, My, Mz` de cada apoyo de la base con su posición, en un caso o combinación (con su suma, para el equilibrio) o, sin `resultado`, la envolvente con la combinación de cada máximo y mínimo. Sirven para las fundaciones |
+| `derivas_edificio(resultado?)` | Edificio: desplazamientos `ux, uy, rz` del centro de cada piso con diafragma y deriva de piso en X e Y, con nivel y altura, en un caso o combinación o en la envolvente. Con el segundo orden P-Δ prendido y una combinación, suma por piso la deriva de primer orden, la P-Δ y su amplificación (`nervi.amplificacion.pisos`) |
+| `reparto_losas(piso?, elemento?)` | Edificio: cómo llegan las cargas de las losas y de las cargas en planta a vigas y muros (`nervi.reparto`). Sin `elemento`, el área tributaria y la fuerza de cada caso por viga y muro, los totales con el equilibrio y los avisos; con `elemento` (`V2`, `M1`), sus tramos trapezoidales y fuerzas concentradas, y de qué losa o carga sale cada uno |
+| `proponer_soluciones(lista, elemento, juntos?)` | Edificio: las secciones rectangulares más grandes que prueba la ventana *Resolver no cumplimientos* para una viga o columna que no cumple (`nervi.design.soluciones`), cada una con el edificio dimensionado de nuevo sobre una copia: si cumple, con qué relación, qué deja de cumplir y cuál se recomienda. No cambia el proyecto |
+| `opciones_proyecto` | Qué acepta el proyecto: normas de cada familia con la activa (y si tienen diseño en Nervi), casos de carga del edificio con el artículo que los define y los que puede tener, combinaciones vigentes y su origen, y los valores válidos y por defecto de los datos de diseño. Para no inventar claves en `reemplazar_datos` |
 
-Para editar hay tres herramientas. Con la ventana abierta dejan **propuestas**; en el proyecto propio (`--editar`) **aplican** el cambio, que se puede deshacer. Con un archivo de solo lectura no están.
+Para editar hay cuatro herramientas. Con la ventana abierta dejan **propuestas**; en el proyecto propio (`--editar`) **aplican** el cambio, que se puede deshacer. Con un archivo de solo lectura no están.
 
 | Herramienta | Qué hace |
 |---|---|
 | `editar_edificio(operaciones, descripcion)` | Arma o cambia el edificio con una lista de operaciones que se aplican en orden y entran todas o ninguna: `agregar_piso`, `agregar_eje`, `agregar_grilla`, `agregar_material`, `agregar_seccion`, `agregar_columna` (con `tramos`, `pandeo`, `apoyo`, `fijo`…; `editar` cambia `fijo` y la columna se acomoda alrededor de su `punto`), `agregar_viga`, `agregar_losa`, `agregar_muro`, `agregar_hueco`, `vigas_automaticas`, `losas_automaticas`, `copiar_piso`, `cambiar_nivel`, `editar`, `editar_varios`, `mover`, `copiar`, `quitar`, `quitar_varios`, `quitar_piso` y `fusionar_nudos` (los métodos de `nervi.fisico.ModeloFisico`). Un argumento puede usar el resultado de una operación anterior del lote con `"$k"` o `"$k[i]"` (por ejemplo el `id` del piso recién creado). Pisos, materiales y secciones se nombran por su `id` o por su nombre, que es único en el edificio (`"piso": "Piso 1"`, `"material": "H-25"`), también en `tramos`, `destinos`, los `cambios` de `editar` y el `id` de `editar` o `quitar` cuando la lista es la suya, aunque se hayan creado antes en el mismo lote. La descripción de la herramienta lista cada operación con sus argumentos |
 | `editar_barras(operaciones, descripcion)` | Lo mismo para una estructura de barras: `agregar_nudo`, `agregar_barra` (usa, crea y parte nudos como el dibujo con el mouse), `partir_barra`, `poner_apoyo`, `agregar_caso`, `agregar_carga_nudo`, `agregar_carga_barra`, `poner_combinacion`, `quitar_combinacion`, `editar`, `quitar_barra` y `quitar_nudo` |
 | `reemplazar_datos(parte, datos, descripcion)` | Reemplaza una parte completa (la de `leer_datos` con lo pedido cambiado): datos de diseño, combinaciones del edificio, dinámica, o el modelo entero |
+| `aplicar_solucion(lista, elemento, b, h, juntos?, descripcion?)` | Pone la sección rectangular `b × h` (mm) en una viga o en el tramo que no cumple de una columna, y en los `juntos`, como *Aplicar* en *Resolver no cumplimientos* (`nervi.design.soluciones.aplicar`): usa una sección igual si ya existe o agrega una |
 
 Ejemplo de lote:
 
@@ -133,6 +139,15 @@ Con la ventana abierta hay cuatro más:
 | `proponer_modelo(modelo, descripcion)` | Deja pendiente un `modelo.json` nuevo (el de `leer_modelo` con lo pedido cambiado) con su resumen de cambios; la persona lo aplica o lo descarta. Si el modelo propuesto no es válido, dice por qué |
 | `proponer_dxf(ruta, capas?, unidad?, tolerancia_mm?, al_origen?, empotrar_base?)` | Deja pendiente lo que agregaría *Archivo › Importar DXF* con ese dibujo de la computadora (mismo importador, sin IA en el medio), y devuelve las capas del dibujo, lo que se agrega y los avisos |
 | `listar_propuestas` | Las propuestas que siguen pendientes; una que ya no aparece fue aplicada o descartada |
+
+Publica también cuatro **recetas** (*prompts* de MCP, `nervi.ia.recetas`), pedidos armados que la persona elige en su app de IA para las tareas de siempre; cada una dice qué herramientas usar y en qué orden, lo que ayuda sobre todo a los modelos locales chicos:
+
+| Receta | Para qué |
+|---|---|
+| `revisar_proyecto` | Revisar el proyecto antes de calcular: normas, avisos, reparto de losas y estabilidad |
+| `explicar_elemento(elemento, resultado?)` | Explicar de dónde sale la carga de un elemento, qué combinación manda y cómo se dimensionó |
+| `armar_edificio(descripcion)` | Armar un edificio a partir de una descripción en palabras, en lotes chicos y revisando cada etapa |
+| `auditar_dimensionamiento` | Lo que no cumple y con qué sección se resolvería, más derivas de piso y reacciones para las fundaciones, sin aplicar nada |
 
 Además publica dos recursos: `nervi://modelo` (el `modelo.json`) y, con un archivo o en el proyecto propio, `nervi://resultados` (todos los resultados sin redondear, en el formato de [`formato-resultados.md`](formato-resultados.md)).
 
