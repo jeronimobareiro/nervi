@@ -31,8 +31,8 @@ def test_registro():
     assert normas.cita_caso(NORMA_CARGAS, "Lr") == "§4.9"
     assert normas.cita_caso(NORMA_CARGAS, "H") == ""
     h = normas.obtener("hormigon", "CIRSOC 201-2005")
-    # El motor ya calcula con CIRSOC 201-2005; el diseño del proyecto está en preparación.
-    assert not h.implementada
+    # Desde la entrada 2026-12-28-03 dimensiona vigas y columnas del proyecto.
+    assert h.implementada and h.modulo == "nervi.design.cirsoc201"
     assert "CIRSOC 201-2005" in _core.NORMAS_HORMIGON
 
 
