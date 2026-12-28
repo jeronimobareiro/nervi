@@ -4,6 +4,7 @@
 - **Pedido por:** Jerónimo Bareiro
 - **Rama / PR / commit:** `claude/project-thread-myg8fp`
 - **Fase de la hoja de ruta:** capa de normas (#20), Idea 7 de la bitácora de ideas
+- **Firma DCO:** la agrega Claude en nombre de Jerónimo Bareiro, con su correo `noreply` de GitHub, por su autorización escrita en el hilo del pedido ("firmala por mi", 28/12/2026), según AGENTS.md §3.5.
 
 ## Qué se pidió
 
@@ -46,7 +47,6 @@ Avanzar en el núcleo con la Idea 7: incorporar la normativa argentina IRAM/CIRS
 - CIRSOC 201-2005 en el diseño del proyecto: diseñadores con sus citas, doble armadura, columnas (`Pn,max`, esbeltez), servicio, y el diseño por lotes del edificio (`vigas_continuas`, `columnas_tramos`, armado) con `norma`.
 - `fyt` máximo de 420 MPa: el reglamento admite más en mallas soldadas, que Nervi no arma.
 - CIRSOC 301, 102, 104 e INPRES-CIRSOC 103; normativa brasileña ABNT NBR.
-- Firma DCO: los commits van sin `Signed-off-by`; la persona los firma con `git rebase --signoff origin/main`.
 
 ## Para quien siga
 
