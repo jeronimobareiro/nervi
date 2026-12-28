@@ -38,16 +38,28 @@ from .. import normas as _normas
 from ..formato import diseno as _formato_diseno
 from ..memoria.documento import Capitulo, Tabla, formatear, tabla_verificaciones
 from ..modelo import Resultados
-from . import aci318
+from . import aci318, hormigon
 from .combinaciones import ModuloExperimentalWarning
 
 #: Tipos de elemento que se diseñan.
 TIPOS_DISENO = ("viga", "columna")
 AVISO_EXPERIMENTAL = (
-    "Diseño experimental: implementa métodos de ACI 318-19 y todavía no fue revisado "
-    "por un ingeniero estructural. No usar para dimensionar estructuras reales sin "
+    "Diseño experimental: implementa métodos de ACI 318-19 y CIRSOC 201-2005 y todavía "
+    "no fue revisado por un ingeniero estructural. No usar para dimensionar estructuras "
+    "reales sin "
     "verificar los resultados."
 )
+
+
+def aviso_experimental(norma: str) -> str:
+    """El aviso de diseño experimental para la memoria, con la norma aplicada."""
+    return (
+        f"Diseño experimental: implementa métodos de {norma} y todavía no fue revisado por "
+        "un ingeniero estructural. No usar para dimensionar estructuras reales sin "
+        "verificar los resultados."
+    )
+
+
 #: Cita de ACI 318-19 para la hoja de normativa de la memoria. La de la norma activa
 #: de un proyecto la da :func:`norma_hormigon`.
 NORMA = _normas.obtener("hormigon", "ACI 318-19").titulo
@@ -129,7 +141,13 @@ Disenador = Callable[[Elemento, Contexto], ResultadoElemento]
 #: Diseñador de cada tipo de elemento según ACI 318-19.
 DISENADORES: dict[str, Disenador] = {}
 #: Diseñadores de cada norma de hormigón (identificador de :mod:`nervi.normas`).
-DISENADORES_POR_NORMA: dict[str, dict[str, Disenador]] = {"ACI 318-19": DISENADORES}
+#: CIRSOC 201-2005 usa los mismos que ACI 318-19: el método es el mismo y lo que
+#: cambia lo deciden los materiales de la norma (:func:`materiales`) en el motor y
+#: :func:`nervi.design.hormigon.citar` en los artículos citados.
+DISENADORES_POR_NORMA: dict[str, dict[str, Disenador]] = {
+    "ACI 318-19": DISENADORES,
+    "CIRSOC 201-2005": DISENADORES,
+}
 
 
 def norma_hormigon(diseno: dict | None) -> _normas.Norma:
@@ -203,10 +221,28 @@ def elementos(modelo: dict, diseno: dict, indices=None) -> list[Elemento]:
 
 
 def materiales(diseno: dict) -> aci318.Materiales:
+    """Materiales de ``diseno.json`` en la norma de hormigón del proyecto (con
+    CIRSOC 201-2005, :class:`nervi.design.cirsoc201.Materiales`)."""
     acero = diseno["acero"]
-    return aci318.Materiales(
-        fc=float(diseno["hormigon"]["fc"]), fy=float(acero["fy"]), fyt=acero.get("fyt")
+    return hormigon.materiales(
+        norma_hormigon(diseno).id,
+        fc=float(diseno["hormigon"]["fc"]),
+        fy=float(acero["fy"]),
+        fyt=acero.get("fyt"),
     )
+
+
+def citar_resultado(r: ResultadoElemento, norma: str) -> ResultadoElemento:
+    """``r`` con los artículos de sus mensajes y verificaciones en ``norma``
+    (:func:`nervi.design.hormigon.citar`); con ACI 318-19 queda igual."""
+    r.mensajes = [hormigon.citar(m, norma) for m in r.mensajes]
+    r.verificaciones = [
+        Verificacion(
+            v.nombre, v.solicitacion, v.resistencia, v.unidad, hormigon.citar(v.articulo, norma)
+        )
+        for v in r.verificaciones
+    ]
+    return r
 
 
 def disenar(
@@ -254,9 +290,11 @@ def disenar(
             )
             continue
         try:
-            salida.append(disenador(el, ctx))
+            salida.append(citar_resultado(disenador(el, ctx), norma.id))
         except ValueError as e:
-            salida.append(ResultadoElemento(el, "error", mensajes=[str(e)]))
+            salida.append(
+                ResultadoElemento(el, "error", mensajes=[hormigon.citar(str(e), norma.id)])
+            )
     return salida
 
 
@@ -477,32 +515,35 @@ def capitulo_memoria(
     """Capítulo "Diseño de hormigón armado" para :meth:`nervi.memoria.Memoria.agregar`."""
     norma = norma_hormigon(diseno)
     cap = Capitulo(f"Diseño de hormigón armado ({norma.id})", pagina_nueva=True)
-    cap.parrafo(f"<b>{AVISO_EXPERIMENTAL}</b>", "aviso")
+    cap.parrafo(f"<b>{aviso_experimental(norma.id)}</b>", "aviso")
     c, mat = diseno["criterios"], materiales(diseno)
 
     def num(v: float) -> str:
         return formatear(v, decimal=decimal)
 
     cap.parrafo(
-        f"Hormigón f'c = {num(mat.fc)} MPa; armadura longitudinal fy = {num(mat.fy)} MPa; "
-        f"estribos fyt = {num(mat.fyt_efectivo)} MPa. Recubrimiento libre "
-        f"{num(c['recubrimiento'])} mm hasta el estribo, estribo Ø{num(c['d_estribo'])} y "
-        f"agregado de {num(c['d_agregado'])} mm. Las vigas se diseñan a flexión y cortante con "
-        "las envolventes de todas las combinaciones; el cortante se toma "
-        + (
-            "en la sección crítica a d de la cara del apoyo (§9.4.3.2)."
-            if c["seccion_critica_a_d"]
-            else "en toda la luz."
-        )
-        + " Las columnas se arman a flexocompresión con la armadura de menor área que "
-        "cumple (1 % ≤ ρ ≤ 8 %), con k = 1, lu igual al largo de la barra, pórtico no "
-        "desplazable y βdns = 1 para la esbeltez (§6.6.4)."
-        + (
-            ""
-            if diametros_columna(c) == aci318.columna.DIAMETROS_COLUMNA
-            else " La armadura de columnas se busca solo con barras de "
-            + ", ".join(f"Ø{d}" for d in diametros_columna(c))
-            + "."
+        hormigon.citar(
+            f"Hormigón f'c = {num(mat.fc)} MPa; armadura longitudinal fy = {num(mat.fy)} MPa; "
+            f"estribos fyt = {num(mat.fyt_efectivo)} MPa. Recubrimiento libre "
+            f"{num(c['recubrimiento'])} mm hasta el estribo, estribo Ø{num(c['d_estribo'])} y "
+            f"agregado de {num(c['d_agregado'])} mm. Las vigas se diseñan a flexión y cortante con "
+            "las envolventes de todas las combinaciones; el cortante se toma "
+            + (
+                "en la sección crítica a d de la cara del apoyo (§9.4.3.2)."
+                if c["seccion_critica_a_d"]
+                else "en toda la luz."
+            )
+            + " Las columnas se arman a flexocompresión con la armadura de menor área que "
+            "cumple (1 % ≤ ρ ≤ 8 %), con k = 1, lu igual al largo de la barra, pórtico no "
+            "desplazable y βdns = 1 para la esbeltez (§6.6.4)."
+            + (
+                ""
+                if diametros_columna(c) == aci318.columna.DIAMETROS_COLUMNA
+                else " La armadura de columnas se busca solo con barras de "
+                + ", ".join(f"Ø{d}" for d in diametros_columna(c))
+                + "."
+            ),
+            norma.id,
         )
     )
     filas = []

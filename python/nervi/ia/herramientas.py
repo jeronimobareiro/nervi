@@ -468,8 +468,9 @@ class Herramientas:
         }
 
     def leer_verificaciones(self, barra: int | str | None = None) -> dict:
-        """Diseño de hormigón armado (ACI 318-19, experimental): estado, armadura y cada
-        verificación con solicitación, resistencia, relación y artículo. Solo si el
+        """Diseño de hormigón armado (ACI 318-19 o CIRSOC 201-2005 según los datos de
+        diseño, experimental): estado, armadura y cada verificación con
+        solicitación, resistencia, relación y artículo. Solo si el
         proyecto tiene datos de diseño; se calcula sobre una copia, sin tocar el
         proyecto."""
         from ..design import proyecto as diseno_proyecto
@@ -808,7 +809,8 @@ class Herramientas:
         """Dimensiona las columnas del edificio de hormigón armado (experimental) a
         flexocompresión biaxial, un diseño por cada tramo entre pisos, sobre todas
         las estaciones de todas las combinaciones con sus Pu, Mz y My simultáneos y
-        los momentos magnificados si el tramo es esbelto (ACI 318-19 §6.6.4.5). Cada
+        los momentos magnificados si el tramo es esbelto (ACI 318-19 §6.6.4.5 o
+        CIRSOC 201-2005 §10.12.3). Cada
         tramo da su armadura (la de menor área con barras iguales en el perímetro),
         la solicitación que manda, la resistencia axial, la esbeltez de la
         combinación que manda y cada verificación (solicitación, resistencia,

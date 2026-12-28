@@ -157,7 +157,9 @@ def viga_armable(
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
     norma = norma_hormigon(diseno)
     if norma.id != "ACI 318-19":
-        raise ValueError(f"la norma {norma.id} todavía no tiene diseño de vigas en Nervi")
+        # Los anclajes (§25.4) y su verificación son los de ACI 318-19; los de
+        # CIRSOC 201-2005 §12 todavía no están.
+        raise ValueError(f"el armado barra por barra todavía no está con {norma.id}")
     if not resultados.tiene_envolvente:
         raise ValueError("falta la envolvente de las combinaciones: dimensioná primero")
     v = mf.elemento("vigas", id)

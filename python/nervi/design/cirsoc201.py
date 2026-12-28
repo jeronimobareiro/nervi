@@ -22,9 +22,23 @@ el método y se cita el artículo; no se transcribe el reglamento):
   (§11.5.6.3) y separación ``d/2 ≤ 400 mm``, o ``d/4 ≤ 200 mm`` si
   ``Vs > (1/3) √f'c bw d`` (§11.5.5). ``φ = 0.75`` (§9.3.2.3).
 
-Las columnas (flexocompresión esviada) se calculan con las mismas funciones del
-motor pasando ``norma="CIRSOC 201-2005"``; el diseño de los elementos del proyecto
-con este reglamento todavía no está (en la interfaz figura *en preparación*).
+Vigas y columnas con la misma API que :mod:`nervi.design.aci318`: sus funciones
+(:func:`elegir_barras`, :func:`elegir_estribos`, :func:`disenar_viga`,
+:func:`verificar_columna`, :func:`diagrama_interaccion`,
+:func:`elegir_armadura_columna`, :func:`disenar_columna`…) reciben los
+:class:`Materiales` de este módulo y calculan con este reglamento en el motor. Lo
+que cambia en columnas: ``φ`` de §9.3.2.2 (0.70 con zunchos), ``φPn,max`` de §10.3.6,
+cuantía de §10.9.1 y esbeltez de §10.10 a §10.13, que sigue el mismo método de
+magnificación de momentos que ACI 318-19 §6.6.4. Los avisos de esas funciones citan
+los artículos de ACI 318-19; el diseño de los elementos del proyecto
+(:mod:`nervi.design.proyecto` y :mod:`nervi.design.edificio`) los cita en este
+reglamento con :data:`EQUIVALENCIAS_ACI318_19`.
+
+>>> from nervi.design import cirsoc201
+>>> mat = cirsoc201.Materiales(fc=25.0)
+>>> sec = cirsoc201.SeccionRectangular(b=200, h=500)
+>>> cirsoc201.elegir_barras(120, sec, mat).descripcion
+'2Ø25'
 """
 
 from __future__ import annotations
@@ -32,12 +46,56 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
+from typing import ClassVar
 
 from .. import _core
+from .aci318 import materiales as _aci
+from .aci318.columna import (
+    DemandaColumna,
+    DisenoColumna,
+    SeccionColumna,
+    diagrama_interaccion,
+    disenar_columna,
+    elegir_armadura_columna,
+    resistencia_axial,
+    solicitaciones_columna,
+    verificar_columna,
+)
 from .aci318.cortante import Estribos, ResultadoCortante
-from .aci318.flexion import ResistenciaFlexion, ResultadoFlexion
-from .aci318.materiales import DIAMETROS_ESTRIBO
+from .aci318.flexion import DisposicionBarras, ResistenciaFlexion, ResultadoFlexion, elegir_barras
+from .aci318.materiales import DIAMETROS_ESTRIBO, SeccionRectangular
+from .aci318.viga import DisenoViga, disenar_viga
 from .combinaciones import ModuloExperimentalWarning
+
+__all__ = [
+    "EQUIVALENCIAS_ACI318_19",
+    "NORMA",
+    "DemandaColumna",
+    "DisenoColumna",
+    "DisenoViga",
+    "DisposicionBarras",
+    "Estribos",
+    "Materiales",
+    "ResistenciaFlexion",
+    "ResultadoCortante",
+    "ResultadoFlexion",
+    "SeccionColumna",
+    "SeccionRectangular",
+    "armadura_cortante",
+    "armadura_flexion",
+    "armadura_minima",
+    "diagrama_interaccion",
+    "disenar_columna",
+    "disenar_viga",
+    "elegir_armadura_columna",
+    "elegir_barras",
+    "elegir_estribos",
+    "resistencia_axial",
+    "resistencia_flexion",
+    "separacion_maxima",
+    "solicitaciones_columna",
+    "verificar_columna",
+]
 
 #: Identificador de la norma en :mod:`nervi.normas` y en el motor.
 NORMA = "CIRSOC 201-2005"
@@ -58,17 +116,21 @@ def avisar() -> None:
 
 
 @dataclass(frozen=True)
-class Materiales:
+class Materiales(_aci.Materiales):
     """Hormigón y acero. ``fc``, ``fy`` y ``fyt`` en MPa (por defecto ADN 420).
 
     ``fyt`` es la fluencia de los estribos (por defecto, ``fy``) y ``lam`` el factor
     del hormigón liviano (1.0 para hormigón de peso normal).
+
+    Es un :class:`nervi.design.aci318.Materiales` que calcula con CIRSOC 201-2005:
+    las funciones de :mod:`nervi.design.aci318` (vigas, columnas, esbeltez) le
+    pasan :attr:`NORMA` al motor, así que con estos materiales dan los resultados de
+    este reglamento con la misma API.
     """
 
-    fc: float
-    fy: float = 420.0
-    fyt: float | None = None
-    lam: float = 1.0
+    NORMA: ClassVar[str] = NORMA
+    #: ``φ`` de compresión controlada con zunchos en espiral (§9.3.2.2).
+    PHI_ZUNCHO: ClassVar[float] = 0.70
 
     def __post_init__(self) -> None:
         if not (self.fc > 0.0 and self.fy > 0.0):
@@ -79,8 +141,16 @@ class Materiales:
             raise ValueError("λ tiene que estar entre 0 y 1")
 
     @property
-    def fyt_efectivo(self) -> float:
-        return self.fy if self.fyt is None else self.fyt
+    def beta1(self) -> float:
+        """``β1`` del bloque rectangular equivalente (§10.2.7.3)."""
+        if self.fc <= 30.0:
+            return 0.85
+        return max(0.85 - 0.05 * (self.fc - 30.0) / 7.0, 0.65)
+
+    @property
+    def eps_t_traccion(self) -> float:
+        """Deformación de tracción controlada, ``φ = 0.90`` (§10.3.4)."""
+        return EPS_TRACCION_CONTROLADA
 
 
 def armadura_minima(b: float, d: float, mat: Materiales) -> float:
@@ -254,3 +324,85 @@ def elegir_estribos(
     return Estribos(
         diametro, n_ramas, s, av, av_s, vs, phi_vn, requerido=ResultadoCortante(Vu, *req[1:])
     )
+
+
+# --- Artículos equivalentes ------------------------------------------------------------
+#
+# El diseño de los elementos (vigas continuas, columnas con esbeltez) usa el mismo
+# método para las dos normas: CIRSOC 201-2005 sigue a ACI 318-05 y lo que cambia en
+# los números (β1, φ, cortante, separaciones) ya lo decide el motor. Lo que cambia en
+# los textos es dónde está cada cosa: los mensajes y las verificaciones se escriben
+# una vez con los artículos de ACI 318-19 y :func:`nervi.design.hormigon.citar` los
+# pasa a los de CIRSOC 201-2005 con esta tabla (la prueba ``test_cirsoc_edificio``
+# exige que cada artículo citado en el diseño tenga su equivalente).
+
+#: Artículo de CIRSOC 201-2005 que corresponde a cada artículo de ACI 318-19 citado
+#: por el diseño de elementos. Un valor que no empieza con un número se escribe tal
+#: cual (lo que CIRSOC no tiene y Nervi aplica igual como criterio adicional).
+EQUIVALENCIAS_ACI318_19: dict[str, str] = {
+    # Esbeltez y estabilidad (capítulo 10, §10.10 a §10.13).
+    "6.2.5.1": "10.12.2, §10.13.2",  # límites de esbeltez sin y con desplazamiento
+    "6.2.5.2": "10.11.2",  # radio de giro
+    "6.2.5.3": "criterio adicional de ACI 318-19 §6.2.5.3",  # M2 ≤ 1.4 M1
+    "6.6.3.1.1": "10.11.1",  # inercias para el análisis con cargas mayoradas
+    "6.6.4": "10.12, §10.13",
+    "6.6.4.3": "10.11.4",  # pórtico desplazable si Q > 0.05
+    "6.6.4.4.1": "10.11.4.2",  # índice de estabilidad Q
+    "6.6.4.4.2": "10.12.3",  # carga crítica Pc
+    "6.6.4.4.4": "10.12.3",  # (EI)eff
+    "6.6.4.5": "10.12.3",  # magnificación sin desplazamiento
+    "6.6.4.5.2": "10.12.3",
+    "6.6.4.5.3": "10.12.3.1",  # Cm
+    "6.6.4.5.4": "10.12.3.2",  # M2,min
+    "6.6.4.6": "10.13.4",  # magnificación con desplazamiento
+    "6.6.4.6.1": "10.13.3",  # M1 y M2 con δs Ms
+    "6.6.4.6.2": "10.13.4.2",  # δs = 1/(1 - Q) ≤ 1.5
+    "6.6.4.6.3": "10.13.7",  # vigas con los momentos magnificados de las columnas
+    "6.6.4.6.4": "10.13.5",
+    # Vigas: flexión, mínimos y cortante (capítulos 9, 10 y 11).
+    "9": "10, §11",
+    "9.3.3.1": "10.3.5",  # εt ≥ 0.004
+    "9.4.3.2": "11.1.3.1",  # sección crítica a d
+    "9.5.1.1": "9.1.1",  # resistencia requerida
+    "9.6.1.2": "10.5.1",
+    "9.6.1.3": "10.5.3",
+    "9.6.3.1": "11.5.6.1",
+    "9.6.3.4": "11.5.6.3",
+    "9.7.6.2.2": "11.5.5",
+    # Columnas.
+    "10": "10",
+    "10.5.1.1": "9.1.1",
+    "10.6.1.1": "10.9.1",  # cuantía entre 1 % y 8 %
+    "10.7.3.1": "10.9.2",  # cantidad mínima de barras
+    # Materiales, φ, hipótesis y resistencias de sección.
+    "19.2.2.1": "8.5.1",  # Ec
+    "20.2.2.1": "10.2.4",  # acero elastoplástico
+    "20.2.2.4": "11.5.2",  # fyt de cortante
+    "21.2.1": "9.3.2",
+    "21.2.2": "9.3.2.2",
+    "22": "10, §11",
+    "22.2": "10.2",
+    "22.2.2.1": "10.2.3",
+    "22.2.2.4": "10.2.7",
+    "22.2.2.4.1": "10.2.7.1",
+    "22.2.2.4.3": "10.2.7.3",
+    "22.4": "10.3",
+    "22.4.1": "10.3",
+    "22.4.2": "10.3.6",
+    "22.4.2.1": "10.3.6",
+    "22.4.2.2": "10.3.6",
+    "22.4.3": "10.2",
+    "22.4.3.1": "9.3.2.1, §10.2",
+    "22.5": "11.1",
+    "22.5.1.1": "11.1.1",
+    "22.5.1.2": "11.5.7.9",
+    "22.5.3.1": "11.1.2",
+    "22.5.5.1": "11.3.1.1",
+    "22.5.5.1.1": "11.3.1.1",
+    "22.5.5.1.3": "11.3.1.1",
+    "22.5.8.5.3": "11.5.7.2",
+    # Separación de barras.
+    "25.2.1": "7.6.1",
+    "25.2.2": "7.6.2",
+    "25.2.3": "7.6.3",
+}
