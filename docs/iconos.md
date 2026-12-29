@@ -236,6 +236,10 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
 | `deformada` | Deformada | en uso | Diagrama Deformada |
+| `ventana_deformada` | Ventana de deformada | en uso | Abre la ventana de deformada con caso, variable, emulación y vistas (Idea 13) |
+| `reproducir` | Emular | en uso | Ventana de deformada: emular (animar) la deformada (Idea 13) |
+| `pausa` | Pausa | en uso | Ventana de deformada: detener la emulación (Idea 13) |
+| `al_extremo` | Ir al extremo | en uso | Ventana de deformada: llevar la fase al 100 % (Idea 13) |
 | `momento_flector` | Momento flector | en uso | Diagramas de esfuerzos; etapa Cálculo |
 | `cortante` | Cortante | en uso | Diagramas de esfuerzos |
 | `axil` | Esfuerzo axil | en uso | Diagramas de esfuerzos |
