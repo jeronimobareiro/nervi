@@ -9,12 +9,16 @@ los capítulos de diseño.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..modelo import Modelo
 from .dibujo import Geometria, figura_deformada, figura_diagrama
 from .documento import Capitulo, Figura, Rotulo, Tabla, Trazo, formatear, formatear_factor
+
+if TYPE_CHECKING:
+    from ..dinamica_plana import ResultadoEspectroPlano, ResultadosModalPlano
 
 TITULO = "Análisis dinámico"
 #: Formas modales que se dibujan como máximo.
@@ -40,7 +44,7 @@ _METODO_ESPECTRO = (
 
 def figura_espectro(
     puntos: Sequence[tuple[float, float]],
-    periodos: Sequence[float],
+    periodos: Sequence[float] | np.ndarray,
     titulo: str,
     formato: Callable[[float], str],
 ) -> Figura:
@@ -87,9 +91,9 @@ def _paso(maximo: float) -> float:
 
 def capitulo_dinamica(
     modelo: Modelo,
-    modal,
+    modal: ResultadosModalPlano,
     datos: Mapping,
-    espectros: Mapping[str, object],
+    espectros: Mapping[str, ResultadoEspectroPlano],
     gravedad: float,
     fuerza: str = "kN",
     longitud: str = "m",

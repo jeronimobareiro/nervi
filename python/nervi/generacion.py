@@ -35,15 +35,19 @@ queda como estaba. Se usan como métodos de :class:`~nervi.fisico.ModeloFisico`.
 from __future__ import annotations
 
 import string
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import TYPE_CHECKING
 
 from .enganche import panos_libres, vigas_entre_columnas
+
+if TYPE_CHECKING:
+    from .fisico import ModeloFisico
 
 #: Metros por unidad de longitud del modelo físico.
 _METROS = {"mm": 1e-3, "cm": 1e-2, "m": 1.0}
 
 
-def tolerancia(mf) -> float:
+def tolerancia(mf: ModeloFisico) -> float:
     """Distancia a la que dos puntos del modelo se toman como el mismo: 1 µm en la
     unidad del modelo, la misma que usan las herramientas de dibujo."""
     return 1e-6 / _METROS.get(mf.longitud, 1.0)
@@ -64,7 +68,7 @@ def _numeros() -> Iterator[str]:
     return (str(k) for k in range(1, 100_000))
 
 
-def _en_bloque(mf, cambio) -> list[int]:
+def _en_bloque(mf: ModeloFisico, cambio: Callable[[ModeloFisico], list[int]]) -> list[int]:
     """Aplica ``cambio`` (que solo agrega elementos) sobre ``mf``; si falla, quita lo
     que llegó a agregar y deja el modelo como estaba."""
     from .formato import fisico as _formato
@@ -79,13 +83,13 @@ def _en_bloque(mf, cambio) -> list[int]:
         raise
 
 
-def _lista(mf, nombre: str) -> list[dict]:
+def _lista(mf: ModeloFisico, nombre: str) -> list[dict]:
     """La lista tal cual (sin copiar): solo para leer."""
     return mf._datos[nombre]
 
 
 def agregar_grilla(
-    mf,
+    mf: ModeloFisico,
     separaciones_x: Sequence[float],
     separaciones_y: Sequence[float],
     *,
@@ -115,14 +119,14 @@ def agregar_grilla(
         nombres_y=nombres_y,
     )
 
-    def cambio(m) -> list[int]:
+    def cambio(m: ModeloFisico) -> list[int]:
         return [m.agregar_eje(n, a, b) for n, a, b in ejes]
 
     return _en_bloque(mf, cambio)
 
 
 def vigas_automaticas(
-    mf,
+    mf: ModeloFisico,
     piso: int,
     seccion: int,
     material: int,
@@ -137,14 +141,14 @@ def vigas_automaticas(
     eje. Devuelve los ``id`` de las vigas nuevas, en el orden de los ejes."""
     tramos = tramos_vigas(mf, piso, tol=tol)
 
-    def cambio(m) -> list[int]:
+    def cambio(m: ModeloFisico) -> list[int]:
         return [m.agregar_viga(piso, a, b, seccion, material) for a, b in tramos]
 
     return _en_bloque(mf, cambio)
 
 
 def losas_automaticas(
-    mf,
+    mf: ModeloFisico,
     piso: int,
     espesor: float,
     material: int,
@@ -160,13 +164,13 @@ def losas_automaticas(
     nuevas, de abajo hacia arriba y de izquierda a derecha."""
     contornos = contornos_losas(mf, piso, tol=tol)
 
-    def cambio(m) -> list[int]:
+    def cambio(m: ModeloFisico) -> list[int]:
         return [m.agregar_losa(piso, c, espesor, material) for c in contornos]
 
     return _en_bloque(mf, cambio)
 
 
-def fijo_automatico(mf, punto: Sequence[float], *, tol: float | None = None) -> str:
+def fijo_automatico(mf: ModeloFisico, punto: Sequence[float], *, tol: float | None = None) -> str:
     """Punto fijo de una columna nueva en ``punto`` según los ejes extremos del
     edificio (issue #144): sobre un eje extremo en X y otro en Y, la esquina exterior;
     sobre uno solo, el centro de la cara exterior; si no, el centro. Sin ejes, el
@@ -200,7 +204,7 @@ def fijo_automatico(mf, punto: Sequence[float], *, tol: float | None = None) -> 
     return fijo or "centro"
 
 
-def tramos_vigas(mf, piso: int, *, tol: float | None = None) -> list[tuple]:
+def tramos_vigas(mf: ModeloFisico, piso: int, *, tol: float | None = None) -> list[tuple]:
     """Los tramos ``(p1, p2)`` que agregaría :func:`vigas_automaticas` (vista previa)."""
     mf.nivel(piso)  # KeyError si el piso no existe
     tol = tolerancia(mf) if tol is None else float(tol)
@@ -214,7 +218,7 @@ def tramos_vigas(mf, piso: int, *, tol: float | None = None) -> list[tuple]:
     return vigas_entre_columnas(ejes, columnas, existentes, tol)
 
 
-def contornos_losas(mf, piso: int, *, tol: float | None = None) -> list[list[tuple]]:
+def contornos_losas(mf: ModeloFisico, piso: int, *, tol: float | None = None) -> list[list[tuple]]:
     """Los contornos que agregaría :func:`losas_automaticas` (vista previa)."""
     mf.nivel(piso)  # KeyError si el piso no existe
     tol = tolerancia(mf) if tol is None else float(tol)
@@ -226,7 +230,7 @@ def contornos_losas(mf, piso: int, *, tol: float | None = None) -> list[list[tup
 
 
 def ejes_grilla(
-    mf,
+    mf: ModeloFisico,
     separaciones_x: Sequence[float],
     separaciones_y: Sequence[float],
     *,
@@ -251,12 +255,14 @@ def ejes_grilla(
         ys.append(ys[-1] + s)
     usados = {e["nombre"] for e in _lista(mf, "ejes")}
 
-    def nombres(propios, generador, cantidad) -> list[str]:
+    def nombres(
+        propios: Sequence[str] | None, generador: Iterable[str], cantidad: int
+    ) -> list[str]:
         if propios is not None:
-            propios = [str(n) for n in propios]
-            if len(propios) != cantidad:
-                raise ValueError(f"hacen falta {cantidad} nombres de ejes, no {len(propios)}")
-            return propios
+            dados = [str(n) for n in propios]
+            if len(dados) != cantidad:
+                raise ValueError(f"hacen falta {cantidad} nombres de ejes, no {len(dados)}")
+            return dados
         salida = []
         for n in generador:
             if n not in usados:

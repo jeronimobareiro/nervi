@@ -9,6 +9,7 @@ Se implementa a mano para no sumar una dependencia obligatoria.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ..modelo import Modelo
@@ -73,9 +74,9 @@ _CLAVES_CARGA_TODAS = (
 )
 
 
-def _lista(claves) -> str:
-    claves = [f"'{k}'" for k in claves]
-    return ", ".join(claves[:-1]) + " y " + claves[-1] if len(claves) > 1 else claves[0]
+def _lista(claves: Iterable[str]) -> str:
+    citadas = [f"'{k}'" for k in claves]
+    return ", ".join(citadas[:-1]) + " y " + citadas[-1] if len(citadas) > 1 else citadas[0]
 
 
 def nuevo() -> dict:
@@ -376,7 +377,7 @@ def desde_modelo(
     d["unidades"] = {"fuerza": fuerza, "longitud": longitud}
     d["nudos"] = [{"id": k + 1, "x": x, "y": y} for k, (x, y) in enumerate(m._nudos)]
     for k, (i, j, E, A, I, lib) in enumerate(m._barras):
-        barra = {"id": k + 1, "i": i + 1, "j": j + 1, "E": E, "A": A, "I": I}
+        barra: dict[str, object] = {"id": k + 1, "i": i + 1, "j": j + 1, "E": E, "A": A, "I": I}
         if any(lib):
             barra["liberaciones"] = list(lib)
         d["barras"].append(barra)
@@ -390,20 +391,20 @@ def desde_modelo(
             fx, fy, mz = (float(v) for v in f)
             d["cargas_nodales"].append({"caso": c + 1, "nudo": n + 1, "fx": fx, "fy": fy, "mz": mz})
         for n, u in sorted(caso.impuestos.items()):
-            ux, uy, rz = (float(v) for v in u)
+            dux, duy, drz = (float(v) for v in u)
             d["desplazamientos_impuestos"].append(
-                {"caso": c + 1, "nudo": n + 1, "ux": ux, "uy": uy, "rz": rz}
+                {"caso": c + 1, "nudo": n + 1, "ux": dux, "uy": duy, "rz": drz}
             )
-    for caso, barra, tipo, ejes, a, vx, vy, b, vx2, vy2 in m._cargas_barra:
+    for n_caso, n_barra, tipo, ejes, a, vx, vy, b, vx2, vy2 in m._cargas_barra:
         if not 0 <= int(tipo) < len(_TIPOS_CARGA):
             raise _err(
                 f"el tipo de carga en barra {int(tipo)} del contrato de datos todavía no "
                 "tiene representación en el esquema 1",
                 "cargas_barra",
             )
-        carga = {
-            "caso": int(caso) + 1,
-            "barra": int(barra) + 1,
+        carga: dict[str, object] = {
+            "caso": int(n_caso) + 1,
+            "barra": int(n_barra) + 1,
             "tipo": _TIPOS_CARGA[int(tipo)],
             "ejes": "global" if ejes else "local",
         }

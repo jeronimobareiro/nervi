@@ -17,7 +17,7 @@ Convenciones (ver ``docs/convenciones.md``, «Pórtico espacial»):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -46,7 +46,7 @@ def _tres(v: Sequence[float], nombre: str) -> tuple[float, float, float]:
     return (float(v[0]), float(v[1]), float(v[2]))
 
 
-def _brazo(v, nombre: str) -> float | tuple[float, float, float]:
+def _brazo(v: float | Sequence[float] | None, nombre: str) -> float | tuple[float, float, float]:
     """Un brazo rígido: longitud sobre el eje (número) o vector global."""
     if v is None:
         return 0.0
@@ -245,7 +245,17 @@ class Modelo3D:
         c.nodales.setdefault(int(nudo), np.zeros(6))
         c.nodales[int(nudo)] += (fx, fy, fz, mx, my, mz)
 
-    def _carga(self, caso, barra, tipo, ejes, a, b, q1, q2) -> None:
+    def _carga(
+        self,
+        caso: str | int,
+        barra: int,
+        tipo: int,
+        ejes: str,
+        a: float,
+        b: float,
+        q1: tuple[float, float, float],
+        q2: tuple[float, float, float],
+    ) -> None:
         if ejes not in _EJES:
             raise ValueError(f"ejes {ejes!r} desconocidos ('local' o 'global')")
         self._cargas_barra.append(
@@ -366,8 +376,8 @@ class Modelo3D:
         for k, r in self._restricciones.items():
             restr[k] = r
         resortes = np.zeros((n, 6), dtype=np.float64)
-        for k, r in self._resortes.items():
-            resortes[k] = r
+        for k, resorte in self._resortes.items():
+            resortes[k] = resorte
         nodales = np.zeros((nc, n, 6), dtype=np.float64)
         impuestos = np.zeros((nc, n, 6), dtype=np.float64)
         for c, caso in enumerate(self._casos):
@@ -429,7 +439,7 @@ class Modelo3D:
         combinaciones: dict[str, dict[str, float]] | None = None,
         envolvente: bool = False,
         segundo_orden: bool = False,
-        grupos: dict[str, Sequence[str]] | None = None,
+        grupos: Mapping[str, Sequence[str]] | None = None,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -707,10 +717,10 @@ class Modelo3D:
                 raise ValueError(f"masa en el nudo inexistente {k}")
             nodales[k] = v
         lineales = np.zeros(m, dtype=np.float64)
-        for k, v in self._masas_lineales.items():
+        for k, masa_barra in self._masas_lineales.items():
             if not 0 <= k < m:
                 raise ValueError(f"masa en la barra inexistente {k}")
-            lineales[k] = v
+            lineales[k] = masa_barra
         nombres = [c.nombre for c in self._casos]
         casos = np.zeros(len(nombres), dtype=np.float64)
         for nombre, f in self._masas_casos.items():
@@ -904,28 +914,22 @@ class Resultados3D:
         por superposición, sin interpolar). A igual valor manda la primera
         combinación. Se pide con ``Modelo3D.resolver(..., envolvente=True)``.
         """
-        if self._envolvente is None:
-            raise ValueError(
-                "no se calculó la envolvente: resolvé con Modelo3D.resolver(..., envolvente=True)"
-            )
+        env = self._envolvente_calculada()
         if barra is None:
-            return self._envolvente_en(slice(None), con_barra=True)
-        return self._envolvente_en(self._rango_envolvente(barra), con_barra=False)
+            return self._envolvente_en(env, slice(None), con_barra=True)
+        return self._envolvente_en(env, self._rango_envolvente(env, barra), con_barra=False)
 
     def envolvente_barras(self, barras: Sequence[int]) -> dict[str, np.ndarray]:
         """:meth:`envolvente` de varias barras juntas, en el orden dado y con la
         columna ``barra``. Recorta por rangos (las estaciones vienen agrupadas
         por barra), sin recorrer toda la envolvente por cada pedido."""
-        if self._envolvente is None:
-            raise ValueError(
-                "no se calculó la envolvente: resolvé con Modelo3D.resolver(..., envolvente=True)"
-            )
+        env = self._envolvente_calculada()
         if len(barras) == 0:
-            return self._envolvente_en(slice(0, 0), con_barra=True)
+            return self._envolvente_en(env, slice(0, 0), con_barra=True)
         indices = np.concatenate(
-            [np.arange(r.start, r.stop) for r in map(self._rango_envolvente, barras)]
+            [np.arange(r.start, r.stop) for r in (self._rango_envolvente(env, b) for b in barras)]
         )
-        return self._envolvente_en(indices, con_barra=True)
+        return self._envolvente_en(env, indices, con_barra=True)
 
     @property
     def grupos(self) -> list[str]:
@@ -938,16 +942,26 @@ class Resultados3D:
         posición en :attr:`combinaciones`."""
         return dict(self._grupos[grupo])
 
-    def _rango_envolvente(self, barra: int) -> slice:
-        b = self._envolvente["barra"]
+    def _envolvente_calculada(self) -> dict[str, np.ndarray]:
+        if self._envolvente is None:
+            raise ValueError(
+                "no se calculó la envolvente: resolvé con Modelo3D.resolver(..., envolvente=True)"
+            )
+        return self._envolvente
+
+    @staticmethod
+    def _rango_envolvente(env: dict[str, np.ndarray], barra: int) -> slice:
+        b = env["barra"]
         return slice(
             int(np.searchsorted(b, barra, "left")), int(np.searchsorted(b, barra, "right"))
         )
 
-    def _envolvente_en(self, sel, con_barra: bool) -> dict[str, np.ndarray]:
+    def _envolvente_en(
+        self, env: dict[str, np.ndarray], sel: slice | np.ndarray, con_barra: bool
+    ) -> dict[str, np.ndarray]:
         nombres = np.array(self.combinaciones, dtype=object)
         salida: dict[str, np.ndarray] = {}
-        for k, v in self._envolvente.items():
+        for k, v in env.items():
             if k == "barra" and not con_barra:
                 continue
             v = v[sel]
@@ -963,7 +977,7 @@ class Resultados3D:
             return self._casos[nombre]
         return self._combinaciones[nombre]
 
-    def derivas(self, nombre: str) -> dict[str, np.ndarray]:
+    def derivas(self, nombre: str | ResultadoCaso3D) -> dict[str, np.ndarray]:
         """Desplazamientos y derivas de piso de un caso (o de una combinación
         dada como resultado) en los maestros de los diafragmas, de abajo
         hacia arriba. Ver :func:`derivas_de_piso`."""
@@ -1026,9 +1040,9 @@ class Resultados3D:
             raise ValueError("la combinación no tiene casos")
         casos = [(self._casos[k], float(f)) for k, f in factores.items()]
         base = casos[0][0]
-        despl = sum(f * c.desplazamientos for c, f in casos)
-        reac = sum(f * c.reacciones for c, f in casos)
-        fext = sum(f * c.fuerzas_extremo for c, f in casos)
+        despl = np.asarray(sum(f * c.desplazamientos for c, f in casos))
+        reac = np.asarray(sum(f * c.reacciones for c, f in casos))
+        fext = np.asarray(sum(f * c.fuerzas_extremo for c, f in casos))
         mismas = all(
             np.array_equal(c._diagramas["barra"], base._diagramas["barra"])
             and np.array_equal(c._diagramas["x"], base._diagramas["x"])
@@ -1037,7 +1051,7 @@ class Resultados3D:
         if mismas:
             diag = {"barra": base._diagramas["barra"], "x": base._diagramas["x"]}
             for k in _DIAGRAMA:
-                diag[k] = sum(f * c._diagramas[k] for c, f in casos)
+                diag[k] = np.asarray(sum(f * c._diagramas[k] for c, f in casos))
         else:
             barras = np.unique(np.concatenate([c._diagramas["barra"] for c, _ in casos]))
             partes: dict[str, list] = {k: [] for k in ("barra", "x", *_DIAGRAMA)}

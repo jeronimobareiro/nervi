@@ -104,7 +104,7 @@ def _anotaciones(solo_lectura: bool, destructiva: bool = False) -> ToolAnnotatio
     )
 
 
-def _publicar(nombre: str, ejecutar: Callable[[str, dict], object]):
+def _publicar(nombre: str, ejecutar: Callable[[str, dict], object]) -> Callable[..., object]:
     """Función con la firma de ``Herramientas.<nombre>`` que pasa la llamada a
     ``ejecutar`` y convierte los errores de consulta en errores de herramienta."""
     original = getattr(Herramientas, nombre)
@@ -112,7 +112,7 @@ def _publicar(nombre: str, ejecutar: Callable[[str, dict], object]):
     firma = firma.replace(parameters=list(firma.parameters.values())[1:])  # sin self
 
     @functools.wraps(original)
-    def herramienta(*args, **kwargs):
+    def herramienta(*args: object, **kwargs: object) -> object:
         argumentos = firma.bind(*args, **kwargs)
         try:
             return ejecutar(nombre, dict(argumentos.arguments))

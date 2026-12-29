@@ -33,6 +33,7 @@ import math
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from .. import normas as _normas
 from ..formato import diseno as _formato_diseno
@@ -40,6 +41,9 @@ from ..memoria.documento import Capitulo, Tabla, formatear, tabla_verificaciones
 from ..modelo import Resultados
 from . import aci318, hormigon
 from .combinaciones import ModuloExperimentalWarning
+
+if TYPE_CHECKING:
+    from ..formato.modelo import Indices
 
 #: Tipos de elemento que se diseñan.
 TIPOS_DISENO = ("viga", "columna")
@@ -173,7 +177,7 @@ def tipo_automatico(dx: float, dy: float) -> str:
     return "viga" if abs(dx) >= abs(dy) else "columna"
 
 
-def elementos(modelo: dict, diseno: dict, indices=None) -> list[Elemento]:
+def elementos(modelo: dict, diseno: dict, indices: Indices | None = None) -> list[Elemento]:
     """Elementos del proyecto: lo que dice ``diseno.json`` y lo automático para el resto."""
     nudos = {n["id"]: n for n in modelo["nudos"]}
     longitud = modelo["unidades"]["longitud"]
@@ -249,7 +253,7 @@ def disenar(
     modelo: dict,
     diseno: dict | None,
     resultados: Resultados,
-    indices=None,
+    indices: Indices | None = None,
 ) -> list[ResultadoElemento]:
     """Diseña todas las barras con las envolventes de las combinaciones resueltas.
 
@@ -366,12 +370,12 @@ def disenar_viga(el: Elemento, ctx: Contexto) -> ResultadoElemento:
         )
     cort = r.cortante
     if r.estribos is not None:
-        e = r.estribos
-        armadura["Estribos"] = e.descripcion
-        ver.append(Verificacion("Cortante", r.Vu, e.phiVn, "kN", "ACI 318-19 §9.5.1.1, §22.5"))
-        s_max = aci318.separacion_maxima(e.Vs, sec.b, r.d_cortante, mat)
+        est = r.estribos
+        armadura["Estribos"] = est.descripcion
+        ver.append(Verificacion("Cortante", r.Vu, est.phiVn, "kN", "ACI 318-19 §9.5.1.1, §22.5"))
+        s_max = aci318.separacion_maxima(est.Vs, sec.b, r.d_cortante, mat)
         ver.append(
-            Verificacion("Separación de estribos", e.s, s_max, "mm", "ACI 318-19 §9.7.6.2.2")
+            Verificacion("Separación de estribos", est.s, s_max, "mm", "ACI 318-19 §9.7.6.2.2")
         )
     elif cort is not None:
         armadura["Estribos"] = "no requeridos por cálculo"

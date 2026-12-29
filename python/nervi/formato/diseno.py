@@ -66,14 +66,14 @@ def _err(motivo: str, ruta: str) -> FormatoError:
     return FormatoError(motivo, MIEMBRO, ruta)
 
 
-def _numero(v, ruta: str, minimo: float = 0.0, estricto: bool = True) -> None:
+def _numero(v: object, ruta: str, minimo: float = 0.0, estricto: bool = True) -> None:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise _err("tiene que ser un número", ruta)
     if v < minimo or (estricto and v == minimo):
         raise _err(f"= {v}: tiene que ser {'>' if estricto else '≥'} {minimo:g}", ruta)
 
 
-def _objeto(d, ruta: str, claves: dict[str, bool]) -> dict:
+def _objeto(d: object, ruta: str, claves: dict[str, bool]) -> dict:
     """Valida que ``d`` sea un objeto con esas claves (``True``: obligatoria)."""
     if not isinstance(d, dict):
         raise _err("tiene que ser un objeto", ruta)

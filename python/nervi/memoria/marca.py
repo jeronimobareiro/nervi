@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from reportlab.lib import colors
+
+if TYPE_CHECKING:
+    from reportlab.pdfgen.canvas import Canvas
 
 # --- Geometría de la marca (docs/marca/nervi-logotipo-claro.svg) ----------------------
 #: Caja del isotipo en unidades del SVG: (x0, y0, ancho, alto), con y hacia abajo.
@@ -122,7 +127,9 @@ _PALABRA = _subtrazados(PALABRA)
 class _Lugar:
     """Lleva coordenadas del SVG (y hacia abajo) al papel (y hacia arriba)."""
 
-    def __init__(self, caja, x: float, y: float, alto: float, giro: float = 0.0) -> None:
+    def __init__(
+        self, caja: Sequence[float], x: float, y: float, alto: float, giro: float = 0.0
+    ) -> None:
         self.x0, self.y0, _w, h = caja
         self.e = alto / h
         self.x, self.y = x, y
@@ -134,7 +141,14 @@ class _Lugar:
         return (self.x + u * self.c - v * self.s, self.y + u * self.s + v * self.c)
 
 
-def isotipo(c, x: float, y: float, alto: float, tonos=TONOS_CLARO, giro: float = 0.0) -> None:
+def isotipo(
+    c: Canvas,
+    x: float,
+    y: float,
+    alto: float,
+    tonos: Sequence[object] = TONOS_CLARO,
+    giro: float = 0.0,
+) -> None:
     """Dibuja el isotipo con la esquina superior izquierda de su caja en ``(x, y)``."""
     lugar = _Lugar(CAJA_ISOTIPO, x, y, alto, giro)
     for puntos, tono in ISOTIPO:
@@ -150,7 +164,12 @@ def isotipo(c, x: float, y: float, alto: float, tonos=TONOS_CLARO, giro: float =
 
 
 def logotipo(
-    c, x: float, y: float, alto: float, tonos=TONOS_CLARO, tinta: str = TINTA_MARCA
+    c: Canvas,
+    x: float,
+    y: float,
+    alto: float,
+    tonos: Sequence[object] = TONOS_CLARO,
+    tinta: str = TINTA_MARCA,
 ) -> float:
     """Isotipo y palabra "Nervi" con la esquina superior izquierda en ``(x, y)``.
     Devuelve el ancho dibujado."""
@@ -174,6 +193,8 @@ def logotipo(
                 actual = lugar(seg[1])
                 p.lineTo(*actual)
             else:  # cuadrática -> cúbica
+                if actual is None:
+                    raise ValueError("el trazo del logotipo tiene que empezar con un punto")
                 q0, q1, q2 = actual, lugar(seg[1]), lugar(seg[2])
                 c1 = (q0[0] + 2 / 3 * (q1[0] - q0[0]), q0[1] + 2 / 3 * (q1[1] - q0[1]))
                 c2 = (q2[0] + 2 / 3 * (q1[0] - q2[0]), q2[1] + 2 / 3 * (q1[1] - q2[1]))
@@ -193,7 +214,7 @@ def aclarado(color: str, intensidad: float) -> colors.Color:
     return colors.Color(*(1 - intensidad + intensidad * v for v in (k.red, k.green, k.blue)))
 
 
-def patron(c, x0: float, y0: float, x1: float, y1: float, paso: float = 57.0) -> None:
+def patron(c: Canvas, x0: float, y0: float, x1: float, y1: float, paso: float = 57.0) -> None:
     """Isotipos de Nervi en patrón escalonado dentro de ``[x0, x1] × [y0, y1]``
     (puntos). Más presentes arriba a la izquierda y desvaneciéndose hacia abajo y
     a la derecha; muy claros, para gastar poca tinta al imprimir."""

@@ -156,8 +156,13 @@ class Memoria:
         return escribir_pdf(self, Path(ruta))
 
 
+#: Fila de :func:`tabla_verificaciones`:
+#: ``(elemento, verificación, solicitación, resistencia, artículo)``.
+FilaVerificacion = tuple[str, str, float, float, str]
+
+
 def tabla_verificaciones(
-    filas: Sequence[Sequence[object]],
+    filas: Sequence[FilaVerificacion],
     titulo: str = "Verificaciones",
     unidades: str = "",
     decimal: str = ",",

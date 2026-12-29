@@ -26,8 +26,11 @@ from itertools import pairwise
 
 from nervi.enganche import pano_en
 
+_Punto = tuple[float, float]
+_Segmento = tuple[_Punto, _Punto]
 
-def segmentos_planta(vanos: int):
+
+def segmentos_planta(vanos: int) -> tuple[list[_Segmento], list[float], list[float]]:
     xs = [6.0 * i for i in range(vanos + 1)]
     ys = [5.0 * j for j in range(vanos + 1)]
     seg = [((a, y), (b, y)) for y in ys for a, b in pairwise(xs)]
@@ -35,7 +38,7 @@ def segmentos_planta(vanos: int):
     return seg, xs, ys
 
 
-def medir_pano_en(vanos: int, clics: int):
+def medir_pano_en(vanos: int, clics: int) -> tuple[float, list[list[_Punto] | None]]:
     seg, xs, ys = segmentos_planta(vanos)
     rnd = random.Random(1)
     puntos = [(rnd.uniform(0, xs[-1]), rnd.uniform(0, ys[-1])) for _ in range(clics)]

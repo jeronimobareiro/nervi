@@ -137,7 +137,7 @@ class _Constructor:
         filas = []
         for b, (i, j) in enumerate(self.arr["conectividad"]):
             lib = self.arr["liberaciones"][b].astype(bool)
-            nombres = ("N<sub>i</sub>", "V<sub>i</sub>", "M<sub>i</sub>")
+            nombres: tuple[str, ...] = ("N<sub>i</sub>", "V<sub>i</sub>", "M<sub>i</sub>")
             nombres += ("N<sub>j</sub>", "V<sub>j</sub>", "M<sub>j</sub>")
             texto = ", ".join(n for n, si in zip(nombres, lib, strict=True) if si)
             filas.append(
@@ -485,14 +485,14 @@ def memoria_de_calculo(
     Devuelve una :class:`Memoria` a la que se le pueden agregar capítulos antes
     de guardarla con :meth:`Memoria.guardar_pdf`.
     """
-    combinaciones = {k: dict(v) for k, v in (combinaciones or {}).items()}
+    pedidas: dict[str, dict[str, float]] = {k: dict(v) for k, v in (combinaciones or {}).items()}
     if resultados is None:
-        resultados = modelo.resolver(combinaciones=combinaciones or None)
+        resultados = modelo.resolver(combinaciones=pedidas or None)
     combs: dict[str, dict[str, float]] = {
         n: resultados.factores(n) for n in resultados.combinaciones
     }
     items_comb: list[tuple[str, ResultadoCaso]] = [(n, resultados[n]) for n in combs]
-    for nombre, factores in combinaciones.items():
+    for nombre, factores in pedidas.items():
         if nombre not in combs:
             combs[nombre] = factores
             items_comb.append((nombre, resultados.combinar(nombre, factores)))

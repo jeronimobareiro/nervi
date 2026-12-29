@@ -214,8 +214,8 @@ class Modelo:
         for k, r in self._restricciones.items():
             restr[k] = r
         resortes = np.zeros((n, 3), dtype=np.float64)
-        for k, r in self._resortes.items():
-            resortes[k] = r
+        for k, resorte in self._resortes.items():
+            resortes[k] = resorte
         nodales = np.zeros((nc, n, 3), dtype=np.float64)
         impuestos = np.zeros((nc, n, 3), dtype=np.float64)
         for c, caso in enumerate(self._casos):
@@ -385,9 +385,9 @@ class Resultados:
             raise ValueError("la combinación no tiene casos")
         casos = [(self._casos[k], float(f)) for k, f in factores.items()]
         base = casos[0][0]
-        despl = sum(f * c.desplazamientos for c, f in casos)
-        reac = sum(f * c.reacciones for c, f in casos)
-        fext = sum(f * c.fuerzas_extremo for c, f in casos)
+        despl = np.asarray(sum(f * c.desplazamientos for c, f in casos))
+        reac = np.asarray(sum(f * c.reacciones for c, f in casos))
+        fext = np.asarray(sum(f * c.fuerzas_extremo for c, f in casos))
         mismas = all(
             np.array_equal(c._diagramas["barra"], base._diagramas["barra"])
             and np.array_equal(c._diagramas["x"], base._diagramas["x"])
@@ -396,7 +396,7 @@ class Resultados:
         if mismas:
             diag = {"barra": base._diagramas["barra"], "x": base._diagramas["x"]}
             for k in ("N", "V", "M", "u", "v"):
-                diag[k] = sum(f * c._diagramas[k] for c, f in casos)
+                diag[k] = np.asarray(sum(f * c._diagramas[k] for c, f in casos))
         else:
             diag = _combinar_diagramas_distintos(casos)
         return ResultadoCaso(nombre, despl, reac, fext, diag)

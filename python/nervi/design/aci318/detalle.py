@@ -28,10 +28,17 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .flexion import separacion_libre_minima
 from .materiales import Materiales, SeccionRectangular, area_barra, avisar
 from .servicio import separacion_libre_capa
+
+if TYPE_CHECKING:
+    from ...memoria.documento import FilaVerificacion
+    from .cortante import Estribos
+    from .flexion import DisposicionBarras
+    from .viga import DisenoViga
 
 #: Límite de ``√f'c`` para longitudes de desarrollo, MPa (§25.4.1.4).
 RAIZ_FC_MAX = 8.3
@@ -307,7 +314,7 @@ class DetalleViga:
     def cumple(self) -> bool:
         return all(a is None or a.cumple for a in (self.inferior, self.superior))
 
-    def filas_memoria(self, elemento: str | None = None) -> list[tuple]:
+    def filas_memoria(self, elemento: str | None = None) -> list[FilaVerificacion]:
         """Filas para :func:`nervi.memoria.tabla_verificaciones`.
 
         La separación libre se verifica como "mínima / provista" para que la
@@ -347,7 +354,13 @@ class DetalleViga:
 
 
 def _detalle(
-    posicion: str, disp, seccion: SeccionRectangular, mat: Materiales, estribos, *, extra
+    posicion: str,
+    disp: DisposicionBarras,
+    seccion: SeccionRectangular,
+    mat: Materiales,
+    estribos: Estribos | None,
+    *,
+    extra: tuple[int, float, str],
 ) -> DetalleArmadura:
     capa = disp.capas[0]
     db = float(max(capa))
@@ -388,7 +401,7 @@ def _detalle(
 
 
 def detallar_viga(
-    diseno,
+    diseno: DisenoViga,
     seccion: SeccionRectangular,
     mat: Materiales,
     *,

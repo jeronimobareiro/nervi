@@ -26,6 +26,7 @@ import math
 import os
 import re
 from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 
 from ..formato import modelo as _modelo
@@ -106,7 +107,11 @@ def leer(ruta: str | os.PathLike) -> Dibujo:
     raise DXFError("No se pudo leer el texto del archivo.")
 
 
-def _pares(texto: str):
+#: Segmento ``(xa, ya, xb, yb)``.
+_Segmento = tuple[float, float, float, float]
+
+
+def _pares(texto: str) -> Iterator[tuple[int, str]]:
     lineas = texto.splitlines()
     if len(lineas) % 2:
         lineas = lineas[:-1]
@@ -149,7 +154,7 @@ def leer_texto(texto: str) -> Dibujo:
     return dibujo
 
 
-def _entidad(pares, k: int, dibujo: Dibujo) -> int:
+def _entidad(pares: list[tuple[int, str]], k: int, dibujo: Dibujo) -> int:
     """Lee la entidad que empieza en ``k`` y devuelve dónde empieza la siguiente."""
     tipo = pares[k][1]
     fin = k + 1
@@ -198,7 +203,7 @@ def _entidad(pares, k: int, dibujo: Dibujo) -> int:
     return fin
 
 
-def _curva(dibujo: Dibujo, capa: str, tipo: str, datos) -> None:
+def _curva(dibujo: Dibujo, capa: str, tipo: str, datos: Iterable[tuple[int, str]]) -> None:
     """Pasa un arco o un círculo a tramos rectos para verlo en un calco."""
     v = {c: float(x) for c, x in datos if c in (10, 20, 40, 50, 51)}
     cx, cy, r = v.get(10, 0.0), v.get(20, 0.0), v.get(40, 0.0)
@@ -242,7 +247,9 @@ def _seccion(base: dict) -> dict:
     }
 
 
-def _cortar(segmentos, tol: float, puntos=()):
+def _cortar(
+    segmentos: Sequence[_Segmento], tol: float, puntos: Iterable[tuple[float, float]] = ()
+) -> list[_Segmento]:
     """Corta cada segmento donde lo toca o lo cruza otro, y donde pasa por uno de los
     ``puntos`` (los nudos que ya tiene el modelo). Devuelve segmentos."""
     n = len(segmentos)
@@ -284,7 +291,7 @@ def _cortar(segmentos, tol: float, puntos=()):
     return salida
 
 
-def _encuentros(s1, s2, tol: float):
+def _encuentros(s1: _Segmento, s2: _Segmento, tol: float) -> list[tuple[float, float]]:
     """Parámetros (t en s1, u en s2) donde se tocan: cruce, o extremo de uno sobre el
     otro a menos de ``tol``."""
     xa, ya, xb, yb = s1
@@ -348,7 +355,9 @@ def importar(
     # Pasar a las unidades del modelo.
     escala = METROS[unidad] / METROS[modelo["unidades"]["longitud"]]
     tol = tolerancia / METROS[modelo["unidades"]["longitud"]]
-    segmentos = [tuple(v * escala for v in s) for s in crudos]
+    segmentos: list[_Segmento] = [
+        (xa * escala, ya * escala, xb * escala, yb * escala) for xa, ya, xb, yb in crudos
+    ]
     if al_origen and not modelo["nudos"]:
         x0 = min(min(s[0], s[2]) for s in segmentos)
         y0 = min(min(s[1], s[3]) for s in segmentos)
@@ -365,7 +374,7 @@ def importar(
     siguiente_nudo = max((n["id"] for n in nudos), default=0) + 1
     celdas: dict[tuple[int, int], list[dict]] = {}
 
-    def celda(x, y):
+    def celda(x: float, y: float) -> tuple[int, int]:
         return (math.floor(x / tol), math.floor(y / tol))
 
     for nd in nudos:

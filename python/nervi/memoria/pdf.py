@@ -10,7 +10,9 @@ fuente con el programa.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 try:
     from reportlab.lib import colors
@@ -38,6 +40,9 @@ except ImportError as e:  # pragma: no cover - depende del entorno
     raise ImportError("La memoria en PDF necesita ReportLab: pip install 'nervi[memoria]'") from e
 
 from . import marca
+
+if TYPE_CHECKING:
+    from reportlab.pdfgen.canvas import Canvas
 from .documento import Capitulo, Figura, Memoria, Parrafo, Tabla
 
 # --- Texto -------------------------------------------------------------------------
@@ -174,7 +179,7 @@ class _FiguraPDF(Flowable):
         self.figura = figura
         self.width, self.height = ancho, alto
 
-    def wrap(self, *_):
+    def wrap(self, *_: float) -> tuple[float, float]:
         return self.width, self.height
 
     def draw(self) -> None:
@@ -191,7 +196,7 @@ class _FiguraPDF(Flowable):
         ox = margen + (ancho - dx * escala) / 2 - xmin * escala
         oy = margen + (alto - dy * escala) / 2 - ymin * escala
 
-        def a_papel(p):
+        def a_papel(p: Sequence[float]) -> tuple[float, float]:
             return ox + p[0] * escala, oy + p[1] * escala
 
         for t in fig.trazos:
@@ -247,7 +252,7 @@ class _FiguraPDF(Flowable):
             c.drawCentredString(x, y - 2, texto)
 
 
-def _color_valor(texto: str):
+def _color_valor(texto: str) -> colors.Color:
     return NEGATIVO if texto.startswith("-") else POSITIVO
 
 
@@ -269,13 +274,13 @@ _FUERA_DEL_RECUADRO = ("Fecha", "Revisión")
 
 
 def _lineas(texto: str, fuente: str, tam: float, ancho: float) -> list[str]:
-    salida = []
+    salida: list[str] = []
     for parrafo in _plano(texto).split("\n"):
         salida += simpleSplit(parrafo, fuente, tam, ancho) or [""]
     return salida
 
 
-def _dibujar_caratula(c, m: Memoria) -> None:
+def _dibujar_caratula(c: Canvas, m: Memoria) -> None:
     """Carátula minimalista y apta para imprimir: patrón tenue de isotipos arriba,
     rótulo del proyecto alineado al margen derecho, recuadro de datos centrado,
     aviso y, abajo, el logotipo de Nervi con la mención de software libre."""
@@ -336,8 +341,8 @@ def _dibujar_caratula(c, m: Memoria) -> None:
             c.setFont("Helvetica-Bold", 7.5)
             c.drawString(cx, cy, _plano(clave).upper())
             c.setFillColor(_TINTA_CARATULA)
-            texto = _lineas(str(valor), "Helvetica", 11.5, ancho_col - 1.2 * cm)
-            texto = texto[0] + ("…" if len(texto) > 1 else "")
+            renglones = _lineas(str(valor), "Helvetica", 11.5, ancho_col - 1.2 * cm)
+            texto = renglones[0] + ("…" if len(renglones) > 1 else "")
             c.setFont("Helvetica", 11.5)
             c.drawString(cx, cy - 0.55 * cm, texto)
         if len(datos) > 1:
@@ -401,12 +406,12 @@ class _Documento(BaseDocTemplate):
             ]
         )
 
-    def _caratula(self, c, doc) -> None:
+    def _caratula(self, c: Canvas, doc: BaseDocTemplate) -> None:
         c.saveState()
         _dibujar_caratula(c, self.memoria)
         c.restoreState()
 
-    def _pie(self, c, doc) -> None:
+    def _pie(self, c: Canvas, doc: BaseDocTemplate) -> None:
         c.saveState()
         c.setFont("Helvetica", 7.5)
         c.setFillColor(TENUE)
@@ -418,7 +423,7 @@ class _Documento(BaseDocTemplate):
         c.drawRightString(self.leftMargin + self.width, y, f"Página {doc.page}")
         c.restoreState()
 
-    def afterFlowable(self, flowable) -> None:
+    def afterFlowable(self, flowable: Flowable) -> None:
         nivel = getattr(flowable, "_nivel_indice", None)
         if nivel is not None:
             texto = flowable.getPlainText()
@@ -457,14 +462,12 @@ class _Armador:
             b = bloques[k]
             if isinstance(b, Figura):
                 grupo = [b]
-                while (
-                    b.grupo
-                    and k + 1 < len(bloques)
-                    and isinstance(bloques[k + 1], Figura)
-                    and bloques[k + 1].grupo == b.grupo
-                ):
+                while b.grupo and k + 1 < len(bloques):
+                    siguiente = bloques[k + 1]
+                    if not (isinstance(siguiente, Figura) and siguiente.grupo == b.grupo):
+                        break
                     k += 1
-                    grupo.append(bloques[k])
+                    grupo.append(siguiente)
                 salida.append(self.figuras(grupo))
             elif isinstance(b, Capitulo):
                 salida += self.capitulo(b)
@@ -475,7 +478,7 @@ class _Armador:
             k += 1
         return salida
 
-    def figuras(self, figs: list[Figura]):
+    def figuras(self, figs: list[Figura]) -> Flowable:
         if len(figs) == 1:
             return KeepTogether([_FiguraPDF(figs[0], self.ancho, 0.55 * self.ancho), Spacer(1, 6)])
         ancho = self.ancho / 2

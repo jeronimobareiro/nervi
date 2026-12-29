@@ -133,7 +133,7 @@ ARTICULACIONES = {
 #: del proyecto). ``tramos`` cambia la sección desde un piso hacia arriba:
 #: ``[{"piso": id, "seccion": id}, ...]``; abajo del primer cambio vale ``seccion``.
 N_PANDEO = 2
-#: Punto fijo de la columna (versión 7, issue #144): qué punto de la sección está en
+#: _Punto fijo de la columna (versión 7, issue #144): qué punto de la sección está en
 #: ``punto``. Clave → ``(u, v)`` en los ejes locales de la sección (``x`` sobre el ancho
 #: ``b``, girado ``angulo`` desde X; ``y`` sobre el alto ``h``): el punto está en
 #: ``(u·b/2, v·h/2)`` desde el centro. ``"x-"`` es el centro de la cara del lado ``-x``
@@ -174,11 +174,11 @@ def _err(motivo: str, ruta: str) -> FormatoError:
     return FormatoError(motivo, MIEMBRO, ruta)
 
 
-def _es_numero(v) -> bool:
+def _es_numero(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def _es_id(v) -> bool:
+def _es_id(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
@@ -234,7 +234,7 @@ def _par(el: dict, clave: str, ruta: str) -> None:
         raise _err("tiene que ser una lista de 2 números finitos", f"{ruta}.{clave}")
 
 
-def _punto(v, ruta: str) -> tuple[float, float]:
+def _punto(v: object, ruta: str) -> tuple[float, float]:
     if not isinstance(v, list) or len(v) != 2 or not all(_es_numero(c) for c in v):
         raise _err("tiene que ser un punto [x, y] de números finitos", ruta)
     return (float(v[0]), float(v[1]))
@@ -249,15 +249,18 @@ def _referencia(el: dict, clave: str, ids: dict[int, dict], que: str, ruta: str)
     return ids[v]
 
 
-def _orientacion(a, b, c) -> float:
+_Punto = tuple[float, float]
+
+
+def _orientacion(a: _Punto, b: _Punto, c: _Punto) -> float:
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
 
-def _en_segmento(a, b, p) -> bool:
+def _en_segmento(a: _Punto, b: _Punto, p: _Punto) -> bool:
     return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
 
 
-def _se_tocan(a, b, c, d) -> bool:
+def _se_tocan(a: _Punto, b: _Punto, c: _Punto, d: _Punto) -> bool:
     """Si los segmentos ``ab`` y ``cd`` tienen algún punto en común (prueba exacta
     de orientaciones; Cormen et al., *Introduction to Algorithms*, §33.1)."""
     o1, o2 = _orientacion(c, d, a), _orientacion(c, d, b)
@@ -284,7 +287,7 @@ def area_poligono(puntos: list[tuple[float, float]]) -> float:
     )
 
 
-def _contorno(v, ruta: str) -> list[tuple[float, float]]:
+def _contorno(v: object, ruta: str) -> list[tuple[float, float]]:
     if not isinstance(v, list) or len(v) < 3:
         raise _err("tiene que ser una lista de al menos 3 puntos", ruta)
     puntos = [_punto(p, f"{ruta}[{k}]") for k, p in enumerate(v)]
@@ -554,7 +557,7 @@ def secciones_por_tramo(el: dict, nivel: dict[int, float]) -> list[tuple[float, 
     return salida
 
 
-def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
+def validar_elemento(lista: str, el: dict, ctx: _Contexto, ruta: str) -> None:
     """Valida un elemento de ``lista`` contra lo ya validado en ``ctx`` y lo suma."""
     if not isinstance(el, dict):
         raise _err("tiene que ser un objeto", ruta)

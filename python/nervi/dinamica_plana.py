@@ -39,7 +39,7 @@ import numpy as np
 
 from .dinamica import ResultadoEspectro3D, ResultadosModal3D
 from .modelo import Modelo, ResultadoCaso
-from .modelo3d import Modelo3D
+from .modelo3d import Modelo3D, ResultadoCaso3D
 
 #: Gravedad según la unidad de longitud del modelo (aceleraciones en longitud/s²).
 GRAVEDAD = {"m": 9.80665, "cm": 980.665, "mm": 9806.65}
@@ -112,20 +112,20 @@ def modelo_espacial(
             if fx or fy or mz:
                 m3.carga_nodal(c, k, fx=float(fx), fz=float(fy), my=-float(mz))
     for fila in arr["cargas_barra"]:
-        caso, barra, tipo, ejes = (int(v) for v in fila[:4])
+        n_caso, barra, tipo, ejes = (int(v) for v in fila[:4])
         ejes_txt = "global" if ejes == 1 else "local"
 
-        def vector(qx: float, qy: float, ejes_txt=ejes_txt) -> tuple[float, float, float]:
+        def vector(qx: float, qy: float, ejes_txt: str = ejes_txt) -> tuple[float, float, float]:
             return (qx, 0.0, qy) if ejes_txt == "global" else (qx, qy, 0.0)
 
         a, q1x, q1y, b, q2x, q2y = (float(v) for v in fila[4:10])
         if tipo == 0:
-            m3.carga_uniforme(caso, barra, *vector(q1x, q1y), ejes=ejes_txt)
+            m3.carga_uniforme(n_caso, barra, *vector(q1x, q1y), ejes=ejes_txt)
         elif tipo == 1:
-            m3.carga_puntual(caso, barra, a, *vector(q1x, q1y), ejes=ejes_txt)
+            m3.carga_puntual(n_caso, barra, a, *vector(q1x, q1y), ejes=ejes_txt)
         elif tipo == 2:
             m3.carga_trapezoidal(
-                caso, barra, vector(q1x, q1y), vector(q2x, q2y), a=a, b=b, ejes=ejes_txt
+                n_caso, barra, vector(q1x, q1y), vector(q2x, q2y), a=a, b=b, ejes=ejes_txt
             )
         # 3 (térmica) y 4 (momento en el tramo): sin resultante vertical, no dan masa.
     if masas:
@@ -157,7 +157,7 @@ def modal(
     return ResultadosModalPlano(m3, m3.modal(n_modos=max(n, 1), metodo=metodo))
 
 
-def _caso_plano(nombre: str, r3) -> ResultadoCaso:
+def _caso_plano(nombre: str, r3: ResultadoCaso3D) -> ResultadoCaso:
     """Lleva un resultado del modelo espacial (en el plano XZ) al pórtico plano."""
     d = r3._diagramas
     diagramas = {

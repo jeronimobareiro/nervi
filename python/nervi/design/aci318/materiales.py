@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, overload
+
+import numpy as np
 
 from ..combinaciones import ModuloExperimentalWarning
 
@@ -39,8 +41,13 @@ def avisar() -> None:
     )
 
 
-def area_barra(diametro: float) -> float:
-    """Área nominal de una barra de diámetro ``diametro`` (mm²)."""
+@overload
+def area_barra(diametro: float) -> float: ...
+@overload
+def area_barra(diametro: np.ndarray) -> np.ndarray: ...
+def area_barra(diametro: float | np.ndarray) -> float | np.ndarray:
+    """Área nominal de una barra de diámetro ``diametro`` (mm²); con un arreglo de
+    diámetros, el área de cada uno."""
     return 3.141592653589793 * diametro**2 / 4.0
 
 

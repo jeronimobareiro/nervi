@@ -61,12 +61,15 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
 from . import _core
 from .formato import fisico as _formato
+
+if TYPE_CHECKING:
+    from .fisico import ModeloFisico
 
 #: Casos de carga del reparto, en este orden.
 CASOS = ("peso_propio", "permanente", "sobrecarga", "techo", "nieve")
@@ -202,8 +205,16 @@ class RepartoCargas:
     casos = CASOS
 
     def __init__(
-        self, longitud, cargas_losa, areas, ids_losas, apoyos, pisos_apoyo, salida, planta=None
-    ):
+        self,
+        longitud: str,
+        cargas_losa: dict[int, dict[str, float]],
+        areas: dict[int, float],
+        ids_losas: list[int],
+        apoyos: list[Apoyo],
+        pisos_apoyo: list[int],
+        salida: dict[str, np.ndarray],
+        planta: dict | None = None,
+    ) -> None:
         self.longitud: str = longitud
         #: Losa -> caso -> carga de superficie (kN/m²).
         self.cargas_losa: dict[int, dict[str, float]] = cargas_losa
@@ -401,9 +412,9 @@ class RepartoCargas:
                 apoyo = self._apoyos[int(self._piezas[k, 1])]
                 aportes.setdefault(self._ids_cargas[c], {}).setdefault(apoyo, []).append(fuerzas[k])
         puntuales = self._fuerzas_puntuales.sum(axis=1).tolist()
-        for (ia, _s, c), f in zip(self._puntuales.tolist(), puntuales, strict=True):
+        for (ia, _s, ic), f in zip(self._puntuales.tolist(), puntuales, strict=True):
             apoyo = self._apoyos[int(ia)]
-            aportes.setdefault(self._ids_cargas[int(c)], {}).setdefault(apoyo, []).append(f)
+            aportes.setdefault(self._ids_cargas[int(ic)], {}).setdefault(apoyo, []).append(f)
         return {
             i: {a: math.fsum(f) for a, f in por_apoyo.items()} for i, por_apoyo in aportes.items()
         }
@@ -454,7 +465,7 @@ def _de_uso(el: dict, clave: str, destinos: dict[int, dict]) -> float | None:
     return float(destino["valor"]) if destino["caso"] == clave else 0.0
 
 
-def cargas_losa(mf, losa: dict) -> dict[str, float]:
+def cargas_losa(mf: ModeloFisico, losa: dict) -> dict[str, float]:
     """Cargas de superficie de una losa (kN/m²) según las reglas del módulo."""
     ids = mf._ctx.ids  # solo lectura: sin copiar
     piso = ids["pisos"][losa["piso"]]
@@ -478,7 +489,7 @@ def cargas_losa(mf, losa: dict) -> dict[str, float]:
     }
 
 
-def _huecos_por_piso(mf) -> dict[int, list[list[list[float]]]]:
+def _huecos_por_piso(mf: ModeloFisico) -> dict[int, list[list[list[float]]]]:
     """Contornos de los huecos de cada piso."""
     salida: dict[int, list[list[list[float]]]] = {}
     for h in mf._datos.get("huecos", ()):  # solo lectura: sin copiar
@@ -486,7 +497,7 @@ def _huecos_por_piso(mf) -> dict[int, list[list[list[float]]]]:
     return salida
 
 
-def area_en_huecos(mf, losa: dict) -> float:
+def area_en_huecos(mf: ModeloFisico, losa: dict) -> float:
     """Área del contorno de ``losa`` que cae dentro de los huecos de su piso (0 si el
     piso no tiene huecos)."""
     huecos = _huecos_por_piso(mf).get(losa["piso"])
@@ -497,28 +508,28 @@ def area_en_huecos(mf, losa: dict) -> float:
     )[0]
 
 
-def _tolerancia(mf, vertices: np.ndarray, apoyos: np.ndarray) -> float:
+def _tolerancia(mf: ModeloFisico, vertices: np.ndarray, apoyos: np.ndarray) -> float:
     """``TOL_RELATIVA`` por la mayor coordenada del modelo (al menos 1 m)."""
     uno = 1.0 / A_METROS[mf.longitud]  # 1 m en la unidad del modelo
     mayor = max(float(np.abs(vertices).max(initial=0.0)), float(np.abs(apoyos).max(initial=0.0)))
     return TOL_RELATIVA * max(mayor, uno)
 
 
-def repartir(mf, tol: float | None = None) -> RepartoCargas:
+def repartir(mf: ModeloFisico, tol: float | None = None) -> RepartoCargas:
     """Reparte las losas de ``mf`` (:class:`nervi.fisico.ModeloFisico`) a sus apoyos."""
     # Se leen los datos sin copiarlos (el reparto no los cambia).
     datos = mf._datos
     a_m = A_METROS[mf.longitud]
     niveles = {p["id"]: p["nivel"] for p in datos["pisos"]}
-    pisos = {i: k for k, i in enumerate(sorted(niveles, key=niveles.get))}
+    pisos = {i: k for k, i in enumerate(sorted(niveles, key=niveles.__getitem__))}
 
     apoyos: list[Apoyo] = []
-    filas_apoyos: list = []
+    lista_apoyos: list[list[float]] = []
     grupos_apoyos: list[int] = []
     piso_apoyo: list[int] = []
     for v in datos["vigas"]:
         apoyos.append(("vigas", v["id"]))
-        filas_apoyos.append([*v["p1"], *v["p2"]])
+        lista_apoyos.append([*v["p1"], *v["p2"]])
         grupos_apoyos.append(pisos[v["piso"]])
         piso_apoyo.append(v["piso"])
     for m in datos["muros"]:
@@ -526,18 +537,18 @@ def repartir(mf, tol: float | None = None) -> RepartoCargas:
         for piso, nivel in niveles.items():
             if niveles[m["desde"]] < nivel <= niveles[m["hasta"]]:
                 apoyos.append(("muros", m["id"]))
-                filas_apoyos.append([*m["p1"], *m["p2"]])
+                lista_apoyos.append([*m["p1"], *m["p2"]])
                 grupos_apoyos.append(pisos[piso])
                 piso_apoyo.append(piso)
 
     losas = datos["losas"]
-    vertices: list[list[float]] = []
+    lista_vertices: list[list[float]] = []
     inicio = [0]
     for losa in losas:
-        vertices += losa["contorno"]
-        inicio.append(len(vertices))
-    vertices = np.array(vertices, dtype=float).reshape(-1, 2)
-    filas_apoyos = np.array(filas_apoyos, dtype=float).reshape(-1, 4)
+        lista_vertices += losa["contorno"]
+        inicio.append(len(lista_vertices))
+    vertices = np.array(lista_vertices, dtype=float).reshape(-1, 2)
+    filas_apoyos = np.array(lista_apoyos, dtype=float).reshape(-1, 4)
     if tol is None:
         tol = _tolerancia(mf, vertices, filas_apoyos)
     q = {losa["id"]: cargas_losa(mf, losa) for losa in losas}
@@ -610,7 +621,15 @@ _TIPO_CARGA = {"puntual": 0, "lineal": 1, "zona": 2}
 
 
 def _repartir_planta(
-    datos, a_m, pisos, vertices, inicio, filas_apoyos, grupos_apoyos, huecos, tol
+    datos: dict,
+    a_m: float,
+    pisos: dict[int, int],
+    vertices: np.ndarray,
+    inicio: list[int],
+    filas_apoyos: np.ndarray,
+    grupos_apoyos: list[int],
+    huecos: tuple[list[list[float]], list[int], list[int]],
+    tol: float,
 ) -> dict | None:
     """Reparte las cargas en planta (U19) con el motor; ``None`` si no hay."""
     cargas = datos.get("cargas") or []

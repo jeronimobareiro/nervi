@@ -13,7 +13,12 @@ La cuenta va en Rust (``nervi_core::planta::en_rectangulo``); acá se arman las 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from . import _core
+
+if TYPE_CHECKING:
+    from .fisico import ModeloFisico
 
 Elemento = tuple[str, int]
 #: Orden de las listas en la elección (el de la planta: columnas arriba).
@@ -27,7 +32,7 @@ def lado_columna(seccion: dict, longitud: str) -> float:
     return mm / _MM[longitud] / 2
 
 
-def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]]:
+def formas_planta(mf: ModeloFisico, piso: int) -> tuple[list[Elemento], list[list], list[bool]]:
     """Elementos del piso ``piso`` con su forma en planta y si es cerrada."""
     en = mf.en_piso(piso)
     secciones = {s["id"]: s for s in mf.lista("secciones")}
@@ -54,7 +59,7 @@ def formas_planta(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
     return elementos, formas, cerradas
 
 
-def formas_cargas(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]]:
+def formas_cargas(mf: ModeloFisico, piso: int) -> tuple[list[Elemento], list[list], list[bool]]:
     """Cargas en planta del piso ``piso`` (U19) con su forma y si es cerrada."""
     elementos: list[Elemento] = []
     formas: list[list] = []
@@ -74,7 +79,7 @@ def formas_cargas(mf, piso: int) -> tuple[list[Elemento], list[list], list[bool]
 
 
 def en_rectangulo(
-    mf,
+    mf: ModeloFisico,
     piso: int,
     esquina1: tuple[float, float],
     esquina2: tuple[float, float],
@@ -123,7 +128,7 @@ PISO_DE = {"columnas": "hasta", "vigas": "piso", "losas": "piso", "muros": "hast
 
 
 def filtrar(
-    mf,
+    mf: ModeloFisico,
     lista: str,
     piso: int | None = None,
     seccion: int | None = None,

@@ -379,8 +379,10 @@ def _armar(
         sin = None
         falla = ""
         if tipo == "estribos":
-            *datos, req = e
-            estribos = Estribos(*datos, requerido=ResultadoCortante(*req))
+            diametro, ramas, sep, av, av_s, vs, phi_vn, req = e
+            estribos = Estribos(
+                diametro, ramas, sep, av, av_s, vs, phi_vn, requerido=ResultadoCortante(*req)
+            )
             r.verificaciones.append(
                 Verificacion(f"Cortante tramo {n}", vu, estribos.phiVn, "kN", "ACI 318-19 §22.5")
             )
@@ -564,7 +566,7 @@ def disenar_columnas(
     secciones = {s["id"]: s for s in mf.lista("secciones")}
     familias: dict[tuple, tuple] = {}  # clave -> (índice, sección base, candidatas)
     lotes: list[tuple] = []
-    con_barras: dict[tuple, object] = {}
+    con_barras: dict[tuple, aci318.SeccionColumna] = {}
     salida: list[DisenoColumnaFisica] = []
     pendientes: list[tuple] = []  # (tramo, clave, mat, puntos, esbeltez, avisos)
     for col in mf.lista("columnas") if ids is None else [mf.elemento("columnas", i) for i in ids]:
@@ -656,8 +658,8 @@ def disenar_columnas(
         norma=norma.id,
     )
     for j, (t, clave, mat, puntos, esbeltez, avisos) in enumerate(pendientes):
-        e = int(elegida[j])
-        if e < 0:
+        ie = int(elegida[j])
+        if ie < 0:
             t.estado = "no cumple"
             t.mensajes.append(
                 "Ninguna armadura con ρ ≤ 8 % resiste las solicitaciones: agrandá la sección "
@@ -668,17 +670,17 @@ def disenar_columnas(
             )
             continue
         _, sec_base, cands = familias[clave]
-        if (clave, e) not in con_barras:
-            _, _, cant, d = cands[e]
-            con_barras[clave, e] = sec_base.con_barras(cant, d)
-        sec = con_barras[clave, e]
+        if (clave, ie) not in con_barras:
+            _, _, cant, d = cands[ie]
+            con_barras[clave, ie] = sec_base.con_barras(cant, d)
+        sec = con_barras[clave, ie]
         a, b = inicio[j], inicio[j + 1]
         demandas = [
             aci318.DemandaColumna(p[0], p[1], p[2], p[3], p[4], float(phi_mn[i]), float(razon[i]))
             for i, p in zip(range(a, b), puntos, strict=True)
         ]
         critica = demandas[int(np.argmax(razon[a:b]))]
-        t.diseno = aci318.DisenoColumna(
+        diseno_col = aci318.DisenoColumna(
             barra=t.barra,
             seccion=sec,
             zunchada=False,
@@ -688,7 +690,8 @@ def disenar_columnas(
             esbeltez=esbeltez,
             avisos=avisos + _columna._avisos_seccion(sec, False),
         )
-        _verificar_tramo(t, combinaciones, estabilidad.laterales)
+        t.diseno = diseno_col
+        _verificar_tramo(t, diseno_col, combinaciones, estabilidad.laterales)
     for r in salida:
         _estado_columna(r)
         _citar(r, norma.id)
@@ -696,10 +699,13 @@ def disenar_columnas(
 
 
 def _verificar_tramo(
-    t: TramoColumnaDiseno, combinaciones: dict[str, dict[str, float]], laterales: Sequence[str]
+    t: TramoColumnaDiseno,
+    r: aci318.DisenoColumna,
+    combinaciones: dict[str, dict[str, float]],
+    laterales: Sequence[str],
 ) -> None:
-    """Verificaciones y mensajes del tramo, como los de una columna del pórtico."""
-    r = t.diseno
+    """Verificaciones y mensajes del tramo (``r`` es su diseño, ``t.diseno``), como los
+    de una columna del pórtico."""
     crit = r.critica
     flexo = "ACI 318-19 §10.5.1.1, §22.4"
     mu = math.hypot(crit.Mz, crit.My)

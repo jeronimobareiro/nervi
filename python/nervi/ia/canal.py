@@ -26,7 +26,7 @@ import socket
 import sys
 from pathlib import Path
 
-from .herramientas import ErrorConsulta
+from .herramientas import ErrorConsulta, Herramientas
 
 VERSION = 1
 #: Tamaño máximo de un pedido o una respuesta (un modelo grande ocupa unos MB).
@@ -93,7 +93,9 @@ def _linea(datos: dict) -> bytes:
     return json.dumps(datos, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
 
 
-def atender(herramientas, secreto: str, linea: bytes) -> tuple[bytes, str | None, bool]:
+def atender(
+    herramientas: Herramientas, secreto: str, linea: bytes
+) -> tuple[bytes, str | None, bool]:
     """Lado de la ventana: atiende un pedido. Devuelve la línea de respuesta, la
     herramienta pedida (``None`` si el pedido no trae el secreto) y si salió bien."""
     try:
@@ -113,7 +115,10 @@ def atender(herramientas, secreto: str, linea: bytes) -> tuple[bytes, str | None
         error = f"versión de canal no soportada (esta ventana usa la {VERSION})"
         return _linea({"ok": False, "error": error}), nombre, False
     try:
-        resultado = herramientas.ejecutar(pedido.get("herramienta"), pedido.get("argumentos"))
+        pedida = pedido.get("herramienta")
+        if not isinstance(pedida, str):
+            raise ErrorConsulta(f"No hay una herramienta {pedida!r}.")
+        resultado = herramientas.ejecutar(pedida, pedido.get("argumentos"))
         return _linea({"ok": True, "resultado": resultado}), nombre, True
     except ErrorConsulta as e:
         return _linea({"ok": False, "error": str(e)}), nombre, False
@@ -122,12 +127,12 @@ def atender(herramientas, secreto: str, linea: bytes) -> tuple[bytes, str | None
         return _linea({"ok": False, "error": error}), nombre, False
 
 
-def responder(herramientas, secreto: str, linea: bytes) -> bytes:
+def responder(herramientas: Herramientas, secreto: str, linea: bytes) -> bytes:
     """Como :func:`atender`, solo la línea de respuesta."""
     return atender(herramientas, secreto, linea)[0]
 
 
-def consultar(herramienta: str, argumentos: dict | None = None, espera: float = 120.0):
+def consultar(herramienta: str, argumentos: dict | None = None, espera: float = 120.0) -> object:
     """Lado del puente: manda la consulta a la ventana abierta y devuelve el
     resultado. Lanza :class:`SinVentana` si no hay ventana conectada y
     :class:`ErrorConsulta` con el motivo si la ventana no pudo responder."""

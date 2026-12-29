@@ -48,7 +48,16 @@ from ..proyecto import PARTES_PROPONIBLES, Proyecto, resumir_parte
 from . import operaciones as ops
 
 if TYPE_CHECKING:
-    from ..design.edificio import TramoColumnaDiseno
+    from collections.abc import Iterable
+
+    from numpy.typing import ArrayLike
+
+    from ..design.edificio import DisenoEdificio, TramoColumnaDiseno
+    from ..fisico import ModeloFisico
+    from ..formato.modelo import Indices
+    from ..idealizacion import ModeloCalculo
+    from ..modelo import ResultadoCaso, Resultados
+    from ..modelo3d import ResultadoCaso3D, Resultados3D
 
 #: Orden de las componentes que devuelven las herramientas.
 COMPONENTES_NUDO = ("ux", "uy", "rz")
@@ -186,11 +195,11 @@ def _cita(norma: str, tipo: str) -> str | None:
     return f"{norma} {cita}" if cita else None
 
 
-def _lista(a) -> list:
+def _lista(a: ArrayLike) -> list:
     return np.asarray(a, dtype=np.float64).tolist()
 
 
-def _por_componente(valores, nombres) -> dict[str, float]:
+def _por_componente(valores: Iterable[float], nombres: Iterable[str]) -> dict[str, float]:
     return {n: float(v) for n, v in zip(nombres, valores, strict=True)}
 
 
@@ -250,7 +259,7 @@ class Herramientas:
         """Herramientas disponibles con esta fuente."""
         return nombres_de(self.fuente)
 
-    def ejecutar(self, nombre: str, argumentos: dict | None = None):
+    def ejecutar(self, nombre: str, argumentos: dict | None = None) -> object:
         """Llama a la herramienta ``nombre`` con ``argumentos`` (lo que llega por el
         canal de la ventana). Lanza :class:`ErrorConsulta` si no existe o si los
         argumentos no corresponden."""
@@ -269,7 +278,7 @@ class Herramientas:
     def _proyecto(self) -> Proyecto:
         return self.fuente.proyecto()
 
-    def _resuelto(self):
+    def _resuelto(self) -> tuple[Proyecto, Resultados, Indices]:
         """``(proyecto, Resultados con combinaciones, Indices)``, calculado si hace falta."""
         from ..resultados import huella
 
@@ -291,7 +300,7 @@ class Herramientas:
         self._cache = (clave, res, indices)
         return p, res, indices
 
-    def _resultado(self, res, nombre: str):
+    def _resultado(self, res: Resultados, nombre: str) -> ResultadoCaso:
         if nombre not in res.casos and nombre not in res.combinaciones:
             raise ErrorConsulta(
                 f"No hay un caso ni una combinación {nombre!r}. Hay: "
@@ -300,7 +309,7 @@ class Herramientas:
             )
         return res[nombre]
 
-    def _indice_nudo(self, indices, nudo) -> tuple[int, int]:
+    def _indice_nudo(self, indices: Indices, nudo: int | str) -> tuple[int, int]:
         n = _id(nudo, "N")
         if n not in indices.nudos:
             raise ErrorConsulta(
@@ -308,7 +317,7 @@ class Herramientas:
             )
         return n, indices.nudos[n]
 
-    def _indice_barra(self, indices, barra) -> tuple[int, int]:
+    def _indice_barra(self, indices: Indices, barra: int | str) -> tuple[int, int]:
         b = _id(barra, "B")
         if b not in indices.barras:
             raise ErrorConsulta(
@@ -486,6 +495,8 @@ class Herramientas:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 p.disenar()
+        if p.resultados_diseno is None:
+            raise ErrorConsulta("El diseño del proyecto no está calculado.")
         elementos = _diseno(p.resultados_diseno)
         if barra is not None:
             b, _k = self._indice_barra(indices, barra)
@@ -511,6 +522,8 @@ class Herramientas:
                 p.analizar_dinamica()
             except ValueError as e:
                 raise ErrorConsulta(str(e)) from None
+        if p.resultados_dinamica is None:
+            raise ErrorConsulta("El análisis dinámico del proyecto no está calculado.")
         modal = p.resultados_dinamica.modal
         return {
             "gravedad": p.resultados_dinamica.gravedad,
@@ -572,12 +585,12 @@ class Herramientas:
         resultados con las otras herramientas."""
         p = self._proyecto()
         if not p.es_edificio:
-            _p, res, _i = self._resuelto()
+            _p, res_barras, _i = self._resuelto()
             return {
                 "tipo_proyecto": "barras",
                 "estable": True,
-                "casos": res.casos,
-                "combinaciones": res.combinaciones,
+                "casos": res_barras.casos,
+                "combinaciones": res_barras.combinaciones,
                 "revision": [{"nivel": a.nivel, "texto": a.texto} for a in p.revisar()],
             }
         _p, mf, mc, res = self._edificio()
@@ -600,7 +613,7 @@ class Herramientas:
         }
 
     # --- Edificio: resultados por elemento físico y diseño ----------------------------
-    def _edificio(self):
+    def _edificio(self) -> tuple[Proyecto, ModeloFisico, ModeloCalculo, Resultados3D]:
         """``(proyecto, ModeloFisico, ModeloCalculo, Resultados3D con envolvente)``,
         calculado si hace falta (una sola llamada al motor en Rust)."""
         from ..fisico import ModeloFisico
@@ -638,7 +651,7 @@ class Herramientas:
         return lista
 
     @staticmethod
-    def _id_elemento(mf, lista: str, elemento: int | str) -> int:
+    def _id_elemento(mf: ModeloFisico, lista: str, elemento: int | str) -> int:
         """``3``, ``"3"`` o el código (``"C3"``, su nombre o letra e id) → ``id``."""
         if isinstance(elemento, bool):
             raise ErrorConsulta(f"{elemento!r} no es un elemento")
@@ -656,7 +669,7 @@ class Herramientas:
         nombres = ", ".join(codigo_elemento(lista, e) for e in mf.lista(lista))
         raise ErrorConsulta(f"No existe {elemento!r} en {lista}. Hay: {nombres or 'ninguno'}.")
 
-    def _resultado_edificio(self, res, nombre: str):
+    def _resultado_edificio(self, res: Resultados3D, nombre: str) -> ResultadoCaso3D:
         if nombre not in res.casos and nombre not in res.combinaciones:
             raise ErrorConsulta(
                 f"No hay un caso ni una combinación {nombre!r}. Hay: "
@@ -971,7 +984,9 @@ class Herramientas:
                 }
         return {"resultado": "envolvente", "unidades": unidades, "pisos": pisos}
 
-    def _derivas_p_delta(self, p: Proyecto, mc, nombre: str, pisos: list[dict]) -> list[dict]:
+    def _derivas_p_delta(
+        self, p: Proyecto, mc: ModeloCalculo, nombre: str, pisos: list[dict]
+    ) -> list[dict]:
         """Por piso, la deriva de primer orden, la P-Δ y su amplificación en la
         combinación ``nombre`` (:func:`nervi.amplificacion.pisos`), resuelto con las
         combinaciones del edificio en segundo orden (una llamada al motor)."""
@@ -1106,7 +1121,7 @@ class Herramientas:
         return salida
 
     @staticmethod
-    def _id_piso(mf, piso: str | int) -> int:
+    def _id_piso(mf: ModeloFisico, piso: str | int) -> int:
         """Un piso por su ``id`` o su nombre."""
         if isinstance(piso, bool):
             raise ErrorConsulta(f"{piso!r} no es un piso")
@@ -1119,7 +1134,7 @@ class Herramientas:
         raise ErrorConsulta(f"No existe el piso {piso!r}. Hay: {nombres or 'ninguno'}.")
 
     @staticmethod
-    def _apoyo_reparto(mf, elemento: str) -> tuple[str, int]:
+    def _apoyo_reparto(mf: ModeloFisico, elemento: str) -> tuple[str, int]:
         """Una viga o un muro por su código o su nombre."""
         texto = str(elemento).strip().upper()
         for lista in ("vigas", "muros"):
@@ -1194,7 +1209,7 @@ class Herramientas:
         def nombre(lst: str, i: int) -> str:
             return codigo_elemento(lst, mf.elemento(lst, i))
 
-        def estado(d, lst: str, i: int) -> dict:
+        def estado(d: DisenoEdificio, lst: str, i: int) -> dict:
             el = d.elemento(lst, i)
             return {
                 "elemento": nombre(lst, i),

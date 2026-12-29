@@ -67,13 +67,31 @@ from __future__ import annotations
 
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from ... import _core
 from .materiales import ES, Materiales, area_barra, avisar
+
+if TYPE_CHECKING:
+    from ..combinaciones import Combinacion
+
+#: Contorno, posiciones de las barras ``(n, 2)`` y sus áreas ``(n,)``.
+_Geo = tuple[np.ndarray, np.ndarray, np.ndarray]
+#: Combinaciones a diseñar: ``{nombre: {caso: factor}}``, una lista de
+#: :class:`~nervi.design.Combinacion` o nombres de combinaciones resueltas.
+Combinaciones = Mapping[str, Mapping[str, float]] | Sequence["Combinacion | str"]
+#: Un número para los dos ejes o un par ``(para Mz, para My)``.
+PorEje = float | Sequence[float | None]
+#: Armadura candidata: ``(área, n.º de barras, cantidad, diámetro)``; ``cantidad`` es
+#: ``(n_y, n_z)`` en la rectangular y ``n_barras`` en la circular.
+_Candidata = tuple[float, int, tuple[int, int] | int, float]
+#: Solicitación a verificar: ``(combinación, x, Pu, Mz, My)``.
+Punto = tuple[str, float | None, float, float, float]
 
 #: Lados del polígono que representa una sección circular.
 LADOS_CIRCULO = 96
@@ -163,7 +181,7 @@ class SeccionColumna:
             yb, zb = self.barras[int(np.argmax(fuera)), :2]
             raise ValueError(f"la barra en ({yb:.1f}, {zb:.1f}) queda fuera del hormigón")
 
-    def _contiene(self, y, z) -> np.ndarray:
+    def _contiene(self, y: np.ndarray, z: np.ndarray) -> np.ndarray:
         """Si cada punto ``(y, z)`` está dentro del contorno (o en el borde)."""
         v = self.contorno
         e = np.roll(v, -1, 0) - v
@@ -243,7 +261,15 @@ class SeccionColumna:
         )
 
     @staticmethod
-    def _barras_rectangular(hy, hz, n_y, n_z, diametro, recubrimiento, d_estribo) -> np.ndarray:
+    def _barras_rectangular(
+        hy: float,
+        hz: float,
+        n_y: int,
+        n_z: int,
+        diametro: float,
+        recubrimiento: float,
+        d_estribo: float,
+    ) -> np.ndarray:
         """Barras ``(y, z, diámetro)`` en el perímetro del rectángulo, sin trasladar."""
         e = recubrimiento + d_estribo + diametro / 2.0
         ey, ez = hy / 2.0 - e, hz / 2.0 - e
@@ -259,7 +285,9 @@ class SeccionColumna:
         return np.array([(y, z, diametro) for y, z in sorted(pos)])
 
     @staticmethod
-    def _barras_circular(D, n_barras, diametro, recubrimiento, d_estribo) -> np.ndarray:
+    def _barras_circular(
+        D: float, n_barras: int, diametro: float, recubrimiento: float, d_estribo: float
+    ) -> np.ndarray:
         """Barras ``(y, z, diámetro)`` repartidas en una circunferencia, sin trasladar."""
         rb = D / 2.0 - recubrimiento - d_estribo - diametro / 2.0
         if rb <= 0:
@@ -267,16 +295,22 @@ class SeccionColumna:
         tb = 2.0 * math.pi * np.arange(n_barras) / n_barras
         return np.column_stack([rb * np.cos(tb), rb * np.sin(tb), np.full(n_barras, diametro)])
 
-    def _barras_con(self, cantidad, diametro: float) -> tuple[np.ndarray, np.ndarray]:
+    def _barras_con(
+        self, cantidad: tuple[int, ...] | int, diametro: float
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Posiciones ``(n, 2)`` y áreas de las barras de :meth:`con_barras`, sin armar
         la sección (la búsqueda de armadura prueba cientos de candidatas)."""
         if self.forma == "rectangular":
+            if isinstance(cantidad, int):
+                raise TypeError("la sección rectangular lleva el par (n_y, n_z) de barras")
             n_y, n_z = cantidad
             dim = self.dimensiones
             b = self._barras_rectangular(
                 dim["hy"], dim["hz"], n_y, n_z, diametro, self.recubrimiento, self.d_estribo
             )
         elif self.forma == "circular":
+            if isinstance(cantidad, tuple):
+                raise TypeError("la sección circular lleva la cantidad de barras, no un par")
             b = self._barras_circular(
                 self.dimensiones["D"], int(cantidad), diametro, self.recubrimiento, self.d_estribo
             )
@@ -295,11 +329,15 @@ class SeccionColumna:
             "d_agregado": self.d_agregado,
         }
         if self.forma == "rectangular":
-            n_y, n_z = cantidad  # type: ignore[misc]
+            if isinstance(cantidad, int):
+                raise TypeError("la sección rectangular lleva el par (n_y, n_z) de barras")
+            n_y, n_z = cantidad
             return SeccionColumna.rectangular(
                 self.dimensiones["hy"], self.dimensiones["hz"], n_y, n_z, diametro, **kw
             )
         if self.forma == "circular":
+            if isinstance(cantidad, tuple):
+                raise TypeError("la sección circular lleva la cantidad de barras, no un par")
             return SeccionColumna.circular(self.dimensiones["D"], int(cantidad), diametro, **kw)
         raise ValueError("solo se cambia la armadura de secciones rectangulares o circulares")
 
@@ -358,7 +396,7 @@ def separacion_libre_minima_columna(d_b: float, d_agregado: float) -> float:
     return max(40.0, 1.5 * d_b, 4.0 / 3.0 * d_agregado)
 
 
-def phi_compresion(eps_t, fy: float, zunchada: bool = False):
+def phi_compresion(eps_t: ArrayLike, fy: float, zunchada: bool = False) -> float | np.ndarray:
     """``φ`` para flexocompresión sin pretensado según ``εt`` (§21.2.2).
 
     Acepta escalares o arreglos. ``zunchada`` elige 0.75 (zuncho) en vez de 0.65.
@@ -405,20 +443,22 @@ def _resistencia_axial(ag: float, ast: float, mat: Materiales, zunchada: bool) -
 # la entrada.
 
 
-def _f64(x) -> np.ndarray:
+def _f64(x: ArrayLike) -> np.ndarray:
     return np.asarray(x, dtype=np.float64)
 
 
-def _contiguos(*arreglos) -> tuple[np.ndarray, ...]:
+def _contiguos(*arreglos: ArrayLike) -> tuple[np.ndarray, ...]:
     return tuple(np.ascontiguousarray(a, dtype=np.float64) for a in arreglos)
 
 
-def _geo(seccion: SeccionColumna) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _geo(seccion: SeccionColumna) -> _Geo:
     """``(contorno, barras (n, 2), áreas (n,))`` de la sección."""
     return seccion.contorno, seccion.barras[:, :2], seccion.areas
 
 
-def _seccion_en(geo, mat: Materiales, theta, c, zunchada: bool):
+def _seccion_en(
+    geo: _Geo, mat: Materiales, theta: ArrayLike, c: ArrayLike, zunchada: bool
+) -> tuple[np.ndarray, ...]:
     """Resultantes nominales para el eje neutro de inclinación ``theta`` y profundidad ``c``.
 
     ``u = (cos θ, sin θ)`` apunta hacia la fibra más comprimida. Devuelve ``Pn`` (N,
@@ -426,15 +466,17 @@ def _seccion_en(geo, mat: Materiales, theta, c, zunchada: bool):
     con la forma de ``theta`` y ``c``.
     """
     v, pb, ab = geo
-    theta, c = np.broadcast_arrays(_f64(theta), _f64(c))
+    tt, cc = np.broadcast_arrays(_f64(theta), _f64(c))
     r = _core.columna_seccion_en(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
-        mat.fc, mat.fy, zunchada, *_contiguos(theta.ravel(), c.ravel()), norma=mat.NORMA,
+        mat.fc, mat.fy, zunchada, *_contiguos(tt.ravel(), cc.ravel()), norma=mat.NORMA,
     )  # fmt: skip
-    return tuple(r[k].reshape(theta.shape) for k in ("pn", "mz", "my", "eps_t", "phi"))
+    return tuple(r[k].reshape(tt.shape) for k in ("pn", "mz", "my", "eps_t", "phi"))
 
 
-def _capacidad_en_direccion(geo, mat, p_obj, alfa, zunchada):
+def _capacidad_en_direccion(
+    geo: _Geo, mat: Materiales, p_obj: ArrayLike, alfa: ArrayLike, zunchada: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Resistencia de diseño con ``φPn = p_obj`` (N) en la dirección ``alfa`` del
     plano ``(Mz, My)``. Devuelve ``φMn`` (N·mm), ``θ``, ``c`` y ``ok``.
 
@@ -443,29 +485,38 @@ def _capacidad_en_direccion(geo, mat, p_obj, alfa, zunchada):
     inclinación por bisección.
     """
     v, pb, ab = geo
-    p_obj, alfa = np.broadcast_arrays(_f64(p_obj), _f64(alfa))
+    pp, aa = np.broadcast_arrays(_f64(p_obj), _f64(alfa))
     cap, tf, cf, ok = _core.columna_capacidad(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
-        mat.fc, mat.fy, zunchada, *_contiguos(p_obj.ravel(), alfa.ravel()), norma=mat.NORMA,
+        mat.fc, mat.fy, zunchada, *_contiguos(pp.ravel(), aa.ravel()), norma=mat.NORMA,
     )  # fmt: skip
-    forma = p_obj.shape
+    forma = pp.shape
     return cap.reshape(forma), tf.reshape(forma), cf.reshape(forma), ok.reshape(forma)
 
 
-def _razones(geo, mat, pu, mz, my, zunchada, phi_pn_max, phi_pnt):
+def _razones(
+    geo: _Geo,
+    mat: Materiales,
+    pu: ArrayLike,
+    mz: ArrayLike,
+    my: ArrayLike,
+    zunchada: bool,
+    phi_pn_max: float,
+    phi_pnt: float,
+) -> tuple[np.ndarray, ...]:
     """``(φMn, razón de momento, razón axial, razón)`` en kN·m y adimensionales.
 
     Sin momento manda la razón axial; con momento y una carga fuera de la
     superficie de interacción, la razón de momento es infinita.
     """
     v, pb, ab = geo
-    pu, mz, my = np.broadcast_arrays(_f64(pu), _f64(mz), _f64(my))
-    sol = np.ascontiguousarray(np.stack([pu.ravel(), mz.ravel(), my.ravel()], axis=1))
+    p_u, m_z, m_y = np.broadcast_arrays(_f64(pu), _f64(mz), _f64(my))
+    sol = np.ascontiguousarray(np.stack([p_u.ravel(), m_z.ravel(), m_y.ravel()], axis=1))
     salida = _core.columna_razones(
         _core.VERSION_CONTRATO_DISENO, *_contiguos(v, pb, ab),
         mat.fc, mat.fy, zunchada, sol, float(phi_pn_max), float(phi_pnt), norma=mat.NORMA,
     )  # fmt: skip
-    return tuple(x.reshape(pu.shape) for x in salida)
+    return tuple(x.reshape(p_u.shape) for x in salida)
 
 
 # --- Verificación de solicitaciones ------------------------------------------------
@@ -497,9 +548,9 @@ class VerificacionColumna:
 def verificar_columna(
     seccion: SeccionColumna,
     mat: Materiales,
-    Pu,
-    Mz=0.0,
-    My=0.0,
+    Pu: ArrayLike,
+    Mz: ArrayLike = 0.0,
+    My: ArrayLike = 0.0,
     *,
     zunchada: bool = False,
 ) -> VerificacionColumna:
@@ -690,7 +741,7 @@ class DisenoColumna:
         return self.razon <= 1.0
 
 
-def _por_eje(valor, nombre: str) -> tuple[float | None, float | None]:
+def _por_eje(valor: PorEje | None, nombre: str) -> tuple[float | None, float | None]:
     if valor is None:
         return None, None
     if isinstance(valor, (int, float)):
@@ -701,7 +752,9 @@ def _por_eje(valor, nombre: str) -> tuple[float | None, float | None]:
             None if valor[1] is None else float(valor[1]))  # fmt: skip
 
 
-def _diagramas(res, barra: int, combinaciones):
+def _diagramas(
+    res: Any, barra: int, combinaciones: Combinaciones | None
+) -> tuple[list[tuple[str, dict[str, float], dict[str, np.ndarray]]], bool]:
     """``[(nombre, diagrama, casos)]`` con ``x, N, Mz, My`` por combinación.
 
     ``casos`` es una función ``nombre_caso -> diagrama`` para separar las cargas
@@ -739,7 +792,7 @@ def _diagramas(res, barra: int, combinaciones):
     return salida, plano
 
 
-def _axil_caso(res, nombre: str, barra: int, x: np.ndarray) -> np.ndarray:
+def _axil_caso(res: Any, nombre: str, barra: int, x: np.ndarray) -> np.ndarray:
     d = res[nombre].diagrama(barra)
     return np.interp(x, d["x"], d["N"])
 
@@ -809,7 +862,12 @@ def _magnificar(
 
 
 def _momento_lateral(
-    res, factores: dict[str, float], laterales: Sequence[str], barra: int, comp: str, x: np.ndarray
+    res: Any,
+    factores: dict[str, float],
+    laterales: Sequence[str],
+    barra: int,
+    comp: str,
+    x: np.ndarray,
 ) -> np.ndarray:
     """``Ms``: la parte del momento de la combinación que viene de los casos
     ``laterales``, en las estaciones ``x``."""
@@ -858,20 +916,20 @@ def _magnificar_desplazable(
 
 
 def solicitaciones_columna(
-    res,
+    res: Any,
     barra: int,
     seccion: SeccionColumna,
     mat: Materiales,
-    combinaciones,
+    combinaciones: Combinaciones | None,
     *,
     permanentes: Sequence[str] | None = None,
-    k=1.0,
-    lu=None,
+    k: PorEje = 1.0,
+    lu: PorEje | None = None,
     desplazable: bool = False,
-    delta_s=None,
+    delta_s: PorEje | None = None,
     estabilidad: dict[str, tuple[float, float]] | None = None,
     laterales: Sequence[str] = (),
-) -> tuple[list[tuple[str, float | None, float, float, float]], dict, list[str]]:
+) -> tuple[list[Punto], dict, list[str]]:
     """Solicitaciones a verificar en la columna, con la esbeltez ya aplicada.
 
     Devuelve ``(puntos, esbeltez, avisos)``: ``puntos`` es una lista de
@@ -895,7 +953,7 @@ def solicitaciones_columna(
     luz = largo if luz is None else luz * 1e3
     luy = largo if luy is None else luy * 1e3
     ejes = [("z", "Mz", kz, luz, dsz)] + ([] if plano else [("y", "My", ky, luy, dsy)])
-    puntos: list[tuple[str, float | None, float, float, float]] = []
+    puntos: list[Punto] = []
     esbeltez: dict[str, dict[str, MagnificacionEje]] = {}
     avisos: list[str] = []
     for nombre, factores, d in diags:
@@ -918,6 +976,8 @@ def solicitaciones_columna(
         esbeltez[nombre] = {}
         magnificados = {}
         for eje, comp, k_e, lu_e, ds in ejes:
+            if k_e is None:
+                raise ValueError(f"falta 'k' para el eje {eje}")
             q = None if estabilidad is None else estabilidad[nombre][0 if eje == "z" else 1]
             m2_primer = float(max(abs(mom[comp][0]), abs(mom[comp][-1])))
             if q is not None and es_desplazable(q):
@@ -958,18 +1018,20 @@ def solicitaciones_columna(
         for comp in magnificados:
             par = {}
             for otro, eje in (("Mz", "z"), ("My", "y")):
-                mag = esbeltez[nombre].get(eje)
+                mag_otro = esbeltez[nombre].get(eje)
                 if otro == comp:
                     par[otro] = magnificados[comp]
-                elif otro in magnificados and mag is not None:
-                    par[otro] = mag.Mc_sin_minimo
+                elif otro in magnificados and mag_otro is not None:
+                    par[otro] = mag_otro.Mc_sin_minimo
                 else:
                     par[otro] = float(mom[otro][np.argmax(np.abs(mom[otro]))])
             puntos.append((nombre, None, pu, par["Mz"], par["My"]))
     return puntos, esbeltez, avisos
 
 
-def _verificar_puntos(seccion, mat, puntos, zunchada):
+def _verificar_puntos(
+    seccion: SeccionColumna, mat: Materiales, puntos: Sequence[Punto], zunchada: bool
+) -> VerificacionColumna:
     if not puntos:
         raise ValueError("no hay solicitaciones")
     pu = np.array([p[2] for p in puntos])
@@ -998,9 +1060,11 @@ def _avisos_seccion(seccion: SeccionColumna, zunchada: bool) -> list[str]:
     return avisos
 
 
-def _candidatas(seccion: SeccionColumna, diametros, zunchada):
+def _candidatas(
+    seccion: SeccionColumna, diametros: Iterable[float], zunchada: bool
+) -> list[_Candidata]:
     """Armaduras posibles de la sección, ordenadas por área de acero."""
-    salida = []
+    salida: list[_Candidata] = []
     n_min = 6 if zunchada else 4
     for d in diametros:
         s_min = separacion_libre_minima_columna(d, seccion.d_agregado)
@@ -1033,7 +1097,9 @@ def _candidatas(seccion: SeccionColumna, diametros, zunchada):
     return salida
 
 
-def _lote_candidatas(seccion: SeccionColumna, mat: Materiales, zunchada: bool, diametros):
+def _lote_candidatas(
+    seccion: SeccionColumna, mat: Materiales, zunchada: bool, diametros: Iterable[float]
+) -> tuple[list[_Candidata], tuple[Any, ...]]:
     """Candidatas de :func:`_candidatas` y el lote que recibe Rust: ``(contorno,
     barras (K, n, 2), áreas (K, n), φPn,max (K), φPnt (K), f'c, fy, zunchada)``,
     con las armaduras completadas con barras de área nula. Lo comparten
@@ -1062,7 +1128,7 @@ def _lote_candidatas(seccion: SeccionColumna, mat: Materiales, zunchada: bool, d
 def elegir_armadura_columna(
     seccion: SeccionColumna,
     mat: Materiales,
-    puntos: list[tuple[str, float | None, float, float, float]],
+    puntos: list[Punto],
     *,
     zunchada: bool = False,
     diametros: tuple[int, ...] = DIAMETROS_COLUMNA,
@@ -1093,17 +1159,17 @@ def elegir_armadura_columna(
 
 
 def disenar_columna(
-    res,
+    res: Any,
     barra: int,
     seccion: SeccionColumna,
     mat: Materiales,
-    combinaciones,
+    combinaciones: Combinaciones | None,
     *,
     permanentes: Sequence[str] | None = None,
-    k=1.0,
-    lu=None,
+    k: PorEje = 1.0,
+    lu: PorEje | None = None,
     desplazable: bool = False,
-    delta_s=None,
+    delta_s: PorEje | None = None,
     zunchada: bool = False,
     buscar_armadura: bool = False,
     diametros: tuple[int, ...] = DIAMETROS_COLUMNA,

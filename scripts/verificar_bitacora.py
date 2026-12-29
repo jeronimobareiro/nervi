@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 BITACORA = "docs/bitacora/"
@@ -50,7 +51,11 @@ def cambios(base: str) -> list[tuple[str, str]]:
     return resultado
 
 
-def verificar(lista: list[tuple[str, str]], leer=lambda r: Path(r).read_text("utf-8")) -> list[str]:
+def _leer(ruta: str) -> str:
+    return Path(ruta).read_text("utf-8")
+
+
+def verificar(lista: list[tuple[str, str]], leer: Callable[[str], str] = _leer) -> list[str]:
     errores: list[str] = []
     seguimiento = {r for _, r in lista if r.startswith(BITACORA) or r in EDITABLES}
     codigo = [r for _, r in lista if r not in seguimiento]

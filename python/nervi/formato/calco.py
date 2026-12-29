@@ -48,20 +48,20 @@ def _err(motivo: str, ruta: str) -> FormatoError:
     return FormatoError(motivo, MIEMBRO, ruta)
 
 
-def _es_numero(v) -> bool:
+def _es_numero(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def _es_id(v) -> bool:
+def _es_id(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
-def _nombre(v, ruta: str) -> None:
+def _nombre(v: object, ruta: str) -> None:
     if not isinstance(v, str) or not v.strip() or len(v) > MAX_NOMBRE:
         raise _err(f"tiene que ser un texto de 1 a {MAX_NOMBRE} caracteres", ruta)
 
 
-def _claves(obj, validas: tuple[str, ...], requeridas: tuple[str, ...], ruta: str) -> None:
+def _claves(obj: object, validas: tuple[str, ...], requeridas: tuple[str, ...], ruta: str) -> None:
     if not isinstance(obj, dict):
         raise _err("tiene que ser un objeto", ruta)
     for clave in obj:

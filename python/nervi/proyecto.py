@@ -19,15 +19,24 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import CondicionamientoError, InestabilidadError, MecanismoError, formato, rotulos
 from .modelo import ResultadoCaso, Resultados
 from .rotulos import RotuloCombinacion
 
 if TYPE_CHECKING:
-    from .dinamica_plana import ResultadoEspectroPlano
+    from .design.armado import VigaArmable
+    from .design.edificio import DisenoEdificio
+    from .design.proyecto import ResultadoElemento
+    from .design.soluciones import ResultadoTodo, Solucion
+    from .dinamica import ResultadosModal3D
+    from .dinamica_plana import ResultadoEspectroPlano, ResultadosModalPlano
     from .envolvente import EnvolventeEdificio
+    from .formato.modelo import Indices
+    from .idealizacion import ModeloCalculo
+    from .memoria.documento import Memoria
+    from .modelo import Modelo
     from .modelo3d import ResultadoCaso3D, Resultados3D
 
 
@@ -71,7 +80,7 @@ class ResultadosDinamica:
     dibujan como cualquier caso: ``Modo 1``, ``Modo 2``… y un resultado por
     espectro, con su nombre."""
 
-    modal: object  # nervi.dinamica_plana.ResultadosModalPlano
+    modal: ResultadosModalPlano
     modos: dict[str, ResultadoCaso]
     espectros: dict[str, ResultadoEspectroPlano]
     #: Gravedad usada (unidades de longitud del modelo por s²).
@@ -183,7 +192,7 @@ def resumir_cambios(antes: dict, despues: dict) -> list[str]:
         a = _por_clave(antes.get(lista, []), clave)
         d = _por_clave(despues.get(lista, []), clave)
 
-        def nombre(k, x, letra=letra, lista=lista) -> str:
+        def nombre(k: object, x: dict, letra: str = letra, lista: str = lista) -> str:
             return f"{letra}{x.get('nombre', k)}" if lista == "casos" else f"{letra}{k}"
 
         for k in d.keys() - a.keys():
@@ -319,7 +328,7 @@ class Proyecto:
         "memoria",
     )
 
-    def __init__(self, doc: formato.Documento | None = None, **kwargs) -> None:
+    def __init__(self, doc: formato.Documento | None = None, **kwargs: Any) -> None:
         # Cooperativo: ``Sesion`` hereda de ``Proyecto`` y de ``QObject``.
         super().__init__(**kwargs)
         self._oyentes: list[Callable[[str], None]] = []
@@ -338,21 +347,21 @@ class Proyecto:
         self.resultados_dinamica: ResultadosDinamica | None = None
         self.dinamica_al_dia = False
         #: Edificio (#74): el último análisis del modelo de cálculo generado.
-        self.resultados_edificio = None
+        self.resultados_edificio: Resultados3D | None = None
         self.edificio_al_dia = False
         #: Hora local en que se calculó el edificio (la ventana de deformada la muestra).
         self.hora_calculo_edificio: datetime | None = None
-        self._calculo_edificio = None
+        self._calculo_edificio: ModeloCalculo | None = None
         self._combinadas: dict = {}
         #: La última envolvente pedida, con la clave que dice si sigue siendo esa.
         self._envolvente: tuple[tuple, EnvolventeEdificio] | None = None
         #: La envolvente de primer orden de la que se ve con P-Δ, para comparar.
         self._envolvente_lineal: tuple[EnvolventeEdificio, EnvolventeEdificio] | None = None
         #: Edificio (C4): el último análisis modal del modelo de cálculo generado.
-        self.modal_edificio = None
+        self.modal_edificio: ResultadosModal3D | None = None
         #: Edificio (U7): el último dimensionamiento de vigas y columnas
         #: (:class:`nervi.design.edificio.DisenoEdificio`).
-        self.diseno_edificio = None
+        self.diseno_edificio: DisenoEdificio | None = None
         self.diseno_edificio_al_dia = False
         self._deshacer: list[Cambio] = []
         self._rehacer: list[Cambio] = []
@@ -750,7 +759,7 @@ class Proyecto:
         y §Tipo de proyecto). Si no, es una estructura de barras armada a mano."""
         return self.tipo == "edificio"
 
-    def modelo_calculo(self):
+    def modelo_calculo(self) -> ModeloCalculo:
         """El modelo de cálculo generado desde el edificio
         (:class:`nervi.idealizacion.ModeloCalculo`), guardado hasta que el edificio
         cambie. Lanza ``ValueError`` si el proyecto no tiene edificio."""
@@ -759,7 +768,7 @@ class Proyecto:
         if self._calculo_edificio is None:
             from .fisico import ModeloFisico
 
-            self._calculo_edificio = ModeloFisico.desde_json(self.doc.fisico).modelo_calculo()
+            self._calculo_edificio = ModeloFisico.desde_json(self.doc.fisico or {}).modelo_calculo()
         return self._calculo_edificio
 
     def _revisar_edificio(self) -> list[Aviso]:
@@ -881,7 +890,7 @@ class Proyecto:
         self._poner_armados(nuevo)
         self._avisar("historial")
 
-    def viga_armable(self, id: int):
+    def viga_armable(self, id: int) -> VigaArmable:
         """Datos de la viga ``id`` para editar su armado
         (:class:`nervi.design.armado.VigaArmable`), con la envolvente del último
         dimensionamiento. Dimensiona si hace falta (:meth:`disenar_edificio`). Lanza
@@ -906,7 +915,7 @@ class Proyecto:
         from .design import armado as _armado
 
         viga = self.viga_armable(id)
-        r = self.diseno_edificio.elemento("vigas", id) if self.diseno_edificio else None
+        r = self.diseno_edificio.viga(id) if self.diseno_edificio else None
         if r is None:
             raise ValueError(f"la viga {id} no tiene diseño")
         return _armado.proponer_armado(viga, r)
@@ -990,7 +999,7 @@ class Proyecto:
 
         return casos_de(self.doc.fisico or {})
 
-    def disenar_edificio(self):
+    def disenar_edificio(self) -> DisenoEdificio:
         """Dimensiona las vigas y las columnas del edificio (U7, experimental) con la
         norma, el acero y los criterios de :attr:`diseno` y devuelve
         :class:`nervi.design.edificio.DisenoEdificio`. Calcula si hace falta: si el
@@ -1015,6 +1024,8 @@ class Proyecto:
             self.calcular_edificio()
             self._avisar("resultados")
             res = self.resultados_edificio
+        if res is None:
+            raise ValueError("el edificio no tiene resultados: calculalo primero")
         mf = ModeloFisico.desde_json(self.doc.fisico or {})
         # Con P-Δ prendido el diseño sigue sobre el análisis lineal y amplifica con δs
         # (ACI 318-19 §6.6.4.6, CIRSOC 201-2005 §10.13.4): usar los esfuerzos P-Δ
@@ -1030,7 +1041,7 @@ class Proyecto:
         self._avisar("diseno")
         return resultado
 
-    def aplicar_solucion(self, solucion) -> None:
+    def aplicar_solucion(self, solucion: Solucion) -> None:
         """Aplica una :class:`nervi.design.soluciones.Solucion` (la sección nueva de
         los elementos que no cumplían) en un solo paso de deshacer y dimensiona de
         nuevo. Excepción de la regla P6 aprobada el 16/12/2026: el único cambio del
@@ -1052,7 +1063,7 @@ class Proyecto:
         self.editar_fisico(nuevo, f"Sección {solucion.b / 10:g}x{solucion.h / 10:g} en {nombres}")
         self.disenar_edificio()
 
-    def aplicar_resolver_todo(self, resultado) -> None:
+    def aplicar_resolver_todo(self, resultado: ResultadoTodo) -> None:
         """Aplica el :class:`nervi.design.soluciones.ResultadoTodo` de *Resolver todo*
         en un solo paso de deshacer y dimensiona de nuevo (misma excepción de P6
         que :meth:`aplicar_solucion`). No hace nada si no cambió ninguna sección."""
@@ -1127,7 +1138,7 @@ class Proyecto:
 
         return masa_por_defecto(normas.activas(self.diseno)["cargas"].id)
 
-    def calcular_modal_edificio(self):
+    def calcular_modal_edificio(self) -> ResultadosModal3D:
         """Análisis modal del modelo de cálculo generado, con la masa de
         :meth:`masa_edificio` y los modos de ``edificio.json`` (12 por omisión).
         Devuelve y guarda :class:`nervi.dinamica.ResultadosModal3D` en
@@ -1138,7 +1149,7 @@ class Proyecto:
         self._avisar("resultados")
         return self.modal_edificio
 
-    def resultado_edificio(self):
+    def resultado_edificio(self) -> ResultadoCaso3D | None:
         """Resultado del edificio (``ResultadoCaso3D``) en el caso o la combinación
         activa, si está al día. Con una envolvente es ``None``: no es un resultado, son
         dos curvas (:meth:`envolvente_edificio`)."""
@@ -1236,7 +1247,7 @@ class Proyecto:
         self._avisar("archivo")
         self._avisar("diseno")
 
-    def _resolver_con_combinaciones(self):
+    def _resolver_con_combinaciones(self) -> tuple[Modelo, Resultados, Indices]:
         m = self.modelo
         modelo, indices = formato.construir_modelo(m)
         combinaciones = {c["nombre"]: c["factores"] for c in m.get("combinaciones", [])}
@@ -1262,7 +1273,7 @@ class Proyecto:
         self._avisar("diseno")
         return resultados
 
-    def resultado_diseno(self, barra: int):
+    def resultado_diseno(self, barra: int) -> ResultadoElemento | None:
         """Resultado de diseño de la barra ``barra`` (id), si está al día."""
         if not self.diseno_al_dia or not self.resultados_diseno:
             return None
@@ -1274,7 +1285,9 @@ class Proyecto:
         datos.update(datos_proyecto or {})
         return datos
 
-    def memoria(self, datos_proyecto: dict[str, str] | None = None, completa: bool = False):
+    def memoria(
+        self, datos_proyecto: dict[str, str] | None = None, completa: bool = False
+    ) -> Memoria:
         """Memoria de cálculo (``nervi.memoria.Memoria``) del proyecto abierto, sin los
         capítulos de :attr:`capitulos_excluidos` (con ``completa=True``, con todos). En
         un edificio, la de :func:`nervi.memoria.edificio.memoria_edificio`; en una
@@ -1311,7 +1324,9 @@ class Proyecto:
             salida.append(("diseno", "Diseño de hormigón armado", []))
         return salida
 
-    def _memoria_edificio(self, datos_proyecto: dict[str, str] | None, excluir: list[str]):
+    def _memoria_edificio(
+        self, datos_proyecto: dict[str, str] | None, excluir: list[str]
+    ) -> Memoria:
         from . import normas
         from .design.proyecto import aviso_experimental
         from .fisico import ModeloFisico
@@ -1353,7 +1368,7 @@ class Proyecto:
             excluir=excluir,
         )
 
-    def _memoria_portico(self, datos_proyecto: dict[str, str] | None = None):
+    def _memoria_portico(self, datos_proyecto: dict[str, str] | None = None) -> Memoria:
         from .memoria import memoria_de_calculo
 
         if not self.al_dia or self.resultados is None or self.indices is None:

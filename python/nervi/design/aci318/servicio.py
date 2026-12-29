@@ -29,12 +29,19 @@ transcriben tablas ni texto):
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .flexion import DisposicionBarras
 from .materiales import ES, Materiales, SeccionRectangular, avisar
+
+if TYPE_CHECKING:
+    from ...memoria.documento import FilaVerificacion
+    from ...modelo import Modelo, Resultados
+    from .viga import DisenoViga
 
 #: Duración de la carga sostenida (meses) y factor ξ (§24.2.4.1.3).
 _XI = ((3.0, 1.0), (6.0, 1.2), (12.0, 1.4), (60.0, 2.0))
@@ -304,10 +311,10 @@ class FlechasViga:
             ok = ok and (fis is None or fis.cumple)
         return ok
 
-    def filas_memoria(self, elemento: str | None = None) -> list[tuple]:
+    def filas_memoria(self, elemento: str | None = None) -> list[FilaVerificacion]:
         """Filas para :func:`nervi.memoria.tabla_verificaciones` (flechas en mm)."""
         nombre = f"Barra {self.barra}" if elemento is None else elemento
-        filas: list[tuple] = [
+        filas: list[FilaVerificacion] = [
             (nombre, f"Flecha {texto}", f, adm, art) for texto, f, adm, art in self.limites
         ]
         for lado, fis in (
@@ -325,12 +332,14 @@ _A_KN = {"N": 1e-3, "kN": 1.0, "kgf": 9.80665e-3, "tf": 9.80665}
 _A_M = {"mm": 1e-3, "cm": 1e-2, "m": 1.0}
 
 
-def _estaciones(res, barra: int, casos) -> np.ndarray:
+def _estaciones(res: Resultados, barra: int, casos: Iterable[str]) -> np.ndarray:
     """Unión de las estaciones de la barra en todos los casos."""
     return np.unique(np.concatenate([res[c].diagrama(barra)["x"] for c in casos]))
 
 
-def _suma(res, barra: int, cargas: dict[str, float], comp: str, x: np.ndarray) -> np.ndarray:
+def _suma(
+    res: Resultados, barra: int, cargas: dict[str, float], comp: str, x: np.ndarray
+) -> np.ndarray:
     """Suma ``Σ f · comp`` interpolada en ``x`` (los casos pueden tener estaciones
     distintas, por ejemplo con cargas puntuales; cerca de un salto es aproximado)."""
     total = np.zeros(x.size)
@@ -340,22 +349,22 @@ def _suma(res, barra: int, cargas: dict[str, float], comp: str, x: np.ndarray) -
     return total
 
 
-def _como_factores(cargas) -> dict[str, float]:
+def _como_factores(cargas: Sequence[str] | dict[str, float]) -> dict[str, float]:
     if isinstance(cargas, dict):
         return {str(k): float(v) for k, v in cargas.items()}
     return {str(k): 1.0 for k in cargas}
 
 
 def verificar_servicio_viga(
-    res,
-    modelo,
+    res: Resultados,
+    modelo: Modelo,
     barra: int,
-    diseno,
+    diseno: DisenoViga,
     seccion: SeccionRectangular,
     mat: Materiales,
     *,
-    permanentes: list[str] | dict[str, float],
-    sobrecargas: list[str] | dict[str, float] = (),
+    permanentes: Sequence[str] | dict[str, float],
+    sobrecargas: Sequence[str] | dict[str, float] = (),
     fraccion_sostenida: float = 0.0,
     meses: float = 60.0,
     uso: str = "piso",

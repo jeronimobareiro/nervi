@@ -46,7 +46,7 @@ def _err(motivo: str, ruta: str) -> FormatoError:
     return FormatoError(motivo, MIEMBRO, ruta)
 
 
-def _texto(v, ruta: str, vacio: bool = False) -> None:
+def _texto(v: object, ruta: str, vacio: bool = False) -> None:
     if not isinstance(v, str) or (not vacio and not v.strip()):
         raise _err("tiene que ser un texto" + ("" if vacio else " no vacío"), ruta)
 

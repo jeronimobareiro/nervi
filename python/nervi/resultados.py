@@ -31,8 +31,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from .formato.modelo import Indices
     from .modelo import ResultadoCaso
-    from .proyecto import Proyecto
+    from .proyecto import Proyecto, ResultadosDinamica
 
 FORMATO = "nervi-resultados"
 VERSION = 1
@@ -55,7 +58,7 @@ def huella(modelo: dict) -> str:
     return "sha256:" + hashlib.sha256(texto.encode("utf-8")).hexdigest()
 
 
-def _lista(a) -> list:
+def _lista(a: ArrayLike) -> list:
     """Arreglo de NumPy a listas de ``float`` de Python, sin redondear."""
     return np.asarray(a, dtype=np.float64).tolist()
 
@@ -80,7 +83,7 @@ def _contratos() -> dict[str, int]:
     }
 
 
-def _resultado(r: ResultadoCaso, modelo: dict, indices) -> dict:
+def _resultado(r: ResultadoCaso, modelo: dict, indices: Indices) -> dict:
     apoyados = sorted({a["nudo"] for a in modelo.get("apoyos", [])})
     return {
         "desplazamientos": {
@@ -126,7 +129,7 @@ def _diseno(resultados: list) -> list[dict]:
     return salida
 
 
-def _dinamica(din, modelo: dict, indices) -> dict:
+def _dinamica(din: ResultadosDinamica, modelo: dict, indices: Indices) -> dict:
     modal = din.modal
     return {
         "gravedad": din.gravedad,
@@ -181,7 +184,7 @@ def exportar(proyecto: Proyecto) -> dict:
     return datos
 
 
-def _sin_no_finitos(valor, ruta: str = "") -> None:
+def _sin_no_finitos(valor: object, ruta: str = "") -> None:
     if isinstance(valor, float) and not math.isfinite(valor):
         raise ValueError(f"valor no finito en {ruta or 'la raíz'}: {valor}")
     if isinstance(valor, dict):

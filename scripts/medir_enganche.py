@@ -19,12 +19,15 @@ from itertools import pairwise
 
 from nervi.enganche import IndiceEnganche
 
+_Punto = tuple[float, float]
+_Segmento = tuple[_Punto, _Punto]
 
-def planta(vanos: int):
+
+def planta(vanos: int) -> tuple[list[_Punto], list[_Segmento], float, float]:
     xs = [6.0 * i for i in range(vanos + 1)]
     ys = [5.0 * j for j in range(vanos + 1)]
     puntos = [(x, y) for x in xs for y in ys]
-    segmentos = []
+    segmentos: list[_Segmento] = []
     for y in ys:
         segmentos += [((a, y), (b, y)) for a, b in pairwise(xs)]
     for x in xs:
