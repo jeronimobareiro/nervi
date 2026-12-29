@@ -115,7 +115,7 @@ def test_cada_caso_cita_su_articulo_de_la_norma_de_cargas():
 def test_cada_columna_de_carga_tiene_su_simbolo():
     for lista in ("pisos", "losas", "muros"):
         for col in edificio.COLUMNAS[lista]:
-            if col.clave in etapas.COLUMNAS_CARGA and col.tipo != "lado":
+            if col.clave in etapas.COLUMNAS_CARGA and col.tipo not in ("lado", "destino"):
                 simbolo, _, tipo, _ = edificio.campo_carga(col)
                 assert col.titulo.startswith(simbolo) and tipo in edificio.NOMBRE_TIPO
 

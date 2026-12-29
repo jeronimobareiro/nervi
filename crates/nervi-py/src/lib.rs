@@ -27,6 +27,7 @@ mod diseno;
 mod enganche;
 mod idealizacion;
 mod losas;
+mod predimensionado;
 mod resumen;
 mod segundo_orden;
 
@@ -1198,6 +1199,20 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acero::acero_verificar_barras, m)?)?;
     m.add_function(wrap_pyfunction!(armado::armado_optimizar, m)?)?;
     m.add("VERSION_CONTRATO_LOSAS", losas::VERSION_CONTRATO_LOSAS)?;
+    m.add(
+        "VERSION_CONTRATO_PREDIMENSIONADO",
+        predimensionado::VERSION_CONTRATO_PREDIMENSIONADO,
+    )?;
+    m.add_function(wrap_pyfunction!(predimensionado::predimensionar_losas, m)?)?;
+    m.add_function(wrap_pyfunction!(predimensionado::predimensionar_vigas, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        predimensionado::predimensionar_columnas,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        predimensionado::factor_reduccion_sobrecarga,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(losas::repartir_losas, m)?)?;
     m.add_function(wrap_pyfunction!(losas::repartir_cargas_planta, m)?)?;
     m.add_class::<enganche::IndiceEnganche>()?;

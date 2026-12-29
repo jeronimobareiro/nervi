@@ -1167,6 +1167,7 @@ _LISTA = (
         '<circle cx="9" cy="7" r="2.8"/><path d="M4 20v-2.5a5 5 0 0 1 10 0V20"/>'
         '<circle cx="16.8" cy="8.2" r="2.2"/><path d="M16 12.8a4 4 0 0 1 4.5 4V20"/>',
         "Cargas por uso del local (#79)",
+        en_uso=True,
     ),
     _I(
         "viento",
@@ -1497,6 +1498,7 @@ _LISTA = (
         '<rect x="9" y="4" width="8" height="14" rx="0.6"/>'
         '<path d="M5 4v14M3.8 6.2L5 4l1.2 2.2M3.8 15.8L5 18l1.2-2.2"/><path d="M9 21h8"/>',
         "Predimensionado (#82)",
+        en_uso=True,
     ),
     _I(
         "deriva",

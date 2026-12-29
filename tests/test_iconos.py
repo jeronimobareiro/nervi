@@ -97,6 +97,7 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         "proyeccion_perspectiva",
         "valores",
         "p_delta",  # segundo orden P-Δ en la barra de Cálculo (#19, 23/12/2026)
+        "predimensionar",  # capa de predimensionado en la barra de Modelo (C8, U11)
         "minimizar",
         "maximizar",
         "restaurar",

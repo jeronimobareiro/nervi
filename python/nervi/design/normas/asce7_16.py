@@ -62,3 +62,36 @@ CITAS_CASOS = {
     "H": "§3.2",
     "combinaciones": "§2.3.1",
 }
+
+
+#: Destinos (usos de los locales) para las cargas por uso (C8, issue #79), como
+#: ``(clave, nombre, caso, reducible)``. Se cita la tabla donde la norma da la
+#: sobrecarga mínima de cada uso; **no se transcriben sus valores**: quien proyecta
+#: carga los kN/m² una vez y quedan en su biblioteca (decisión del 28/12/2026).
+#: ``caso`` es ``"sobrecarga"`` (``L``) o ``"techo"`` (``Lr``). ``reducible``: si la
+#: sobrecarga se puede reducir por área de influencia; no en lugares de reunión,
+#: garajes ni depósitos (ASCE 7-16 §4.7.3 a §4.7.5), y tampoco, cualquiera sea el destino, con
+#: más de 4,79 kN/m² (lo controla :mod:`nervi.usos`).
+DESTINOS: tuple[tuple[str, str, str, bool], ...] = (
+    ("vivienda", "Vivienda", "sobrecarga", True),
+    ("hotel", "Hotel: habitaciones", "sobrecarga", True),
+    ("oficina", "Oficinas", "sobrecarga", True),
+    ("corredor", "Corredores y pasillos", "sobrecarga", True),
+    ("escalera", "Escaleras y salidas", "sobrecarga", True),
+    ("balcon", "Balcones", "sobrecarga", True),
+    ("aula", "Escuelas: aulas", "sobrecarga", True),
+    ("hospital", "Hospitales: salas e internación", "sobrecarga", True),
+    ("biblioteca", "Bibliotecas: salas de lectura", "sobrecarga", True),
+    ("biblioteca_estantes", "Bibliotecas: estanterías", "sobrecarga", False),
+    ("comercio", "Comercios", "sobrecarga", True),
+    ("reunion_fijos", "Reunión con asientos fijos", "sobrecarga", False),
+    ("reunion_moviles", "Reunión con asientos móviles", "sobrecarga", False),
+    ("gimnasio", "Gimnasios", "sobrecarga", False),
+    ("garaje", "Garajes de autos", "sobrecarga", False),
+    ("deposito_liviano", "Depósitos livianos", "sobrecarga", False),
+    ("deposito_pesado", "Depósitos pesados", "sobrecarga", False),
+    ("cubierta_accesible", "Cubierta accesible", "sobrecarga", True),
+    ("cubierta", "Cubierta inaccesible", "techo", False),
+)
+#: Dónde da la norma la sobrecarga de los destinos: ``caso → artículo``.
+CITAS_DESTINOS = {"sobrecarga": "Tabla 4.3-1", "techo": "Tabla 4.3-1 y §4.8", "reduccion": "§4.7.2"}

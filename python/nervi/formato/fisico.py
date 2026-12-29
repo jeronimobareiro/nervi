@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 8).
+"""Módulo ``fisico`` del formato ``.nrv`` (``fisico.json``, versión 9).
 
 El modelo físico describe el edificio como lo dibuja quien proyecta: pisos con su
 nivel, ejes, y vigas, columnas, losas y muros con su sección, material y
@@ -18,6 +18,8 @@ losas de un piso (issue #148). La versión 7 suma el punto fijo de las columnas
 punto que marca ``punto`` y que se mantiene al cambiar la sección o el ángulo (issue
 #144). La versión 8 suma la lista ``cargas``: cargas puntuales, lineales y en zonas
 dibujadas en la planta de un piso, que se reparten a vigas y muros (U19, issue #78).
+La versión 9 suma la lista ``destinos`` (el uso de los locales: vivienda, oficina,
+cubierta…, con su sobrecarga) y la clave ``destino`` de pisos y losas (C8, issue #79).
 Es independiente de
 ``modelo.json``, el modelo analítico de barras: el modelo de cálculo se generará
 desde el físico (#74). Reglas en ``docs/formato-nrv.md`` §4f.
@@ -48,6 +50,7 @@ MAX_NOMBRE = 100
 
 #: Listas del módulo, en el orden en que se validan (las referencias van hacia atrás).
 LISTAS = (
+    "destinos",
     "pisos",
     "ejes",
     "materiales",
@@ -62,7 +65,11 @@ LISTAS = (
 
 # lista -> (claves obligatorias, claves opcionales)
 _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "pisos": (("id", "nombre", "nivel"), ("permanente", "sobrecarga", "techo", "nieve", "viento")),
+    "destinos": (("id", "nombre", "caso"), ("clave", "valor", "reducible")),
+    "pisos": (
+        ("id", "nombre", "nivel"),
+        ("permanente", "sobrecarga", "techo", "nieve", "viento", "destino"),
+    ),
     "ejes": (("id", "nombre", "p1", "p2"), ()),
     "materiales": (("id", "nombre", "tipo"), ("fc", "fy", "fu", "E", "peso")),
     "secciones": (("id", "nombre", "forma"), ("b", "h", "d")),
@@ -88,7 +95,7 @@ _CLAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "losas": (
         ("id", "piso", "contorno", "espesor", "material"),
-        ("nombre", "tipo", "permanente", "sobrecarga", "techo", "nieve"),
+        ("nombre", "tipo", "permanente", "sobrecarga", "techo", "nieve", "destino"),
     ),
     "muros": (
         ("id", "p1", "p2", "desde", "hasta", "espesor", "material"),
@@ -151,7 +158,7 @@ FIJOS: dict[str, tuple[int, int]] = {
 ALINEAR = ("fijo", "eje")
 # Listas cuyos nombres no se pueden repetir (los usan las demás para referirse a ellos
 # en los planos). Los elementos sí pueden repetir nombre: la columna C1 de cada piso.
-_NOMBRES_UNICOS = ("pisos", "ejes", "materiales", "secciones")
+_NOMBRES_UNICOS = ("destinos", "pisos", "ejes", "materiales", "secciones")
 
 _DEFECTO: dict = {"unidades": {"longitud": "m"}, **{lista: [] for lista in LISTAS}}
 
@@ -199,6 +206,17 @@ CARGAS_SUPERFICIE = ("permanente", "sobrecarga", "techo", "nieve")
 #: derecha); negativa, hacia la derecha.
 N_VIENTO = 2
 N_EMPUJE = 2
+#: Destinos (versión 9, C8): el uso de un local con su sobrecarga. ``caso`` dice a qué
+#: carga de superficie va ``valor`` (kN/m²): ``"sobrecarga"`` (caso ``L``) o ``"techo"``
+#: (cubiertas, caso ``Lr``). ``clave`` es la del catálogo de destinos de las normas de
+#: cargas (:mod:`nervi.usos`), que da el artículo que se cita; un destino sin
+#: ``clave`` es propio del proyecto. Sin ``valor`` el destino todavía no tiene su carga
+#: y se ignora. ``reducible`` (por omisión, el del catálogo, o sí) dice si la
+#: sobrecarga se puede reducir por área de influencia. Orden para la ``sobrecarga`` y
+#: el ``techo`` de una losa: el valor propio de la losa; si no, el de su destino
+#: (que da 0 al caso que no es el suyo); si no, el valor del piso; si no, el de su
+#: destino (:func:`nervi.reparto.cargas_losa`).
+CASOS_DESTINO = ("sobrecarga", "techo")
 
 
 def _cargas(el: dict, ruta: str) -> None:
@@ -556,6 +574,17 @@ def validar_elemento(lista: str, el, ctx: _Contexto, ruta: str) -> None:
         if el["nombre"] in ctx.nombres[lista]:
             raise _err(f"nombre repetido en {lista}", f"{ruta}.nombre")
 
+    if lista == "destinos":
+        if el["caso"] not in CASOS_DESTINO:
+            raise _err(f"tiene que ser uno de {CASOS_DESTINO}", f"{ruta}.caso")
+        if "clave" in el and (not isinstance(el["clave"], str) or not el["clave"]):
+            raise _err("tiene que ser un texto no vacío", f"{ruta}.clave")
+        if "valor" in el and _numero(el, "valor", ruta) < 0:
+            raise _err("no puede ser negativa", f"{ruta}.valor")
+        if "reducible" in el and not isinstance(el["reducible"], bool):
+            raise _err("tiene que ser true o false", f"{ruta}.reducible")
+    if lista in ("pisos", "losas") and "destino" in el:
+        _referencia(el, "destino", ctx.ids["destinos"], "el destino", ruta)
     if lista == "pisos":
         nivel = _numero(el, "nivel", ruta)
         if any(p["nivel"] == nivel for p in ctx.ids["pisos"].values()):

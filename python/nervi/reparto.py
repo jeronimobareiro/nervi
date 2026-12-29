@@ -61,6 +61,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 
@@ -172,6 +173,23 @@ class AvisoReparto:
     def texto(self) -> str:
         donde = f" (lado {self.lado + 1})" if self.lado is not None else ""
         return f"La losa {self.losa}{donde} {_TEXTO_MOTIVO[self.motivo]}."
+
+
+class ArreglosReparto(NamedTuple):
+    """Tramos y fuerzas del reparto en arreglos (:meth:`RepartoCargas.arreglos`)."""
+
+    #: K x 6: losa (índice en ``ids_losas``, ``-1`` si sale de una carga en planta),
+    #: apoyo (índice en ``apoyos``), ``a``, ``b``, ancho en ``a`` y en ``b`` (unidad
+    #: del modelo).
+    piezas: np.ndarray
+    #: K x C x 2: carga lineal (kN/m) de cada caso de :data:`CASOS` en ``a`` y en ``b``.
+    lineales: np.ndarray
+    #: P x 3: apoyo, abscisa ``s`` desde ``p1`` (unidad del modelo) y carga en planta.
+    puntuales: np.ndarray
+    #: P x C: fuerza (kN) de cada caso.
+    fuerzas_puntuales: np.ndarray
+    apoyos: list[Apoyo]
+    ids_losas: list[int]
 
 
 class RepartoCargas:
@@ -324,6 +342,18 @@ class RepartoCargas:
             )
         ]
 
+    def arreglos(self) -> ArreglosReparto:
+        """Los tramos y las fuerzas concentradas en arreglos, tal como salen del motor,
+        para quien los procese en bloque (el predimensionado de columnas)."""
+        return ArreglosReparto(
+            self._piezas.reshape(-1, 6),
+            self._lineales.reshape(len(self._piezas), len(CASOS), 2),
+            self._puntuales.reshape(-1, 3),
+            self._fuerzas_puntuales.reshape(-1, len(CASOS)),
+            list(self._apoyos),
+            list(self._ids_losas),
+        )
+
     def puntuales_de(self, apoyo: Apoyo) -> list[PuntualReparto]:
         """Fuerzas concentradas sobre una viga (``("vigas", id)``) o un muro."""
         puntuales = self.puntuales
@@ -412,17 +442,38 @@ class RepartoCargas:
         )
 
 
+def _de_uso(el: dict, clave: str, destinos: dict[int, dict]) -> float | None:
+    """``clave`` (``"sobrecarga"`` o ``"techo"``) de un piso o una losa: su propio
+    valor, o el de su destino si tiene uno con valor (0 si el destino es del otro
+    caso); ``None`` si no da ninguno (``docs/formato-nrv.md`` §4f, versión 9)."""
+    if clave in el:
+        return float(el[clave])
+    destino = destinos.get(el.get("destino", 0))
+    if destino is None or "valor" not in destino:
+        return None
+    return float(destino["valor"]) if destino["caso"] == clave else 0.0
+
+
 def cargas_losa(mf, losa: dict) -> dict[str, float]:
     """Cargas de superficie de una losa (kN/m²) según las reglas del módulo."""
     ids = mf._ctx.ids  # solo lectura: sin copiar
     piso = ids["pisos"][losa["piso"]]
     material = ids["materiales"][losa["material"]]
     peso = material.get("peso", PESO_HORMIGON)
+    destinos = ids["destinos"]
+
+    def uso(clave: str) -> float:
+        for el in (losa, piso):
+            v = _de_uso(el, clave, destinos)
+            if v is not None:
+                return v
+        return 0.0
+
     return {
         "peso_propio": losa["espesor"] * 1e-3 * peso,
         "permanente": losa.get("permanente", piso.get("permanente", 0.0)),
-        "sobrecarga": losa.get("sobrecarga", piso.get("sobrecarga", 0.0)),
-        "techo": losa.get("techo", piso.get("techo", 0.0)),
+        "sobrecarga": uso("sobrecarga"),
+        "techo": uso("techo"),
         "nieve": losa.get("nieve", piso.get("nieve", 0.0)),
     }
 

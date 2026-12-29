@@ -38,6 +38,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetricsF,
@@ -79,9 +80,14 @@ from ..fisico import ModeloFisico
 from ..formato import fisico as formato_fisico
 from ..formato.errores import FormatoError
 from ..planilla import Hoja
+from ..predimensionado import Predimensionado, predimensionar
 from ..reparto import CASOS, RepartoCargas, resultante_carga
 from . import arbol, avisos, cotas, estilo, iconos
 from .cruces import CrucesDeEjes
+from .destinos import NO, SI, SIN_DESTINO, guardar_en_biblioteca
+from .destinos import cita as cita_destino
+from .destinos import color as color_destino
+from .destinos import efectivo as destino_efectivo
 from .diagramas_planta import DiagramaPlanta
 from .diagramas_planta import pintar as pintar_diagrama
 from .dibujo import RADIO_ROTULA, DibujoEdificio, columna_en, punto_rotula
@@ -209,6 +215,7 @@ SINGULAR = {
     "muros": "Muro",
     "huecos": "Hueco",
     "cargas": "Carga",
+    "destinos": "Destino",
 }
 TITULOS = {
     "pisos": "Pisos",
@@ -221,6 +228,7 @@ TITULOS = {
     "cargas": "Cargas en planta",
     "materiales": "Materiales",
     "secciones": "Secciones",
+    "destinos": "Destinos",
 }
 
 
@@ -378,6 +386,10 @@ class EstadoEdificio(QObject):
         #: (x, y))``. Se borra al cambiar el modelo.
         self.marca: tuple[int | None, tuple[float, float]] | None = None
         self._reparto: RepartoCargas | None = None
+        #: Si la planta muestra la capa de predimensionado (C8, U11) y el último
+        #: predimensionado, con las normas con que se hizo.
+        self.ver_predim = False
+        self._predim: tuple[tuple[str, str], Predimensionado | None] | None = None
         #: Capas de calco ocultas, como ``(id del calco, capa)`` (Idea 5, M30). Es un
         #: estado de la vista: no se guarda ni se deshace.
         self.calco_oculto: set[tuple[int, str]] = set()
@@ -426,6 +438,25 @@ class EstadoEdificio(QObject):
             self._reparto = self.modelo().repartir_cargas()
         return self._reparto
 
+    def predimensionado(self) -> Predimensionado | None:
+        """Las propuestas del predimensionado del modelo actual con las normas activas
+        (se calcula una vez por cambio); ``None`` si la norma de hormigón no lo tiene."""
+        activas = normas.activas(self.sesion.diseno)
+        clave = (activas["hormigon"].id, activas["cargas"].id)
+        if self._predim is None or self._predim[0] != clave:
+            try:
+                pred = predimensionar(self.modelo(), norma_hormigon=clave[0], norma_cargas=clave[1])
+            except (ValueError, KeyError) as e:
+                self.mensaje.emit(f"Predimensionado: {e}")
+                pred = None
+            self._predim = (clave, pred)
+        return self._predim[1]
+
+    def mostrar_predim(self, visible: bool) -> None:
+        """Prende o apaga la capa de predimensionado de la planta."""
+        self.ver_predim = visible
+        self.cambiado.emit()
+
     def norma_cargas(self) -> str:
         """La norma de cargas activa del proyecto (:func:`nervi.normas.activas`)."""
         return normas.activas(self.sesion.diseno)["cargas"].id
@@ -448,6 +479,7 @@ class EstadoEdificio(QObject):
     def _revisar(self) -> None:
         """Después de un cambio, el piso y el elemento elegidos tienen que seguir existiendo."""
         self._reparto = None
+        self._predim = None
         self.marca = None
         mf = self.modelo()
         pisos = [p["id"] for p in mf.pisos_ordenados()]
@@ -761,6 +793,9 @@ class PlantaEdificio(Navegable, QWidget):
         #: Etapa Dimensionamiento (U7): ``(lista, id, piso) -> (estado, relación)`` del
         #: diseño al día, o ``None``. Pinta vigas y columnas según cumplan.
         self.estados: Callable[[str, int, int | None], tuple[str, float | None]] | None = None
+        #: Capa de predimensionado (U11): propuestas por elemento del piso que se pinta.
+        self._marcas_predim: dict = {}
+        self._cache_predim: tuple | None = None
         #: Etapa Cálculo: el diagrama de un piso (``diagramas_planta.armar``), o ``None``
         #: sin resultados, y lo que se lee abajo a la izquierda (qué se ve y su unidad).
         self.resultados: Callable[[int], tuple[DiagramaPlanta | None, str]] | None = None
@@ -850,6 +885,7 @@ class PlantaEdificio(Navegable, QWidget):
         self._ejes(p, t, mf)
         en = mf.en_piso(piso)
         elegido = set(self.estado.elegidos)
+        self._marcas_predim = self._marcas(mf)
         lateral = self.estado.cargas_visibles and self.estado.caso in LATERALES
         con_reparto = self.estado.cargas_visibles and not lateral
         reparto = self.estado.reparto() if con_reparto else None
@@ -860,6 +896,8 @@ class PlantaEdificio(Navegable, QWidget):
         self._vigas(p, t, mf, en["vigas"], elegido, reparto)
         self._muros(p, t, mf, en["muros"], elegido)
         self._columnas(p, t, mf, en["columnas"], elegido, piso)
+        if self._marcas_predim:
+            self._predimensionado(p, t, mf, en, elegido)
         if reparto is not None:
             self._cargas_planta(p, t, en["cargas"], elegido, reparto)
         if self.ver_cotas:
@@ -882,6 +920,69 @@ class PlantaEdificio(Navegable, QWidget):
             self._leyenda_estados(p)
         self.dibujo.pintar(p, t)
         dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
+
+    def _marcas(self, mf: ModeloFisico) -> dict:
+        """Las propuestas del predimensionado por elemento, si la capa está prendida
+        (fuera de la etapa Cargas)."""
+        from . import predimensionado as gp
+
+        if not self.estado.ver_predim or self.estado.cargas_visibles:
+            return {}
+        pred = self.estado.predimensionado()
+        if pred is None:
+            return {}
+        if self._cache_predim is None or self._cache_predim[0] is not pred:
+            self._cache_predim = (pred, gp.por_elemento(gp.filas(mf, pred)))
+        return self._cache_predim[1]
+
+    def _predimensionado(self, p: QPainter, t, mf: ModeloFisico, en: dict, elegido) -> None:
+        """Capa de predimensionado (C8, U11): las losas debajo de la mínima con un velo
+        del color de *no cumple* y un rótulo junto a cada elemento con su mínima."""
+        marcas = self._marcas_predim
+        f = QFont(self.font().family(), 8)
+        p.setFont(f)
+        for losa in en["losas"]:
+            m = marcas.get(("losas", losa["id"]))
+            if m is None:
+                continue
+            poli = QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]])
+            if m.falta:
+                velo = QColor(estilo.NEGATIVO)
+                velo.setAlphaF(0.10)
+                p.setPen(Qt.NoPen)
+                p.setBrush(velo)
+                p.drawPolygon(poli)
+            centro = poli.boundingRect().center()
+            p.setPen(QColor(estilo.NEGATIVO if m.falta else estilo.TEXTO_3))
+            p.drawText(QRectF(centro.x() - 130, centro.y() + 18, 260, 16), Qt.AlignCenter, m.rotulo)
+        for v in en["vigas"]:
+            m = marcas.get(("vigas", v["id"]))
+            if m is None or not m.falta:
+                continue
+            a, b = t.a_pantalla(*v["p1"]), t.a_pantalla(*v["p2"])
+            medio = (a + b) / 2
+            horizontal = abs(b.x() - a.x()) >= abs(b.y() - a.y())
+            p.setPen(QColor(estilo.NEGATIVO))
+            if horizontal:
+                p.drawText(
+                    QRectF(medio.x() - 110, medio.y() - 22, 220, 14), Qt.AlignCenter, m.rotulo
+                )
+            else:
+                p.drawText(QPointF(medio.x() + 8, medio.y() + 4), m.rotulo)
+        for c in en["columnas"]:
+            m = marcas.get(("columnas", c["id"]))
+            if m is None or not m.rotulo:
+                continue
+            q = t.a_pantalla(*mf.centro_columna(c["id"], self.estado.piso))
+            # Abajo a la derecha, pasando la cota de la viga, sobre un fondo del panel.
+            caja = QRectF(
+                q.x() + 12, q.y() + 26, p.fontMetrics().horizontalAdvance(m.rotulo) + 8, 15
+            )
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(estilo.PANEL))
+            p.drawRect(caja)
+            p.setPen(QColor(estilo.NEGATIVO if m.falta else estilo.TEXTO_3))
+            p.drawText(caja, Qt.AlignCenter, m.rotulo)
 
     def _cotas(self, p: QPainter, t: _Transformacion, mf: ModeloFisico, vigas, elegido) -> None:
         """Cotas entre ejes y, fuera de Cálculo (donde van los diagramas), las luces de
@@ -956,6 +1057,11 @@ class PlantaEdificio(Navegable, QWidget):
     def _color(self, lista: str, el: dict, elegido, mf: ModeloFisico) -> QColor:
         if (lista, el["id"]) in elegido:
             return QColor(estilo.ACENTO)
+        marca = self._marcas_predim.get((lista, el["id"]))
+        if marca is not None and (marca.falta or marca.sobra):
+            # Capa de predimensionado (U11): debajo de la mínima con el color de *no
+            # cumple*; lo que sobra, en gris.
+            return QColor(estilo.NEGATIVO if marca.falta else estilo.TEXTO_3)
         if self.estados is not None and lista in ("vigas", "columnas", "muros"):
             # Verde cumple, naranja no cumple, gris sin diseño (interfaz.md §3.1).
             estado = self.estados(lista, el["id"], self.estado.piso)[0]
@@ -991,6 +1097,20 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.NoPen)
             p.setBrush(relleno)
             p.drawPolygon(poli)
+            destino = destino_efectivo(mf, losa) if reparto is not None else None
+            if destino is not None:
+                # Etapa Cargas: cada losa rayada con el color de su destino (C8, U11),
+                # como las zonas de un plano de cargas.
+                c = QColor(color_destino(mf, destino))
+                fondo = QColor(c)
+                fondo.setAlphaF(0.10)
+                p.setPen(Qt.NoPen)
+                p.setBrush(fondo)
+                p.drawPolygon(poli)
+                rayado = QColor(c)
+                rayado.setAlphaF(0.45)
+                p.setBrush(QBrush(rayado, Qt.BDiagPattern))
+                p.drawPolygon(poli)
             centro = poli.boundingRect().center()
             f = QFont(self.font().family(), 8)
             f.setWeight(QFont.DemiBold)
@@ -998,19 +1118,17 @@ class PlantaEdificio(Navegable, QWidget):
             if solida:
                 self._rotulo_losa(p, mf, losa, poli, sel)
                 continue
+            nombre = nombre_elemento("losas", losa)
+            if destino is not None:
+                nombre += f" · {mf.elemento('destinos', destino)['nombre']}"
             if reparto is not None:
-                nombre = nombre_elemento("losas", losa)
                 caja = QRectF(0, 0, p.fontMetrics().horizontalAdvance(nombre) + 12, 16)
                 caja.moveCenter(QPointF(centro.x(), centro.y() - 10))
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(estilo.PANEL))
                 p.drawRoundedRect(caja, 3, 3)
             p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
-            p.drawText(
-                QRectF(centro.x() - 80, centro.y() - 18, 160, 16),
-                Qt.AlignCenter,
-                nombre_elemento("losas", losa),
-            )
+            p.drawText(QRectF(centro.x() - 130, centro.y() - 18, 260, 16), Qt.AlignCenter, nombre)
             p.setFont(QFont(self.font().family(), 8))
             p.setPen(QColor(estilo.TEXTO_3))
             area = mf.area_losa(losa["id"])
@@ -1757,7 +1875,9 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Id", "id", "id"),
         Col("Nombre", "nombre", "texto"),
         Col("Nivel [{u}]", "nivel"),
-        # Cargas (etapa Cargas): el símbolo de cada caso en la norma de cargas.
+        # Cargas (etapa Cargas): el destino (uso, C8) y el símbolo de cada caso en la
+        # norma de cargas.
+        Col("Destino", "destino", "destino", opcional=True),
         Col("D [kN/m²]", "permanente", opcional=True),
         Col("L [kN/m²]", "sobrecarga", opcional=True),
         Col("Lr [kN/m²]", "techo", opcional=True),
@@ -1826,6 +1946,7 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Contorno (x, y; …)", "contorno", "contorno"),
         Col("Espesor [mm]", "espesor"),
         Col("Material", "material", "material"),
+        Col("Destino", "destino", "destino", opcional=True),
         Col("D [kN/m²]", "permanente", opcional=True),
         Col("L [kN/m²]", "sobrecarga", opcional=True),
         Col("Lr [kN/m²]", "techo", opcional=True),
@@ -1865,6 +1986,17 @@ COLUMNAS: dict[str, tuple[Col, ...]] = {
         Col("Sobre", "sobre", "calculado"),
         Col("Largo / área", "medida", "calculado"),
         Col("Resultante [kN]", "resultante", "calculado"),
+    ),
+    # Destinos (uso de los locales, C8): el valor lo da quien proyecta; la norma
+    # solo se cita (dónde da la sobrecarga mínima de ese uso).
+    "destinos": (
+        Col("Id", "id", "id"),
+        Col("Nombre", "nombre", "texto"),
+        Col("Caso", "caso", "caso_destino"),
+        Col("Valor [kN/m²]", "valor", opcional=True),
+        Col("Reducible", "reducible", "sino", opcional=True),
+        Col("Losas", "losas", "calculado"),
+        Col("Norma", "norma", "calculado"),
     ),
 }
 
@@ -2226,6 +2358,12 @@ class TablaFisico(QAbstractTableModel):
             return [EXTREMO_CONTINUO, EXTREMO_ARTICULADO]
         if col.tipo == "vinculo":
             return [n for _, n, _ in VINCULOS]
+        if col.tipo == "destino":
+            return [SIN_DESTINO, *(d["nombre"] for d in self._mf.lista("destinos"))]
+        if col.tipo == "caso_destino":
+            return [SIMBOLO_CASO[c] for c in formato_fisico.CASOS_DESTINO]
+        if col.tipo == "sino":
+            return [SI, NO]
         if col.tipo in _REF:
             return [e["nombre"] for e in self._mf.lista(_REF[col.tipo])]
         return []
@@ -2243,6 +2381,12 @@ class TablaFisico(QAbstractTableModel):
         """El dato como se escribe y se edita: sin redondear."""
         if self.lista == "cargas":
             return self._texto_carga(el, col)
+        if self.lista == "destinos":
+            return self._texto_destino(el, col)
+        if col.tipo == "destino":
+            d = el.get("destino")
+            destinos = self._mf.lista("destinos")
+            return next((x["nombre"] for x in destinos if x["id"] == d), SIN_DESTINO)
         if col.tipo in CALCULADAS:
             return self._calculada(el, col)
         if col.tipo == "articulacion":
@@ -2305,7 +2449,10 @@ class TablaFisico(QAbstractTableModel):
             if rol == Qt.ForegroundRole:
                 return QColor(estilo.TEXTO_3)
             if rol == Qt.ToolTipRole:
-                return "Toma la del piso. Escribí un valor para que la losa tenga la suya."
+                return (
+                    "Toma la de su destino o la del piso. Escribí un valor para que la losa "
+                    "tenga la suya."
+                )
         elif rol == Qt.DisplayRole:
             v = el.get(col.clave)
             corto = col.tipo in ("num", "valor_fin") and v is not None
@@ -2344,6 +2491,24 @@ class TablaFisico(QAbstractTableModel):
                         fila.append(_numero(texto) if numero and texto else texto)
         return titulos, filas
 
+    def _texto_destino(self, el: dict, col: Col) -> str:
+        """Texto de una celda de un destino (C8)."""
+        from .. import usos
+
+        if col.tipo == "caso_destino":
+            return SIMBOLO_CASO[el["caso"]]
+        if col.tipo == "sino":
+            return SI if usos.reducible(el) else NO
+        if col.clave == "losas":
+            return str(
+                sum(1 for l in self._mf.lista("losas") if destino_efectivo(self._mf, l) == el["id"])
+            )
+        if col.clave == "norma":
+            return cita_destino(el, self.estado.norma_cargas())
+        if col.clave == "valor":
+            return texto_exacto(el["valor"]) if "valor" in el else ""
+        return str(el.get(col.clave) or "")
+
     def _texto_carga(self, el: dict, col: Col) -> str:
         """Texto de una celda de una carga en planta (U19)."""
         forma = forma_carga(el)
@@ -2372,8 +2537,9 @@ class TablaFisico(QAbstractTableModel):
             return None
         if col.clave in el:
             return None
-        piso = next((q for q in self._mf.lista("pisos") if q["id"] == el["piso"]), {})
-        return piso.get(col.clave, 0.0)
+        # La que de verdad toma: la del destino de la losa o la del piso (y su destino),
+        # con la misma regla que el reparto (:func:`nervi.reparto.cargas_losa`).
+        return self._mf.cargas_losa(el["id"])[col.clave]
 
     def flags(self, indice: QModelIndex):
         base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
@@ -2397,6 +2563,22 @@ class TablaFisico(QAbstractTableModel):
             return empuje_con_presion(el.get(col.clave), col.indice, presion)
         if col.tipo == "lado":
             return empuje_del_lado(el.get(col.clave), texto)
+        if col.tipo == "destino":
+            if texto in ("", SIN_DESTINO):
+                return None
+            for d in self._mf.lista("destinos"):
+                if d["nombre"] == texto:
+                    return d["id"]
+            raise ValueError(f"no hay destino {texto!r}")
+        if col.tipo == "caso_destino":
+            caso = next((c for c in formato_fisico.CASOS_DESTINO if SIMBOLO_CASO[c] == texto), None)
+            if caso is None:
+                raise ValueError("Caso: L (sobrecarga) o Lr (techo)")
+            return caso
+        if col.tipo == "sino":
+            if texto not in (SI, NO):
+                raise ValueError(f"{col.nombre}: {SI} o {NO}")
+            return texto == SI
         if col.tipo == "caso":
             caso = next((c for c, simbolo in SIMBOLO_CASO.items() if simbolo == texto), None)
             if caso is None:
@@ -2450,6 +2632,14 @@ class TablaFisico(QAbstractTableModel):
             return False
         if not cambia(col, el, nuevo):
             return False
+        if (
+            self.lista == "destinos"
+            and col.clave == "valor"
+            and el.get("clave")
+            and nuevo is not None
+        ):
+            # La biblioteca recuerda el valor para los próximos proyectos (C8).
+            guardar_en_biblioteca(el["clave"], float(nuevo))
         return self.estado.aplicar(
             lambda mf: mf.editar(self.lista, el["id"], **cambios_de(col, nuevo)),
             f"Cambiar {col.nombre.lower()} de {nombre_elemento(self.lista, el)}",
@@ -2649,6 +2839,9 @@ def nuevo_elemento(mf: ModeloFisico, lista: str, piso: int | None) -> int:
         return mf.agregar_seccion(
             _nombre_libre(mf, "secciones", "Sección"), "rectangular", b=300.0, h=300.0
         )
+    if lista == "destinos":
+        # Un destino propio, sin valor: se escribe en la tabla.
+        return mf.agregar_destino(_nombre_libre(mf, "destinos", "Destino"))
     if piso is None:
         raise ValueError("Primero agregá un piso")
     if lista == "cargas":
@@ -2687,6 +2880,7 @@ class TablasEdificio(QTabWidget):
         "materiales",
         "secciones",
         "cargas",
+        "destinos",
     )
     #: Las de *Más ▾*.
     MENOS_USADAS = ("ejes", "huecos", "materiales", "secciones")
@@ -2696,6 +2890,8 @@ class TablasEdificio(QTabWidget):
 
     def __init__(self, estado: EstadoEdificio) -> None:
         from .etapas import MODELO, TABLAS_EDIFICIO
+        from .predimensionado import PanelPredimensionado
+        from .predimensionado import titulo as titulo_predim
         from .revision import PanelRevision, titulo
 
         super().__init__()
@@ -2720,6 +2916,12 @@ class TablasEdificio(QTabWidget):
         )
         self.setCornerWidget(self.revision.esquina, Qt.TopRightCorner)
         self.revision.esquina.hide()
+        #: Predimensionado (C8, U11): propuestas con casilla, solo en Modelo.
+        self.predim = PanelPredimensionado(estado)
+        self.addTab(self.predim, titulo_predim(None))
+        self.predim.contado.connect(
+            lambda n: self.setTabText(self.indexOf(self.predim), titulo_predim(n))
+        )
         self.currentChanged.connect(self._pagina_cambiada)
         estado.cambiado.connect(self._seguir_eleccion)
         self._ver_pestanas()
@@ -2748,6 +2950,13 @@ class TablasEdificio(QTabWidget):
         hay = any(lista in self._visibles for lista in self.MENOS_USADAS)
         self.setTabVisible(self.indexOf(self.mas), hay)
         self.setTabVisible(self.indexOf(self.revision), "revision" in self._visibles)
+        # La pestaña del predimensionado se ve mientras su capa está prendida (U11).
+        predim = "predimensionado" in self._visibles and self.estado.ver_predim
+        self.setTabVisible(self.indexOf(self.predim), predim)
+
+    def ver_pestanas(self) -> None:
+        """Vuelve a decidir qué pestañas se ven (al prender o apagar una capa)."""
+        self._ver_pestanas()
 
     def _pagina_cambiada(self) -> None:
         if self.currentWidget() is self.mas:
@@ -2763,12 +2972,13 @@ class TablasEdificio(QTabWidget):
         if eleccion == self._eleccion:
             return
         self._eleccion = eleccion
-        if eleccion is not None and self.currentWidget() is not self.revision:
+        if eleccion is not None and self.currentWidget() not in (self.revision, self.predim):
             if eleccion[0] in self._visibles:
                 self.mostrar(eleccion[0])
 
     def mostrar(self, lista: str) -> None:
-        pagina = self.revision if lista == "revision" else self.editores[lista]
+        paginas = {"revision": self.revision, "predimensionado": self.predim}
+        pagina = paginas.get(lista) or self.editores[lista]
         self.setTabVisible(self.indexOf(pagina), True)
         self.setCurrentWidget(pagina)
 
@@ -2798,8 +3008,8 @@ class TablasEdificio(QTabWidget):
         for lista in self.ORDEN:
             vista = self.editores[lista].tabla
             for c, col in enumerate(COLUMNAS[lista]):
-                if lista == "cargas":
-                    oculta = False  # toda la tabla es de cargas (U19)
+                if lista in ("cargas", "destinos"):
+                    oculta = False  # toda la tabla es de cargas (U19, C8)
                 elif cargas:
                     oculta = col.clave not in COLUMNAS_EN_CARGAS
                 else:
@@ -2996,6 +3206,10 @@ class PropiedadesEdificio(QWidget):
             if (etapa == "modelo" and carga) or (etapa == "cargas" and not carga):
                 continue
             if etapa == "cargas":
+                if col.tipo == "destino":
+                    # El destino (uso, C8): de él sale la sobrecarga si tiene valor.
+                    self.form.addRow(col.nombre, self._control(mf, lista, datos, col))
+                    continue
                 # El empuje del muro va en su propio bloque, con su diagrama.
                 if lista != "muros":
                     self._fila_carga(mf, lista, datos, col)

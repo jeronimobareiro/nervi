@@ -126,6 +126,11 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | tabique (carga lineal sobre la losa) | partition wall (line load on the slab) | parede divisória (carga linear na laje) | перегородка (линейная нагрузка на плиту) |
 | área tributaria, zona tributaria (`area_tributaria`, `ZonaTributaria`) | tributary area | área de influência | грузовая площадь |
 | reparto de cargas (`repartir_cargas`, `nervi.reparto`) | load distribution, load takedown | distribuição de cargas | распределение нагрузок |
+| destino, uso del local (`destinos` de `fisico.json`, `nervi.usos`) | occupancy, use | uso, destinação | назначение помещения |
+| reducción de la sobrecarga por área de influencia (`KLL`, `factor_reduccion_sobrecarga`) | live load reduction | redução da sobrecarga | снижение полезной нагрузки |
+| área de influencia de una columna | influence area, tributary area of a column | área de influência | грузовая площадь колонны |
+| predimensionado (`nervi.predimensionado`) | preliminary design, member sizing | pré-dimensionamento | предварительный подбор сечений |
+| altura mínima (losas y vigas) | minimum thickness (depth) | altura mínima | минимальная высота |
 | borde apoyado, borde libre | supported edge, free edge | borda apoiada, borda livre | опёртый край, свободный край |
 
 ## Análisis y resultados · Analysis and results
