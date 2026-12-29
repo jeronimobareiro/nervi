@@ -10,7 +10,7 @@ Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `
 |---|---|---|---|
 | `cargas` | Tipos de carga y combinaciones (más adelante viento y espectro) | ASCE 7-16 | Implementadas: combinaciones de resistencia de ASCE/SEI 7-16 §2.3.1 y §2.3.6 (los mismos factores que ACI 318-19 §5.3.1), citadas como ASCE 7-16, y CIRSOC 101-2005 con las combinaciones de CIRSOC 201-2005 §9.2.1 (experimental) |
 | `hormigon` | Materiales, `φ`, bloque de tensiones, armaduras mínimas, separaciones, verificaciones | ACI 318-19 | ACI 318-19 y CIRSOC 201-2005 implementadas (experimentales): vigas y columnas del pórtico y del edificio; ACI 318-25 registrada, en preparación |
-| `acero` | Perfiles, pandeo, uniones (Fase 9) | AISC 360-22 | Registrada, sin implementar |
+| `acero` | Perfiles, pandeo, uniones (Fase 9) | AISC 360-22 | Verificación de barras I en el motor (`nervi.design.aisc360`, experimental); falta el diseño de los elementos del proyecto, así que sigue *en preparación* en la interfaz |
 
 ## Dónde vive cada parte
 

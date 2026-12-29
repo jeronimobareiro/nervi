@@ -49,6 +49,10 @@ See the [contributing guide](CONTRIBUTING.md#contributing-from-other-countries).
 
 It has not yet been reviewed by a structural engineer: do not use it for real projects.
 
+### Steel members per AISC 360-22 (experimental)
+
+- Rolled or welded I-shapes with properties computed from their dimensions, and checks for tension, compression with flexural and torsional buckling and slender elements, flexure with lateral-torsional and local buckling, shear and axial-flexure interaction, in LRFD or ASD (`nervi.design.aisc360`, computed in Rust). Reproduces the AISC design examples within 0.5 %. Not yet in the interface and not yet reviewed by a structural engineer.
+
 ### Desktop interface and documents
 
 - **Interface** (`nervi-gui`, PySide6) in a single window, following the stages Model › Loads › Analysis › Design: model tables, analysis with F5, diagrams with values under the cursor, a single viewer for the front and 3D views (right-drag orbits around the point under the cursor; 3D is optional), **Dinámica** tab (masses, animated modes and spectra), **Design** stage (every beam and column, each check with its code clause), model check, Python console, command palette (Ctrl+K), undo and redo (Ctrl+Z, Ctrl+Y) and an AI assistant panel to apply or discard what your AI proposes. Light theme by default and a dark theme in the brand colors. The interface is currently in Spanish.

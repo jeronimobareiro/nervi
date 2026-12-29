@@ -38,6 +38,10 @@ Documentación: **[jeronimobareiro.github.io/nervi](https://jeronimobareiro.gith
 
 Todavía no lo revisó un ingeniero estructural: no usar para proyecto.
 
+### Barras de acero según AISC 360-22 (experimental)
+
+- Perfiles I laminados o soldados con sus propiedades calculadas desde las dimensiones, y verificación de tracción, compresión con pandeo flexional y torsional y elementos esbeltos, flexión con pandeo lateral-torsional y local, corte e interacción de axil y flexión, en LRFD o ASD (`nervi.design.aisc360`, cálculo en Rust). Reproduce los ejemplos de diseño de AISC con menos de 0,5 % de diferencia. Todavía no está en la interfaz ni lo revisó un ingeniero estructural.
+
 ### Interfaz de escritorio y documentos
 
 - **Interfaz** (`nervi-gui`, PySide6) en una sola ventana, con las etapas Modelo › Cargas › Cálculo › Dimensionamiento: tablas del modelo, cálculo con F5, diagramas con lectura de esfuerzos bajo el cursor, un solo visor para la vista de frente y la 3D (que gira alrededor del punto bajo el cursor con el botón derecho; la 3D es opcional), pestaña **Dinámica** (masas, modos animados y espectros), etapa **Dimensionamiento** (todas las vigas y columnas, cada verificación con su artículo), revisión del modelo, consola Python, buscador de comandos (Ctrl+K), deshacer y rehacer (Ctrl+Z, Ctrl+Y) y panel del asistente de IA para aplicar o descartar lo que propone tu IA. Tema claro por defecto y tema oscuro con los colores de la marca.
