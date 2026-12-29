@@ -30,7 +30,10 @@ lote (``nervi_core::diseno::columna::disenar_tramos``).
 
 Unidades: secciones en mm y MPa, momentos en kN·m, cortantes en kN y abscisas en
 la unidad de longitud del modelo. La norma de hormigón es la del proyecto
-(``diseno.json``); hoy solo ACI 318-19.
+(``diseno.json``): ACI 318-19 o CIRSOC 201-2005. El método es el mismo; los números
+que dependen de la norma los calcula el motor con ella y los artículos citados en
+los mensajes y las verificaciones se pasan a los de esa norma
+(:func:`nervi.design.hormigon.citar`).
 """
 
 from __future__ import annotations
@@ -45,16 +48,16 @@ import numpy as np
 from .. import _core
 from ..formato import diseno as _formato_diseno
 from ..reparto import A_METROS
-from . import aci318
+from . import aci318, hormigon
 from .aci318 import columna as _columna
-from .aci318.cortante import Estribos, ResultadoCortante
+from .aci318.cortante import TOPE_VS, Estribos, ResultadoCortante
 from .aci318.flexion import (
     DIAMETROS_COMERCIALES,
     DisposicionBarras,
     ResistenciaFlexion,
     armadura_minima,
 )
-from .aci318.materiales import Materiales, avisar
+from .aci318.materiales import avisar
 from .estabilidad import DemandasVigas, EstabilidadEdificio
 from .proyecto import Verificacion, diametros_columna, norma_hormigon
 
@@ -168,7 +171,7 @@ def disenar_vigas(
     avisar()
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
     norma = norma_hormigon(diseno)
-    if norma.id != "ACI 318-19":
+    if norma.id not in hormigon.MATERIALES:
         raise ValueError(f"la norma {norma.id} todavía no tiene diseño de vigas en Nervi")
     if not resultados.tiene_envolvente:
         raise ValueError(
@@ -197,9 +200,9 @@ def disenar_vigas(
             continue
         r.b, r.h, r.fc = float(sec["b"]), float(sec["h"]), float(mat["fc"])
         try:
-            Materiales(fc=r.fc, fy=fy, fyt=fyt)
+            hormigon.materiales(norma.id, fc=r.fc, fy=fy, fyt=fyt)
         except ValueError as e:
-            r.mensajes.append(str(e)[0].upper() + str(e)[1:] + ".")
+            r.mensajes.append(hormigon.citar(str(e)[0].upper() + str(e)[1:] + ".", norma.id))
             continue
         lote.append(r)
         barras_lote.append(barras)
@@ -217,7 +220,9 @@ def disenar_vigas(
     origen = [mc.origenes[k] for k in todas]
     inicio = np.array([o.s0 + o.brazo_i for o in origen])
     eje_s = env["x"] + np.repeat(inicio, np.diff(est_de_barra))
-    lim = fy / 200_000.0 + 0.003  # εty + 0.003 (§21.2.2, §9.3.3.1)
+    # Controlada por tracción: εty + 0.003 (ACI 318-19 §21.2.2, §9.3.3.1) o 0.005
+    # (CIRSOC 201-2005, artículo 10.3.4); no depende de f'c.
+    lim = hormigon.materiales(norma.id, fc=lote[0].fc, fy=fy).eps_t_traccion
     crudo = _core.vigas_continuas(
         _core.VERSION_CONTRATO_DISENO,
         np.array([r.b for r in lote]),
@@ -247,13 +252,14 @@ def disenar_vigas(
         S_MIN_ESTRIBOS,
         PASO_ESTRIBOS,
         bool(c["seccion_critica_a_d"]),
+        norma=norma.id,
     )
     # Torsión y axil, para avisar: máximo por viga sobre sus estaciones.
     primeras = est_de_barra[barras_de_viga[:-1]]
     t_max = np.maximum.reduceat(np.maximum(np.abs(env["T_max"]), np.abs(env["T_min"])), primeras)
     n_max = np.maximum.reduceat(np.maximum(np.abs(env["N_max"]), np.abs(env["N_min"])), primeras)
     for j, (r, (apoyos, inferior, cortante)) in enumerate(zip(lote, crudo, strict=True)):
-        _armar(r, apoyos, inferior, cortante, env, eje_s, diametros, c, fl, fy)
+        _armar(r, apoyos, inferior, cortante, env, eje_s, diametros, c, fl, fy, norma.id)
         _estabilidad_viga(r, barras_lote[j], demandas)
         if t_max[j] * fl > 1e-6:
             r.mensajes.append(
@@ -264,7 +270,25 @@ def disenar_vigas(
                 f"|Nu| = {n_max[j]:.4g} kN > 0.1·f'c·Ag: no se comporta como viga (§9.3.3.1) "
                 "y el diseño a flexión simple no aplica."
             )
+    for r in salida:
+        _citar(r, norma.id)
     return salida
+
+
+def _citar(r: DisenoVigaFisica | TramoColumnaDiseno | DisenoColumnaFisica, norma: str) -> None:
+    """Pasa los artículos de los mensajes y las verificaciones de ``r`` a ``norma``
+    (:func:`nervi.design.hormigon.citar`; con ACI 318-19 quedan igual)."""
+    r.mensajes = [hormigon.citar(m, norma) for m in r.mensajes]
+    if isinstance(r, DisenoColumnaFisica):
+        for t in r.tramos:
+            _citar(t, norma)
+        return
+    r.verificaciones = [
+        Verificacion(
+            v.nombre, v.solicitacion, v.resistencia, v.unidad, hormigon.citar(v.articulo, norma)
+        )
+        for v in r.verificaciones
+    ]
 
 
 def _estabilidad_viga(r: DisenoVigaFisica, barras: list[int], demandas: DemandasVigas) -> None:
@@ -301,9 +325,10 @@ def _armar(
     c: dict[str, Any],
     fl: float,
     fy: float,
+    norma: str,
 ) -> None:
     flex = "ACI 318-19 §9.5.1.1, §22.2"
-    mat = Materiales(fc=r.fc, fy=float(fy))
+    mat = hormigon.materiales(norma, fc=r.fc, fy=float(fy))
 
     def seccion(cara: str, t: tuple, comb_clave: str) -> SeccionFlexion:
         mu, k, requerida, disp = t
@@ -377,8 +402,8 @@ def _armar(
             )
         elif tipo == "seccion":
             falla = (
-                f"Vu = {vu:.4g} kN supera φ(Vc + 0.66√f'c·bw·d) = {extra[2]:.4g} kN (§22.5.1.2): "
-                "hay que agrandar la sección"
+                f"Vu = {vu:.4g} kN supera φ(Vc + {TOPE_VS[norma]}) = {extra[2]:.4g} kN "
+                "(§22.5.1.2): hay que agrandar la sección"
             )
             r.verificaciones.append(
                 Verificacion(
@@ -517,7 +542,7 @@ def disenar_columnas(
     avisar()
     diseno = diseno if diseno is not None else _formato_diseno.nuevo()
     norma = norma_hormigon(diseno)
-    if norma.id != "ACI 318-19":
+    if norma.id not in hormigon.MATERIALES:
         raise ValueError(f"la norma {norma.id} todavía no tiene diseño de columnas en Nervi")
     c = diseno["criterios"]
     fy = float(diseno["acero"]["fy"])
@@ -550,7 +575,7 @@ def disenar_columnas(
             r.mensajes.append("Solo se diseñan columnas de hormigón armado.")
             continue
         try:
-            mat = Materiales(fc=float(mat_f["fc"]), fy=fy)
+            mat = hormigon.materiales(norma.id, fc=float(mat_f["fc"]), fy=fy)
         except ValueError as e:
             r.mensajes.append(str(e)[0].upper() + str(e)[1:] + ".")
             continue
@@ -616,6 +641,7 @@ def disenar_columnas(
     if not pendientes:
         for r in salida:
             _estado_columna(r)
+            _citar(r, norma.id)
         return salida
 
     n_puntos = [len(p[3]) for p in pendientes]
@@ -627,6 +653,7 @@ def disenar_columnas(
         np.array([familias[p[1]][0] for p in pendientes], dtype=np.int64),
         inicio,
         np.ascontiguousarray(todos),
+        norma=norma.id,
     )
     for j, (t, clave, mat, puntos, esbeltez, avisos) in enumerate(pendientes):
         e = int(elegida[j])
@@ -664,6 +691,7 @@ def disenar_columnas(
         _verificar_tramo(t, combinaciones, estabilidad.laterales)
     for r in salida:
         _estado_columna(r)
+        _citar(r, norma.id)
     return salida
 
 

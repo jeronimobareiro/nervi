@@ -116,6 +116,12 @@ pub(crate) fn pdelta_3d<'py>(
         lista.append(diagramas_a_python(py, por_barra)?)?;
     }
     out.set_item("diagramas", lista)?;
+    // Axiles de la matriz geométrica de cada combinación: con ellos la
+    // deformada (`deformada_3d`) recupera los GDL liberados igual que el análisis.
+    let axiles = Array2::from_shape_fn((nc, m), |(c, k)| {
+        casos[c].axiles_geometricos.get(k).copied().unwrap_or(0.0)
+    });
+    out.set_item("axiles_geometricos", axiles.into_pyarray(py))?;
     out.set_item("iteraciones", r.iteraciones)?;
     out.set_item("condicion", r.resultados.condicion)?;
     if let Some(env) = envolventes {

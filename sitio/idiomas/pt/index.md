@@ -82,7 +82,7 @@ O Nervi modela edifícios e estruturas de barras, calcula-os em 3D pelo método 
 <figure class="nv-visor-lamina" data-etapa="Dimensionamento" aria-roledescription="slide" aria-label="Vista 9 / 10">
 <img class="nv-claro" src="img/visor/dimensionamiento-claro.webp" alt="Concreto armado" width="1440" height="900" loading="lazy">
 <img class="nv-oscuro" src="img/visor/dimensionamiento-oscuro.webp" alt="Concreto armado" width="1440" height="900" loading="lazy">
-<figcaption><span class="nv-visor-etapa">Dimensionamento</span><strong>Concreto armado</strong>Vigas e pilares segundo a ACI 318-19 (experimental): armaduras, estribos e cada verificação com seu artigo.</figcaption>
+<figcaption><span class="nv-visor-etapa">Dimensionamento</span><strong>Concreto armado</strong>Vigas e pilares segundo a ACI 318-19 e a CIRSOC 201-2005 (experimental): armaduras, estribos e cada verificação com seu artigo.</figcaption>
 </figure>
 <figure class="nv-visor-lamina" data-etapa="Memorial" aria-roledescription="slide" aria-label="Vista 10 / 10">
 <img class="nv-claro" src="img/visor/memoria-claro.webp" alt="Memorial de cálculo" width="1440" height="900" loading="lazy">
@@ -94,7 +94,7 @@ O Nervi modela edifícios e estruturas de barras, calcula-os em 3D pelo método 
 </section>
 
 !!! warning "Versão preliminar, não apta para projeto"
-    O Nervi está em desenvolvimento. Calcula edifícios e pórticos planos e espaciais com análise linear elástica; o modelo do edifício, o espacial e a dinâmica são preliminares e o projeto de concreto armado segundo a ACI 318-19 é experimental até que um engenheiro estrutural o revise. Ele auxilia o engenheiro, não substitui seu critério nem sua assinatura.
+    O Nervi está em desenvolvimento. Calcula edifícios e pórticos planos e espaciais com análise linear elástica; o modelo do edifício, o espacial e a dinâmica são preliminares e o projeto de concreto armado segundo a ACI 318-19 e a CIRSOC 201-2005 é experimental até que um engenheiro estrutural o revise. Ele auxilia o engenheiro, não substitui seu critério nem sua assinatura.
 
 <div class="grid cards nv-tarjetas" markdown>
 
@@ -120,7 +120,7 @@ O Nervi modela edifícios e estruturas de barras, calcula-os em 3D pelo método 
 - **Casos e combinações** de carga, por exemplo 1.2D + 1.6L.
 - **Resultados**: reações, diagramas de esforço normal, cortante e momento, e a deformada, de frente ou em 3D em um mesmo visualizador que gira em torno do ponto observado. Ao passar o cursor sobre uma barra, os valores naquele ponto aparecem. Se o modelo for um mecanismo, indica qual nó se move sem rigidez.
 - **Análise dinâmica**: modos de vibração, participação de massa e espectro de resposta (CQC e SRSS), em versão preliminar.
-- **Projeto de concreto armado segundo a ACI 318-19**, experimental: vigas (flexão, cisalhamento, flechas e detalhamento das armaduras) e pilares (flexão composta biaxial e esbeltez), cada verificação com seu artigo. No edifício já se dimensionam as **vigas contínuas** sobre a envoltória 3D de todas as combinações, com a armadura de cada apoio e de cada vão e os estribos; os pilares do edifício vêm depois.
+- **Projeto de concreto armado segundo a ACI 318-19**, experimental: vigas (flexão, cisalhamento, flechas e detalhamento das armaduras) e pilares (flexão composta biaxial e esbeltez), cada verificação com seu artigo. No edifício já se dimensionam as **vigas contínuas** sobre a envoltória 3D de todas as combinações, com a armadura de cada apoio e de cada vão e os estribos; também os **pilares**, um dimensionamento por trecho entre pavimentos. Vigas e pilares do pórtico e do edifício também se dimensionam segundo a CIRSOC 201-2005 (norma argentina).
 - **Modelo físico do edifício**, em versão preliminar: pavimentos, eixos, pilares, vigas, lajes maciças e paredes desenhados com o mouse em cada planta, com atração a extremos, eixos e grade, ou preenchidos em tabelas, com um gerenciador para adicionar, mover e copiar pavimentos, grade de eixos, vigas e lajes automáticas, aberturas nas lajes (escadas, elevadores, dutos), revisão de geometria e pilares com vários trechos, com uma seção por trecho. As cargas de cada pavimento são distribuídas das lajes às vigas por áreas de influência. Dele sai sozinho o modelo de cálculo, com trechos rígidos, diafragma rígido por pavimento e vínculos com a fundação: *Calcular* resolve o edifício em 3D com suas combinações e devolve os esforços a cada viga, pilar e parede. Também é possível **importar um DXF** como decalque para desenhar por cima.
 - **Memorial de cálculo em PDF** com geometria, cargas, diagramas, projeto e análise dinâmica.
 - **Interface de desktop** em uma única janela, organizada nas etapas *Modelo › Cargas › Cálculo › Dimensionamento › Memorial*, com painel da estrutura, tabelas ou desenho com o mouse para montar o modelo (nós, barras, apoios e cargas), painéis que se acoplam, se desacoplam e são lembrados, tema claro e noturno, e uso a partir do Python para quem programa.

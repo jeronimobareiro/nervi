@@ -116,6 +116,19 @@ La envolvente (`Resultados3d::envolvente_barra`) toma en cada barra la unión de
 
 Errores: los mismos que en el plano. `MecanismoError.gdl` puede valer además `"uz"`, `"rx"` o `"ry"`.
 
+## Deformada a lo largo de las barras (`deformada_3d`)
+
+`deformada_3d(version, modelo, desplazamientos, factores, n_tramos=12, axiles=None)` (Idea 13, ventana de deformada), con la misma versión del contrato 3D y el diccionario `modelo` de `Modelo3D.arreglos()`. Se agregó el 28/12/2026 sin cambiar la versión: las demás funciones no cambian.
+
+- `desplazamientos (n_nudos, 6)`: los de los nudos en globales (un caso, una combinación o un modo).
+- `factores (n_casos,)` o más corto: multiplican las cargas en el tramo de cada caso (los que faltan valen cero; vacío para un modo).
+- `axiles (n_barras,)` (opcional): los de la matriz geométrica de una combinación P-Δ (`axiles_geometricos` de `pdelta_3d`); cambian los desplazamientos de los GDL liberados.
+- `n_tramos` de 1 a 1000.
+
+Devuelve, con `P = n_barras · (n_tramos + 1)` puntos en el orden de las barras: `barra (P,)` (int64), `x (P,)` (abscisa sobre la parte flexible, desde la cara `i`), `posicion`, `desplazamiento` y `giro (P, 3)` en globales, `valores (P, 6)` (`|U|, Ux, Uy, Uz`, giro `θz` alrededor de Z y deriva de la barra), `deriva (n_barras,)` (`√(Δux² + Δuy²) / |Δz|` entre los nudos de una columna, la barra cuya proyección vertical supera a la horizontal; `NaN` en las demás), `extremos (6, 2)` (punto y valor con signo del mayor valor absoluto de cada variable; `-1` y `NaN` si no tiene) y `n_tramos`.
+
+Cada punto es la elástica exacta del elemento: Hermite de los desplazamientos de extremo (con los liberados por condensación) más la flecha de la barra biempotrada bajo sus cargas, igual que `u, v, w` de los diagramas; los giros de flexión son la derivada exacta de esa elástica (`elemento::giro_biempotrada`) y el de torsión es lineal. Se calcula en paralelo por barra; el resultado no depende de la cantidad de hilos.
+
 ### Historial de versiones (3D)
 
 | Versión | Cambio |
@@ -185,18 +198,20 @@ Errores: `ValueError` por datos inválidos (masas negativas, modelo sin masa, es
 
 Funciones (issue #19, tarea C6), con el diccionario `modelo` del contrato 3D. Se versionan con `nervi._core.VERSION_CONTRATO_SEGUNDO_ORDEN` (hoy 1); los contratos anteriores no cambian. Convenciones en [`convenciones.md`](convenciones.md) §Segundo orden.
 
-- `pdelta_3d(version, modelo, combinaciones, n_estaciones=11, envolvente=False, grupos=None)`: `combinaciones (n_comb, n_casos)` son los factores. Devuelve `desplazamientos` y `reacciones (n_comb, n_nudos, 6)`, `fuerzas_extremo (n_comb, n_barras, 12)`, `diagramas` (uno por combinación, como en el contrato 3D), `iteraciones` (pasos de cada combinación, contando el lineal), `condicion` y, si se pide, `envolvente`. `grupos` (opcional, listas de índices de combinaciones, como en `resolver_portico_3d`) agrega `envolventes_grupo`, la envolvente P-Δ de cada grupo. Se agregó el 23/12/2026 sin cambiar la versión: sin `grupos` todo sigue igual.
+- `pdelta_3d(version, modelo, combinaciones, n_estaciones=11, envolvente=False, grupos=None)`: `combinaciones (n_comb, n_casos)` son los factores. Devuelve `desplazamientos` y `reacciones (n_comb, n_nudos, 6)`, `fuerzas_extremo (n_comb, n_barras, 12)`, `diagramas` (uno por combinación, como en el contrato 3D), `iteraciones` (pasos de cada combinación, contando el lineal), `axiles_geometricos (n_comb, n_barras)` (axiles de la matriz geométrica con que convergió cada combinación, para `deformada_3d`; agregado el 28/12/2026 sin cambiar la versión), `condicion` y, si se pide, `envolvente`. `grupos` (opcional, listas de índices de combinaciones, como en `resolver_portico_3d`) agrega `envolventes_grupo`, la envolvente P-Δ de cada grupo. Se agregó el 23/12/2026 sin cambiar la versión: sin `grupos` todo sigue igual.
 - `pandeo_3d(version, modelo, factores, n_modos, matriz)`: `factores (n_casos,)`; `matriz` 0 = P-Δ, 1 = consistente. Devuelve `factores (k,)` de menor a mayor con `k ≤ n_modos` (solo los positivos), `modos (k, n_nudos, 6)`, `axiles (n_barras,)` y `condicion`.
 - `estabilidad_pisos_3d(version, modelo, combinaciones, maestros, cotas, alturas)`: `combinaciones (n_comb + 2, n_casos)`, donde las dos últimas filas son las cargas laterales en X y en Y; los pisos, de abajo hacia arriba. Devuelve `carga_vertical (n_comb, n_pisos)`, `flexibilidad (n_pisos, 2)` e `indice (n_comb, n_pisos, 2)`.
 - `envolvente_amplificada_3d(version, modelo, combinaciones, laterales, barras, amplificacion, n_estaciones=11)`: envolvente de las `barras (k,)` con los casos `laterales (n_casos,)` (booleanos) multiplicados, en cada combinación y barra, por `amplificacion (n_comb, k)`. Devuelve las columnas de `envolvente` del contrato 3D, con `barra` como posición en `barras`. Se agregó sin cambiar la versión: las demás funciones no cambian.
 
 Errores: los del contrato 3D y, en `pdelta_3d`, `InestabilidadError` (subclase de `RuntimeError`) si la carga de una combinación supera la crítica.
 
-# Contrato de datos del diseño (versión 3)
+# Contrato de datos del diseño (versión 5)
 
-**Versión 3** (entrada 2026-12-28-01): las funciones de sección (`columna_seccion_en`, `columna_capacidad`, `columna_razones`, `columna_elegir_armadura`, `viga_resistencia`, `viga_armadura_simple`, `viga_elegir_barras`, `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima`) suman un último argumento por nombre, `norma`, con el identificador de una norma de `nervi._core.NORMAS_HORMIGON` (`"ACI 318-19"` por defecto, o `"CIRSOC 201-2005"`); una norma desconocida da `ValueError`. Sin `norma` los resultados son los de la versión 2, bit a bit. `columnas_tramos`, `vigas_continuas` y las de armado siguen con ACI 318-19.
+**Versión 3** (entrada 2026-12-28-01): las funciones de sección (`columna_seccion_en`, `columna_capacidad`, `columna_razones`, `columna_elegir_armadura`, `viga_resistencia`, `viga_armadura_simple`, `viga_elegir_barras`, `viga_armadura_cortante`, `viga_elegir_estribos` y `viga_separacion_maxima`) suman un último argumento por nombre, `norma`, con el identificador de una norma de `nervi._core.NORMAS_HORMIGON` (`"ACI 318-19"` por defecto, o `"CIRSOC 201-2005"`); una norma desconocida da `ValueError`. Sin `norma` los resultados son los de la versión 2, bit a bit.
 
-Funciones de `nervi._core` que usan `nervi.design.aci318.columna` (issue #24) para la flexocompresión biaxial de columnas, calculada en `nervi_core::diseno::columna`, y `nervi.design.aci318.flexion` (issue #22) para la flexión de vigas, calculada en `nervi_core::diseno::viga`. No son API pública: se llaman a través de `verificar_columna`, `diagrama_interaccion`, `elegir_armadura_columna`, `disenar_columna`, `resistencia_flexion`, `armadura_flexion`, `elegir_barras` y `disenar_viga`, que no cambiaron. Se versiona aparte con `nervi._core.VERSION_CONTRATO_DISENO` (hoy 3); los contratos del análisis no cambian. `nervi.design.cirsoc201` usa las mismas funciones con `norma="CIRSOC 201-2005"`.
+**Versión 5** (entrada 2026-12-28-03; la 4 quedó reservada para otro aporte): `columnas_tramos` y `vigas_continuas` suman también el argumento por nombre `norma`, con el mismo significado; sin él calculan con ACI 318-19 y dan lo mismo que en la versión 3, bit a bit. Las de armado (`armado_verificar`, `armado_optimizar`) siguen con ACI 318-19.
+
+Funciones de `nervi._core` que usan `nervi.design.aci318.columna` (issue #24) para la flexocompresión biaxial de columnas, calculada en `nervi_core::diseno::columna`, y `nervi.design.aci318.flexion` (issue #22) para la flexión de vigas, calculada en `nervi_core::diseno::viga`. No son API pública: se llaman a través de `verificar_columna`, `diagrama_interaccion`, `elegir_armadura_columna`, `disenar_columna`, `resistencia_flexion`, `armadura_flexion`, `elegir_barras` y `disenar_viga`, que no cambiaron. Se versiona aparte con `nervi._core.VERSION_CONTRATO_DISENO` (hoy 5); los contratos del análisis no cambian. `nervi.design.aci318` pasa en `norma` la de los materiales (`Materiales.NORMA`), así que con `nervi.design.cirsoc201.Materiales` las mismas funciones calculan con `norma="CIRSOC 201-2005"`.
 
 Argumentos comunes (float64 contiguos, mm y MPa): `contorno (k, 2)` con los vértices `(y, z)` del polígono convexo antihorario con el origen en el baricentro, `barras (n, 2)` con las posiciones `(y, z)`, `areas (n,)` en mm² (las barras de área nula se ignoran), `fc`, `fy` y `zunchada`. Signos de [`convenciones.md`](convenciones.md) y del módulo de Python: `Pn` y `Pu` positivos en compresión.
 
@@ -241,6 +256,24 @@ Los errores de cortante son `ValueError((tipo, a, b))` con `tipo` `"fyt"`, `"sec
 
 Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci318_19`). `nervi._core.NORMAS_HORMIGON` es la lista de normas de hormigón que sabe calcular el motor (hoy `["ACI 318-19"]`), con los mismos identificadores que `nervi.normas`. Cuando se sume otra, las funciones agregan un argumento `norma` y el contrato sube de versión ([`normas.md`](normas.md)).
 
+### Barras de acero según AISC 360-22
+
+`nervi.design.aisc360` llama a `nervi_core::diseno::acero` (issue #84, entrada 2026-12-28-05). Unidades coherentes cualesquiera (Nervi usa N, mm y MPa; momentos en N·mm). Vectores float64:
+
+- perfil `(18,)`: `[d, bf, tf, tw, h, ho, A, Ix, Iy, Sx, Sy, Zx, Zy, rx, ry, J, Cw, rts]` y `soldado` (bool); `h` es la altura del alma para la esbeltez y el corte (`d − 2k` en laminados, entre alas en soldados);
+- material `(4,)`: `[Fy, Fu, E, G]`;
+- datos de la barra `(7,)`: `[Lcx, Lcy, Lcz, Lb, Cb, An, U]`;
+- solicitaciones `(m, 5)`: `[N, Mx, My, Vx, Vy]`, con `N` positivo en tracción, `Mx` y `Vx` del eje fuerte (corte paralelo al alma) y `My` y `Vy` del débil;
+- `metodo`: `"LRFD"` (`φ Rn`) o `"ASD"` (`Rn/Ω`).
+
+| Función | Entrada propia | Salida |
+|---|---|---|
+| `acero_perfil_i(version, dimensiones, soldado)` | `[d, bf, tf, tw, r]`, `r` el radio del acuerdo (0 en soldados) | perfil `(18,)` |
+| `acero_resistencias(version, perfil, soldado, material, datos, metodo)` | los vectores de arriba | diccionario con `traccion`, `compresion`, `flexion_x`, `flexion_y`, `corte_alma` y `corte_alas` (cada uno `nominal`, `disponible`, `estado`, `articulo`), `fe`, `fn`, `ae`, `lp`, `lr`, `cv1` y `clasificacion` (por elemento `(λ, λp, λr, clase)` y `kc`) |
+| `acero_verificar_barras(version, perfiles (n, 18), soldados (n,), materiales (n, 4), datos (n, 7), solicitaciones (m, 5), inicio (n+1,), metodo)` | `inicio` int64 no decreciente de 0 a `m`: las filas de la barra `i` son `inicio[i]:inicio[i+1]` | diccionario de arreglos por barra: `razon`, `fila` (relativa a la barra, −1 sin filas), `gobierna` (0 H1-1a, 1 H1-1b, 2 corte del alma, 3 corte de las alas, −1 sin filas), `traccion`, `razon_h1`, `razon_corte_alma`, `razon_corte_alas` y `disponibles (n, 6)` = `[tracción, compresión, Mx, My, V alma, V alas]` |
+
+Errores: `ValueError` con el motivo (dimensiones o datos no positivos, `U > 1`, alma más esbelta que F13.2 sin rigidizadores; en el lote, con el número de barra).
+
 ### Historial de versiones (diseño)
 
 | Versión | Cambio |
@@ -251,6 +284,7 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 | 2 (ampliación compatible) | `vigas_continuas`: lote de vigas continuas del edificio (entrada 2026-12-14-01). |
 | 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-05). |
 | 2 (ampliación compatible) | `armado_verificar` y `armado_optimizar`: armado de vigas barra por barra (Idea 12, entrada 2026-12-22-04). |
+| 5 (ampliación compatible) | `acero_perfil_i`, `acero_resistencias` y `acero_verificar_barras`: barras de acero según AISC 360-22 (#84, entrada 2026-12-28-05). |
 
 # Reparto de losas (`repartir_losas`)
 

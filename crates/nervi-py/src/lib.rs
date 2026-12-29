@@ -20,7 +20,9 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
+mod acero;
 mod armado;
+mod deformada;
 mod diseno;
 mod enganche;
 mod idealizacion;
@@ -33,7 +35,7 @@ mod segundo_orden;
 const VERSION_CONTRATO: u32 = 2;
 /// Versión del contrato de datos del pórtico espacial (`resolver_portico_3d`).
 /// Se versiona aparte para no cambiar el contrato plano.
-const VERSION_CONTRATO_3D: u32 = 3;
+pub(crate) const VERSION_CONTRATO_3D: u32 = 3;
 /// Versión del contrato de datos de la dinámica del pórtico espacial
 /// (`resolver_modal_3d` y `espectro_3d`).
 const VERSION_CONTRATO_DINAMICA: u32 = 2;
@@ -1161,6 +1163,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_CONTRATO_DINAMICA", VERSION_CONTRATO_DINAMICA)?;
     m.add_function(wrap_pyfunction!(resolver_modal_3d, m)?)?;
     m.add_function(wrap_pyfunction!(espectro_3d, m)?)?;
+    m.add_function(wrap_pyfunction!(deformada::deformada_3d, m)?)?;
     m.add(
         "InestabilidadError",
         m.py().get_type::<InestabilidadError>(),
@@ -1191,6 +1194,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diseno::viga_armadura_simple, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_elegir_barras, m)?)?;
     m.add_function(wrap_pyfunction!(armado::armado_verificar, m)?)?;
+    m.add_function(wrap_pyfunction!(acero::acero_perfil_i, m)?)?;
+    m.add_function(wrap_pyfunction!(acero::acero_resistencias, m)?)?;
+    m.add_function(wrap_pyfunction!(acero::acero_verificar_barras, m)?)?;
     m.add_function(wrap_pyfunction!(armado::armado_optimizar, m)?)?;
     m.add("VERSION_CONTRATO_LOSAS", losas::VERSION_CONTRATO_LOSAS)?;
     m.add(

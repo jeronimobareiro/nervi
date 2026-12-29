@@ -13,7 +13,7 @@ Software livre e colaborativo de projeto e cálculo de estruturas, com um núcle
 
 Site: **[jeronimobareiro.github.io/nervi](https://jeronimobareiro.github.io/nervi/)**.
 
-> **Estado: versão preliminar em desenvolvimento.** O pórtico plano linear elástico (Fase 1) está quase completo e tem interface de desktop. O pórtico espacial e a dinâmica (Fase 2) e o dimensionamento de concreto armado segundo a ACI 318-19 (Fase 3) já começaram e são preliminares ou experimentais. Ainda não há norma regional nem IFC. Detalhes em [`docs/ESTADO.md`](docs/ESTADO.md) e o plano no [roteiro](docs/hoja-de-ruta.md) (ambos em espanhol).
+> **Estado: versão preliminar em desenvolvimento.** O pórtico plano linear elástico (Fase 1) está quase completo e tem interface de desktop. O pórtico espacial e a dinâmica (Fase 2) e o dimensionamento de concreto armado segundo a ACI 318-19 e a CIRSOC 201-2005 (Fase 3) já começaram e são preliminares ou experimentais. Ainda não há IFC. Detalhes em [`docs/ESTADO.md`](docs/ESTADO.md) e o plano no [roteiro](docs/hoja-de-ruta.md) (ambos em espanhol).
 >
 > Este software auxilia o engenheiro; não substitui seu critério nem sua responsabilidade profissional. Verifique sempre os resultados.
 
@@ -41,13 +41,18 @@ Veja o [guia de contribuição](CONTRIBUTING.md#contributing-from-other-countrie
 - **Modelo físico** do edifício (`nervi.fisico.ModeloFisico`, preliminar): pavimentos com sua cota, eixos, materiais e seções, e pilares, vigas, lajes maciças e paredes como objetos, salvos no arquivo `.nrv`. Na interface, um projeto com edifício mostra a planta de cada pavimento (▲▼ para subir e descer), a árvore, tabelas e propriedades editáveis e um gerenciador de pavimentos. As **cargas por pavimento** (permanente e sobrecarga em kN/m², mais o peso próprio de cada laje) são distribuídas às vigas e paredes por áreas de influência, com equilíbrio exato, e a etapa *Cargas* mostra as áreas e o que cada viga recebe. O **modelo de cálculo** é gerado a partir do edifício automaticamente (pórtico espacial com trechos rígidos, um diafragma por pavimento, as cargas das lajes e, em cada pilar ou parede da base, um vínculo engastado, articulado ou elástico, com vigas e pilares que podem ser articulados nas extremidades; `ModeloFisico.modelo_calculo()` pelo Python): *Calcular* (F5) o resolve em Rust junto com as combinações 1.4D e 1.2D+1.6L (ou as próprias do edifício), a análise modal está disponível pelo Python, a vista 3D mostra o edifício, o modelo de cálculo ou os dois com seus diagramas, e *Cálculo › Por elemento* devolve os esforços a cada viga, pilar e parede. Não há seletor *Edificio | Cálculo*: as etapas (Modelo › Cargas › Cálculo › Dimensionamento) decidem o que se vê: ferramentas, árvore, propriedades e tabelas, cada etapa com um atalho (Ctrl+1 a Ctrl+4). O edifício é **desenhado com o mouse**: eixos, pilares, vigas, paredes e lajes, além de **aberturas nas lajes** (escadas, elevadores, dutos), que descontam área, peso e cargas, com captura de pontos, Orto (F8) e comprimento e ângulo digitados.
 - **Cargas por uso e pré-dimensionamento** (`nervi.usos` e `nervi.predimensionado`, experimental): cada pavimento ou laje recebe seu uso (na janela, com *Asignar destino* em Cargas) (residência, escritório, cobertura…) com a tabela da norma citada e a sobrecarga que o projetista informa, e o Nervi propõe a espessura das lajes, a altura das vigas e a seção dos pilares com as cargas que chegam pelas vigas (as mesmas zonas tributárias de Cargas, mais as cargas em planta e o peso próprio), com redução opcional da sobrecarga, cada proposta com sua regra da ACI 318-19 ou da CIRSOC 201-2005; em Modelo, o botão *Predimensionado* as mostra na planta e numa aba para aplicá-las.
 
-### Dimensionamento de concreto armado segundo a ACI 318-19 (experimental)
+### Dimensionamento de concreto armado segundo a ACI 318-19 e a CIRSOC 201-2005 (experimental)
 
 - Combinações de carga e envoltórias por seção (`nervi.design`).
 - **Vigas** retangulares: armadura de flexão simples ou dupla, escolha de barras comerciais e estribos para cortante; flechas imediatas e diferidas com inércia efetiva, fissuração e comprimentos de ancoragem, ganchos e emendas (`aci318.servicio`, `aci318.detalle`). A flexão e a escolha de barras rodam em Rust.
 - **Pilares**: flexo-compressão oblíqua com diagrama de interação, esbeltez por amplificação de momentos e escolha da armadura, a partir do pórtico plano ou espacial. O cálculo roda em Rust.
+- **Norma argentina**: vigas e pilares do pórtico e do edifício também se dimensionam segundo a **CIRSOC 201-2005** (`nervi.design.cirsoc201`), com as combinações da CIRSOC 201-2005 §9.2.1 (cargas da CIRSOC 101-2005); a etapa *Dimensionamiento* e o memorial citam os artigos do regulamento.
 
 Ainda não foi revisado por um engenheiro estrutural: não use em projetos reais.
+
+### Barras de aço segundo a AISC 360-22 (experimental)
+
+- Perfis I laminados ou soldados com propriedades calculadas a partir das dimensões, e verificação de tração, compressão com flambagem por flexão e torção e elementos esbeltos, flexão com flambagem lateral com torção e local, cisalhamento e interação de força normal e flexão, em LRFD ou ASD (`nervi.design.aisc360`, cálculo em Rust). Reproduz os exemplos de projeto da AISC com menos de 0,5 % de diferença. Ainda não está na interface nem foi revisado por um engenheiro estrutural.
 
 ### Interface de desktop e documentos
 
@@ -97,7 +102,7 @@ nervi-gui                      # ou: python -m nervi.gui projeto.nrv
 
 O tema claro ou escuro e o tamanho da letra são escolhidos em **Preferencias** (o ícone de baixo na barra lateral); os dados da capa, os materiais e os critérios de dimensionamento, em **Configuración del proyecto** (menu Archivo). Os instaladores para Windows (`.exe`) e Linux (AppImage) são gerados em [Releases](https://github.com/jeronimobareiro/nervi/releases) ao publicar uma tag `v*`; não são assinados. Um guia passo a passo está no [site](https://jeronimobareiro.github.io/nervi/pt/).
 
-> **Versão preliminar, não apta para projetos reais.** A análise linear elástica está verificada contra soluções analíticas; o pórtico espacial e a dinâmica são preliminares, e o dimensionamento segundo a ACI 318-19 é experimental e ainda não foi revisado por um engenheiro estrutural.
+> **Versão preliminar, não apta para projetos reais.** A análise linear elástica está verificada contra soluções analíticas; o pórtico espacial e a dinâmica são preliminares, e o dimensionamento segundo a ACI 318-19 e a CIRSOC 201-2005 é experimental e ainda não foi revisado por um engenheiro estrutural.
 
 ## Compilar a partir do código-fonte
 
@@ -121,7 +126,7 @@ crates/nervi-core/   núcleo numérico em Rust puro (sem Python)
   tests/              casos contra soluções analíticas
 crates/nervi-py/     ponte PyO3 (contratos em docs/contrato-datos.md)
 python/nervi/        pacote Python: API, formato .nrv, memória PDF
-  design/             dimensionamento segundo normas (ACI 318-19)
+  design/             dimensionamento segundo normas (ACI 318-19, CIRSOC 201-2005)
   gui/                interface de desktop e seu sistema de design (estilo.py)
 tests/               testes da API Python e da interface
 verification/        casos de verificação em TOML, sem Rust

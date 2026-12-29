@@ -32,13 +32,13 @@ use pyo3::types::PyDict;
 use crate::verificar_forma;
 
 /// Versión del contrato de datos del diseño.
-pub const VERSION_CONTRATO_DISENO: u32 = 3;
+pub const VERSION_CONTRATO_DISENO: u32 = 5;
 
-/// Normas de hormigón que el motor sabe calcular (`NormaHormigon::ID`). Las
-/// funciones de sección (vigas y columnas sueltas) reciben el argumento `norma`
-/// (por defecto ACI 318-19) y eligen el tipo con [`con_norma!`]; el diseño por lotes
-/// del edificio (`vigas_continuas`, `columnas_tramos`, `viga_armado_*`) sigue con
-/// ACI 318-19.
+/// Normas de hormigón que el motor sabe calcular (`NormaHormigon::ID`). Todas las
+/// funciones de sección (vigas y columnas sueltas) y el diseño por lotes del
+/// edificio (`vigas_continuas` y `columnas_tramos`) reciben el argumento `norma`
+/// (por defecto ACI 318-19) y eligen el tipo con [`con_norma!`]; el armado barra
+/// por barra (`armado_*`) sigue con ACI 318-19.
 pub const NORMAS_HORMIGON: [&str; 2] = [Aci318_19::ID, Cirsoc201_2005::ID];
 
 /// Norma de hormigón por defecto de las funciones con argumento `norma`.
@@ -78,7 +78,7 @@ macro_rules! con_norma {
     };
 }
 
-fn verificar_version(version: u32) -> PyResult<()> {
+pub(crate) fn verificar_version(version: u32) -> PyResult<()> {
     if version != VERSION_CONTRATO_DISENO {
         return Err(PyValueError::new_err(format!(
             "contrato de datos del diseño v{version} no soportado (el motor espera \
@@ -118,10 +118,6 @@ fn solicitaciones(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Vec<Solicitacion>> 
     let a = a.as_array();
     verificar_forma("solicitaciones", a.shape(), &[a.nrows(), 3])?;
     Ok(a.rows().into_iter().map(|f| [f[0], f[1], f[2]]).collect())
-}
-
-fn material(fc: f64, fy: f64, zunchada: bool) -> PyResult<MaterialColumna> {
-    material_con(fc, fy, zunchada, Aci318_19)
 }
 
 fn material_con<N: NormaHormigon>(
@@ -349,7 +345,9 @@ type FamiliaPy<'py> = (
 /// `solicitaciones[inicio[t]..inicio[t + 1]]` (kN, kN·m). Devuelve `elegida`
 /// (T,), con −1 si ninguna candidata alcanza, y `phi_mn`, `momento`, `axial` y
 /// `razon` (P,) con la candidata elegida (NaN en los tramos sin candidata).
+/// `norma` es la norma de hormigón de todas las familias (por defecto ACI 318-19).
 #[pyfunction]
+#[pyo3(signature = (version, familias, familia, inicio, solicitaciones_kn, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::type_complexity)]
 pub fn columnas_tramos<'py>(
     py: Python<'py>,
@@ -358,6 +356,7 @@ pub fn columnas_tramos<'py>(
     familia: PyReadonlyArray1<'py, i64>,
     inicio: PyReadonlyArray1<'py, i64>,
     solicitaciones_kn: PyReadonlyArray2<'py, f64>,
+    norma: &str,
 ) -> PyResult<(
     Bound<'py, PyArray1<i64>>,
     Bound<'py, PyArray1<f64>>,
@@ -366,16 +365,6 @@ pub fn columnas_tramos<'py>(
     Bound<'py, PyArray1<f64>>,
 )> {
     verificar_version(version)?;
-    let fams = familias
-        .iter()
-        .map(|(c, b, a, pmax, pnt, fc, fy, z)| {
-            let contorno = puntos("contorno", c.as_array())?;
-            Ok(FamiliaColumna {
-                candidatas: candidatas(&contorno, b, a, pmax, pnt)?,
-                mat: material(*fc, *fy, *z)?,
-            })
-        })
-        .collect::<PyResult<Vec<_>>>()?;
     let s = solicitaciones(&solicitaciones_kn)?;
     let (familia, inicio) = (familia.as_array(), inicio.as_array());
     let t = familia.len();
@@ -385,7 +374,7 @@ pub fn columnas_tramos<'py>(
         let (f, a, b) = (familia[k], inicio[k], inicio[k + 1]);
         let f = usize::try_from(f)
             .ok()
-            .filter(|&f| f < fams.len())
+            .filter(|&f| f < familias.len())
             .ok_or_else(|| PyValueError::new_err(format!("familia {f} fuera de rango")))?;
         let rango = match (usize::try_from(a), usize::try_from(b)) {
             (Ok(a), Ok(b)) if a <= b && b <= s.len() => a..b,
@@ -400,7 +389,19 @@ pub fn columnas_tramos<'py>(
             solicitaciones: rango,
         });
     }
-    let r = py.detach(|| disenar_tramos(&fams, &tramos, &s));
+    let r = con_norma!(norma, n => {
+        let fams = familias
+            .iter()
+            .map(|(c, b, a, pmax, pnt, fc, fy, z)| {
+                let contorno = puntos("contorno", c.as_array())?;
+                Ok(FamiliaColumna {
+                    candidatas: candidatas(&contorno, b, a, pmax, pnt)?,
+                    mat: material_con(*fc, *fy, *z, n)?,
+                })
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        py.detach(|| disenar_tramos(&fams, &tramos, &s))
+    });
     let p = s.len();
     let (mut phi_mn, mut momento, mut axial, mut razon) = (
         vec![f64::NAN; p],
@@ -733,8 +734,10 @@ fn rangos(nombre: &str, offsets: &[i64], total: usize) -> PyResult<Vec<std::ops:
 }
 
 /// Diseña en un lote las vigas continuas del edificio. Ver
-/// `nervi.design.edificio.disenar_vigas`, que es quien la usa.
+/// `nervi.design.edificio.disenar_vigas`, que es quien la usa. `norma` es la norma
+/// de hormigón (por defecto ACI 318-19).
 #[pyfunction]
+#[pyo3(signature = (version, b, h, fc, barras_de_viga, estaciones_de_barra, cara_i, cara_j, x, mz_max, mz_min, vy_max, vy_min, recubrimiento, d_estribo, d_agregado, fy, fyt, lam, eps_t_min, diametros, max_capas, max_barras, diametros_estribo, ramas, s_min, paso, seccion_critica_a_d, norma=NORMA_POR_DEFECTO))]
 #[allow(clippy::too_many_arguments)]
 pub fn vigas_continuas<'py>(
     py: Python<'py>,
@@ -766,6 +769,7 @@ pub fn vigas_continuas<'py>(
     s_min: f64,
     paso: f64,
     seccion_critica_a_d: bool,
+    norma: &str,
 ) -> PyResult<Bound<'py, pyo3::types::PyList>> {
     verificar_version(version)?;
     let (b, h, fc) = (b.as_slice()?, h.as_slice()?, fc.as_slice()?);
@@ -839,9 +843,15 @@ pub fn vigas_continuas<'py>(
             cara_j: cara_j[k],
         })
         .collect();
-    let criterios = CriteriosVigas {
-        norma: Aci318_19,
-        fy,
+    let entrada = EntradaVigas {
+        vigas: &vigas,
+        barras: &barras,
+        envolvente: env,
+    };
+    let resultados = con_norma!(norma, n => {
+        let criterios = CriteriosVigas {
+            norma: n,
+            fy,
         fyt,
         lam,
         eps_t_min,
@@ -853,13 +863,9 @@ pub fn vigas_continuas<'py>(
         s_min,
         paso,
         seccion_critica_a_d,
-    };
-    let entrada = EntradaVigas {
-        vigas: &vigas,
-        barras: &barras,
-        envolvente: env,
-    };
-    let resultados = py.detach(|| disenar_vigas(&entrada, &criterios));
+        };
+        py.detach(|| disenar_vigas(&entrada, &criterios))
+    });
     let salida = pyo3::types::PyList::empty(py);
     for r in resultados {
         let flex = |s: &SeccionFlexion| {

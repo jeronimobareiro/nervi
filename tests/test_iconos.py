@@ -22,6 +22,7 @@ from nervi.gui import (
     brujula,
     columna,
     combinaciones,
+    deformada,
     dibujo,
     dibujo_calculo,
     edificio,
@@ -96,6 +97,7 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         "proyeccion_perspectiva",
         "valores",
         "p_delta",  # segundo orden P-Δ en la barra de Cálculo (#19, 23/12/2026)
+        "predimensionar",  # capa de predimensionado en la barra de Modelo (C8, U11)
         "minimizar",
         "maximizar",
         "restaurar",
@@ -116,6 +118,8 @@ def test_los_iconos_en_uso_son_los_de_la_aplicacion():
         # Vínculos y extremos del edificio y ventana Combinaciones (U5).
         *edificio.ICONOS_VINCULOS,
         *combinaciones.ICONOS,
+        # Ventana de deformada (Idea 13): botón de la barra de Cálculo y emulación.
+        *deformada.ICONOS,
         # Etapa Memoria (U10): abrir el PDF para imprimir y exportarlo.
         "imprimir",
         "exportar",

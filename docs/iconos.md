@@ -224,7 +224,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `carga_zona` | Carga en zona | en uso | Etapa Cargas del edificio: carga de superficie en una zona de la losa (U19, #78) |
 | `momento` | Momento concentrado | reservado | Momentos puntuales (#3, #31) |
 | `temperatura` | Temperatura | reservado | Cargas térmicas (#4) |
-| `uso` | Cargas por uso | reservado | Cargas por uso del local (#79) |
+| `uso` | Cargas por uso | en uso | *Asignar destino* (Cargas) y sección *Destinos* del árbol (#79) |
 | `viento` | Viento | en uso | Menú Cargas: viento por piso; viento según norma (#80) |
 | `sismo` | Sismo | reservado | Sismo estático y espectro normativo (#81) |
 | `nieve` | Nieve | reservado | Caso de carga S (#79) |
@@ -236,6 +236,10 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | Clave | Nombre | Estado | Uso |
 |---|---|---|---|
 | `deformada` | Deformada | en uso | Diagrama Deformada |
+| `ventana_deformada` | Ventana de deformada | en uso | Abre la ventana de deformada con caso, variable, emulación y vistas (Idea 13) |
+| `reproducir` | Emular | en uso | Ventana de deformada: emular (animar) la deformada (Idea 13) |
+| `pausa` | Pausa | en uso | Ventana de deformada: detener la emulación (Idea 13) |
+| `al_extremo` | Ir al extremo | en uso | Ventana de deformada: llevar la fase al 100 % (Idea 13) |
 | `momento_flector` | Momento flector | en uso | Diagramas de esfuerzos; etapa Cálculo |
 | `cortante` | Cortante | en uso | Diagramas de esfuerzos |
 | `axil` | Esfuerzo axil | en uso | Diagramas de esfuerzos |
@@ -262,7 +266,7 @@ Para no confundir las cargas de la planta con las de las barras, la familia sigu
 | `fisuracion` | Fisuración | reservado | Servicio: fisuración (#90) |
 | `losa_nervada` | Losa nervada | reservado | Losas nervadas (#101) |
 | `pretensado` | Pretensado | reservado | Losas pretensadas (#102) |
-| `predimensionar` | Predimensionar | reservado | Predimensionado (#82) |
+| `predimensionar` | Predimensionar | en uso | Botón *Predimensionado* de la barra de Modelo (#82) |
 | `deriva` | Deriva de piso | reservado | Servicio: derivas (#90) |
 | `vibracion` | Vibración de entrepiso | reservado | Servicio: vibraciones (#90) |
 | `dimensionar` | Dimensionar todo | en uso | Etapa Dimensionamiento del edificio (Fase 3 y 10); ventana Armado de viga: proponer armado (Idea 12) |
