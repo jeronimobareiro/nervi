@@ -82,7 +82,7 @@ Nervi models buildings and frame structures, analyses them in 3D with the finite
 <figure class="nv-visor-lamina" data-etapa="Design" aria-roledescription="slide" aria-label="View 9 / 10">
 <img class="nv-claro" src="img/visor/dimensionamiento-claro.webp" alt="Reinforced concrete" width="1440" height="900" loading="lazy">
 <img class="nv-oscuro" src="img/visor/dimensionamiento-oscuro.webp" alt="Reinforced concrete" width="1440" height="900" loading="lazy">
-<figcaption><span class="nv-visor-etapa">Design</span><strong>Reinforced concrete</strong>Beams and columns to ACI 318-19 (experimental): reinforcement, stirrups and every check with its section.</figcaption>
+<figcaption><span class="nv-visor-etapa">Design</span><strong>Reinforced concrete</strong>Beams and columns to ACI 318-19 and CIRSOC 201-2005 (experimental): reinforcement, stirrups and every check with its section.</figcaption>
 </figure>
 <figure class="nv-visor-lamina" data-etapa="Report" aria-roledescription="slide" aria-label="View 10 / 10">
 <img class="nv-claro" src="img/visor/memoria-claro.webp" alt="Calculation report" width="1440" height="900" loading="lazy">
@@ -94,7 +94,7 @@ Nervi models buildings and frame structures, analyses them in 3D with the finite
 </section>
 
 !!! warning "Preliminary version, not suitable for design work"
-    Nervi is under development. It analyses buildings and plane and space frames with linear elastic analysis; the building model, the space frame and dynamics are preliminary, and reinforced concrete design to ACI 318-19 is experimental until a structural engineer reviews it. It assists the engineer; it does not replace their judgment or their signature.
+    Nervi is under development. It analyses buildings and plane and space frames with linear elastic analysis; the building model, the space frame and dynamics are preliminary, and reinforced concrete design to ACI 318-19 and CIRSOC 201-2005 is experimental until a structural engineer reviews it. It assists the engineer; it does not replace their judgment or their signature.
 
 <div class="grid cards nv-tarjetas" markdown>
 
@@ -120,7 +120,7 @@ Nervi models buildings and frame structures, analyses them in 3D with the finite
 - **Load cases and combinations**, for example 1.2D + 1.6L.
 - **Results**: reactions, axial force, shear and moment diagrams and the deformed shape, from the front or in 3D in a single viewer that orbits around the point you are looking at. Hovering over a member shows the values at that point. If the model is a mechanism, it tells you which node moves without stiffness.
 - **Dynamic analysis**: vibration modes, mass participation and response spectrum (CQC and SRSS), preliminary.
-- **Reinforced concrete design to ACI 318-19**, experimental: beams (flexure, shear, deflections and reinforcement detailing) and columns (biaxial bending with axial load, and slenderness), each check with its code article. In the building, **continuous beams** are already designed on the 3D envelope of all combinations, with the reinforcement at each support and span and the stirrups; the building's columns come next.
+- **Reinforced concrete design to ACI 318-19**, experimental: beams (flexure, shear, deflections and reinforcement detailing) and columns (biaxial bending with axial load, and slenderness), each check with its code article. In the building, **continuous beams** are already designed on the 3D envelope of all combinations, with the reinforcement at each support and span and the stirrups; also the **columns**, one design per story segment. Beams and columns of frames and buildings can also be designed to CIRSOC 201-2005 (Argentine code).
 - **Physical building model**, preliminary: stories, grid lines, columns, beams, solid slabs and walls drawn with the mouse on each floor, snapping to endpoints, grid lines and the grid, or entered in tables, with a manager to add, move and copy floors, grid generation, automatic beams and slabs, slab openings (stairs, elevators, shafts), geometry checks and multi-segment columns with one section per segment. Floor loads are distributed from the slabs to the beams by tributary areas. The analysis model is generated from it automatically, with rigid offsets, a rigid diaphragm per floor and foundation supports: *Calcular* solves the building in 3D with its combinations and maps the internal forces back to each beam, column and wall. You can also **import a DXF** as an underlay to draw on.
 - **Calculation report in PDF** with geometry, loads, diagrams, design and dynamic analysis.
 - **Desktop interface** in a single window, organised in the stages *Model › Loads › Analysis › Design › Report*, with a structure panel, tables or mouse drawing to enter the model (nodes, members, supports and loads), panels you can dock, undock and save as layouts, light and night themes, and use from Python for those who program.

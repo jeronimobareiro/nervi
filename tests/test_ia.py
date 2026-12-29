@@ -391,3 +391,30 @@ def test_sin_ventana_se_explica(tmp_path, monkeypatch):
     assert (tmp_path / "canal.json").exists()  # no es el de este canal
     canal.retirar("s")
     assert not (tmp_path / "canal.json").exists()
+
+
+def test_servidor_publica_las_recetas(proyecto):
+    """Las recetas (prompts de MCP) salen tal cual de ``nervi.ia.recetas``, con sus
+    argumentos, y nombran solo herramientas que existen."""
+    pytest.importorskip("mcp")
+    from nervi.ia.recetas import RECETAS
+    from nervi.ia.servidor import crear_servidor
+
+    s = crear_servidor(FuenteProyecto(proyecto))
+
+    async def probar():
+        recetas = await s.list_prompts()
+        assert [r.name for r in recetas] == list(RECETAS)
+        args = {r.name: [(a.name, a.required) for a in r.arguments or []] for r in recetas}
+        assert args["explicar_elemento"] == [("elemento", True), ("resultado", False)]
+        salida = await s.get_prompt("explicar_elemento", {"elemento": "V2"})
+        assert salida.messages[0].content.text == RECETAS["explicar_elemento"]("V2")
+
+    asyncio.run(probar())
+    todas = set(NOMBRES) | set(NOMBRES_VENTANA) | set(NOMBRES_EDICION)
+    import re
+
+    for receta in RECETAS.values():
+        texto = receta(*["x"] * receta.__code__.co_argcount)
+        citadas = set(re.findall(r"\b[a-z]+_[a-z_]+\b", texto))
+        assert citadas <= todas | {"vigas_automaticas", "losas_automaticas"}, citadas

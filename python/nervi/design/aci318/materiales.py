@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
+from typing import ClassVar
 
 from ..combinaciones import ModuloExperimentalWarning
 
@@ -56,6 +57,13 @@ class Materiales:
     fyt: float | None = None
     lam: float = 1.0
 
+    #: Norma de hormigón con que se calcula (identificador de :mod:`nervi.normas` y
+    #: del motor). Las funciones de este paquete se la pasan al motor en Rust, así
+    #: que con :class:`nervi.design.cirsoc201.Materiales` calculan con CIRSOC 201-2005.
+    NORMA: ClassVar[str] = "ACI 318-19"
+    #: ``φ`` de compresión controlada con zuncho en espiral (§21.2.2).
+    PHI_ZUNCHO: ClassVar[float] = 0.75
+
     def __post_init__(self) -> None:
         if self.fc < 17.0:
             raise ValueError(f"f'c = {self.fc} MPa; ACI 318-19 §19.2.1.1 pide al menos 17 MPa")
@@ -74,6 +82,21 @@ class Materiales:
     def eps_ty(self) -> float:
         """Deformación de fluencia de la armadura longitudinal (§21.2.2.1)."""
         return self.fy / ES
+
+    @property
+    def beta1(self) -> float:
+        """Factor ``β1`` del bloque rectangular equivalente (§22.2.2.4.3)."""
+        if self.fc <= 28.0:
+            return 0.85
+        if self.fc >= 55.0:
+            return 0.65
+        return 0.85 - 0.05 * (self.fc - 28.0) / 7.0
+
+    @property
+    def eps_t_traccion(self) -> float:
+        """Deformación ``εt`` desde la que la sección está controlada por tracción
+        (``φ = 0.90``): ``εty + 0.003`` (§21.2.2)."""
+        return self.fy / ES + 0.003
 
 
 @dataclass(frozen=True)

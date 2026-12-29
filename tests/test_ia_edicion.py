@@ -7,6 +7,7 @@ En el proyecto propio del agente los cambios se aplican, se deshacen y quedan en
 historial; con la ventana abierta son propuestas; con un archivo, nada cambia."""
 
 import asyncio
+import copy
 import json
 import subprocess
 import sys
@@ -533,3 +534,148 @@ def test_stdio_editar_de_punta_a_punta(tmp_path):
         proceso.stdout.close()
         proceso.stderr.close()
     assert formato.abrir(ruta).fisico == _a_mano().a_json()
+
+
+# --- Reacciones, derivas, reparto, soluciones y opciones (entrada 2026-12-28-06) ---------
+#: Viento en X sobre el Piso 1 del edificio de :data:`LOTE`, para que haya derivas.
+VIENTO = [
+    {"operacion": "editar", "lista": "pisos", "id": "Piso 1", "cambios": {"viento": [12.0, 0.0]}}
+]
+
+
+def _resuelto(p):
+    mf = ModeloFisico.desde_json(p.fisico)
+    mc = mf.modelo_calculo()
+    return mf, mc, mc.resolver(p.combinaciones_edificio(), envolvente=True)
+
+
+def test_reacciones_edificio_son_las_del_motor(edificio):
+    _mf, mc, res = _resuelto(edificio.fuente.vivo)
+    apoyos = np.array(mc.apoyos, dtype=np.int64)
+    nombre = res.combinaciones[-1]
+    r = edificio.reacciones_edificio(nombre)
+    valores = res[nombre].reacciones[apoyos]
+    assert [a["nudo"] for a in r["apoyos"]] == [f"N{k + 1}" for k in apoyos]
+    leidas = [[a[g] for g in ("Rx", "Ry", "Rz", "Mx", "My", "Mz")] for a in r["apoyos"]]
+    assert leidas == valores.tolist()
+    assert r["suma"]["Rz"] == float(valores.sum(axis=0)[2])
+    env = edificio.reacciones_edificio()["apoyos"]
+    todas = np.stack([res[c].reacciones[apoyos] for c in res.combinaciones])
+    for k, a in enumerate(env):
+        assert a["Rz"]["max"] == float(todas[:, k, 2].max())
+        assert a["Rz"]["min"] == float(todas[:, k, 2].min())
+        assert a["Rz"]["combinacion_max"] == res.combinaciones[int(todas[:, k, 2].argmax())]
+    json.dumps(env, allow_nan=False)
+    with pytest.raises(ErrorConsulta, match="No hay un caso"):
+        edificio.reacciones_edificio("1.0W")
+
+
+def test_derivas_edificio_son_las_del_motor(edificio):
+    edificio.editar_edificio(VIENTO, "Viento en X")
+    p = edificio.fuente.vivo
+    _mf, mc, res = _resuelto(p)
+    assert "Wx" in res.casos
+    d = edificio.derivas_edificio("Wx")
+    directo = res.derivas("Wx")
+    assert [x["piso"] for x in d["pisos"]] == ["Piso 1"]
+    assert d["pisos"][0]["deriva_x"] == float(directo["deriva_x"][0]) != 0.0
+    assert "segundo_orden" not in d
+    env = edificio.derivas_edificio()["pisos"][0]["deriva_x"]
+    todas = [float(res.derivas(c)["deriva_x"][0]) for c in res.combinaciones]
+    assert env["max"] == max(todas) and env["min"] == min(todas)
+    assert env["combinacion_max"] == res.combinaciones[todas.index(max(todas))]
+    # Con el segundo orden P-Δ prendido, la comparación con el primer orden.
+    from nervi import amplificacion
+
+    p.poner_segundo_orden(True)
+    nombre = next(c for c in res.combinaciones if "Wx" in res.factores(c))
+    so = edificio.derivas_edificio(nombre)["segundo_orden"][0]
+    pd = amplificacion.pisos(mc.resolver(p.combinaciones_edificio(), segundo_orden=True), nombre)
+    assert so["deriva_x_p_delta"] == float(pd["deriva_x_2"][0])
+    assert so["amplificacion_x"] == float(pd["amplificacion_x"][0]) > 1.0
+
+
+def test_reparto_losas_es_el_del_motor(edificio):
+    mf = ModeloFisico.desde_json(edificio.fuente.vivo.fisico)
+    r = mf.repartir_cargas()
+    todo = edificio.reparto_losas()
+    v1 = next(e for e in todo["elementos"] if e["elemento"] == "V1")
+    assert v1["resultante"]["sobrecarga"] == r.resultante(("vigas", 1), "sobrecarga")
+    assert v1["area_tributaria"] == r.area_tributaria(("vigas", 1))
+    t = todo["totales"]["sobrecarga"]
+    assert t["losas"] == pytest.approx(5.0 * 4.0 * 2.0) and t["vigas_y_muros"] == r.total(
+        "sobrecarga"
+    )
+    assert edificio.reparto_losas(piso="Piso 1")["elementos"] == todo["elementos"]
+    assert edificio.reparto_losas(piso="Planta baja")["elementos"] == []
+    detalle = edificio.reparto_losas(elemento="V1")
+    assert len(detalle["tramos"]) == len(r.de_viga(1))
+    assert detalle["tramos"][0]["desde"] == {"losa": "L1"}
+    with pytest.raises(ErrorConsulta, match="No existe el piso"):
+        edificio.reparto_losas(piso="Techo")
+    with pytest.raises(ErrorConsulta, match="ni el muro"):
+        edificio.reparto_losas(elemento="V9")
+    with pytest.raises(ErrorConsulta, match="no tiene losas"):
+        Herramientas(FuenteProyecto(Proyecto(documento_ejemplo()))).reparto_losas()
+
+
+def test_proponer_y_aplicar_soluciones(edificio):
+    from nervi.design import soluciones
+
+    chica = [
+        {"operacion": "editar", "lista": "secciones", "id": "V 20x50", "cambios": {"h": 200.0}}
+    ]
+    edificio.editar_edificio(chica, "Vigas chicas")
+    p = edificio.fuente.vivo
+    antes = copy.deepcopy(p.fisico)
+    s = edificio.proponer_soluciones("vigas", "V1", juntos=["V2"])
+    assert p.fisico == antes and p.diseno_edificio is None  # no toca el proyecto
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        copia = Proyecto(copy.deepcopy(p.doc))
+        copia.disenar_edificio()
+        directo = soluciones.proponer(copia, "vigas", 1, [2])
+    assert s["antes"][0]["estado"] == "no cumple"
+    assert [(x["b"], x["h"], x["cumple"]) for x in s["soluciones"]] == [
+        (d.b, d.h, d.cumple) for d in directo
+    ]
+    assert [x["relacion"] for x in s["soluciones"]] == [ops.a_json(d.relacion) for d in directo]
+    recomendada = next(x for x in s["soluciones"] if x["recomendada"])
+    assert (recomendada["b"], recomendada["h"]) == (
+        soluciones.recomendada(directo).b,
+        soluciones.recomendada(directo).h,
+    )
+    json.dumps(s, allow_nan=False)
+    r = edificio.aplicar_solucion("vigas", "V1", recomendada["b"], recomendada["h"], ["V2"])
+    assert "aplicado" in r["estado"]
+    mf = ModeloFisico.desde_json(p.fisico)
+    seccion = mf.elemento("secciones", mf.elemento("vigas", 1)["seccion"])
+    assert (seccion["b"], seccion["h"]) == (recomendada["b"], recomendada["h"])
+    assert mf.elemento("vigas", 2)["seccion"] == seccion["id"]
+    edificio.deshacer()
+    assert p.fisico == antes
+    # Con la ventana abierta queda como propuesta.
+    ventana = Proyecto(copy.deepcopy(p.doc))
+    r = Herramientas(FuenteProyecto(ventana)).aplicar_solucion("vigas", "V1", 200.0, 400.0)
+    assert r["propuesta"] and ventana.fisico == antes
+    with pytest.raises(ErrorConsulta, match="número positivo"):
+        edificio.aplicar_solucion("vigas", "V1", 0, 400.0)
+    with pytest.raises(ErrorConsulta, match='"vigas" o "columnas"'):
+        edificio.proponer_soluciones("muros", "M1")
+
+
+def test_opciones_proyecto(edificio):
+    from nervi import normas
+
+    o = edificio.opciones_proyecto()
+    p = edificio.fuente.vivo
+    for familia, norma in normas.activas(p.diseno).items():
+        assert o["normas"][familia]["activa"] == norma.id
+        assert [n["id"] for n in o["normas"][familia]["disponibles"]] == normas.ids(familia)
+    assert [c["caso"] for c in o["casos"]["del_edificio"]] == p.casos_edificio() == ["D", "L"]
+    assert o["casos"]["del_edificio"][1]["cita"].startswith(normas.activas(p.diseno)["cargas"].id)
+    assert o["combinaciones"]["lista"] == p.combinaciones_edificio()
+    assert o["diseno"]["por_defecto"] == formato.diseno.nuevo()
+    json.dumps(o, allow_nan=False)
+    barras = Herramientas(FuenteProyecto(Proyecto(documento_ejemplo()))).opciones_proyecto()
+    assert barras["casos"]["del_modelo"] == ["D", "L", "W"]

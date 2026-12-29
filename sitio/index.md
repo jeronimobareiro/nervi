@@ -82,7 +82,7 @@ Nervi modela edificios y estructuras de barras, los calcula en 3D por el método
 <figure class="nv-visor-lamina" data-etapa="Dimensionamiento" aria-roledescription="slide" aria-label="Vista 9 / 10">
 <img class="nv-claro" src="img/visor/dimensionamiento-claro.webp" alt="Hormigón armado" width="1440" height="900" loading="lazy">
 <img class="nv-oscuro" src="img/visor/dimensionamiento-oscuro.webp" alt="Hormigón armado" width="1440" height="900" loading="lazy">
-<figcaption><span class="nv-visor-etapa">Dimensionamiento</span><strong>Hormigón armado</strong>Vigas y columnas según ACI 318-19 (experimental): armaduras, estribos y cada verificación con su artículo.</figcaption>
+<figcaption><span class="nv-visor-etapa">Dimensionamiento</span><strong>Hormigón armado</strong>Vigas y columnas según ACI 318-19 y CIRSOC 201-2005 (experimental): armaduras, estribos y cada verificación con su artículo.</figcaption>
 </figure>
 <figure class="nv-visor-lamina" data-etapa="Memoria" aria-roledescription="slide" aria-label="Vista 10 / 10">
 <img class="nv-claro" src="img/visor/memoria-claro.webp" alt="Memoria de cálculo" width="1440" height="900" loading="lazy">
@@ -94,7 +94,7 @@ Nervi modela edificios y estructuras de barras, los calcula en 3D por el método
 </section>
 
 !!! warning "Versión preliminar, no apta para proyecto"
-    Nervi está en desarrollo. Calcula edificios y pórticos planos y espaciales con análisis lineal elástico; el modelo del edificio, el espacial y la dinámica son preliminares y el diseño de hormigón armado según ACI 318-19 es experimental hasta que lo revise un ingeniero estructural. Asiste al ingeniero, no reemplaza su criterio ni su firma.
+    Nervi está en desarrollo. Calcula edificios y pórticos planos y espaciales con análisis lineal elástico; el modelo del edificio, el espacial y la dinámica son preliminares y el diseño de hormigón armado según ACI 318-19 y CIRSOC 201-2005 es experimental hasta que lo revise un ingeniero estructural. Asiste al ingeniero, no reemplaza su criterio ni su firma.
 
 <div class="grid cards nv-tarjetas" markdown>
 
@@ -120,7 +120,7 @@ Nervi modela edificios y estructuras de barras, los calcula en 3D por el método
 - **Casos y combinaciones** de carga, por ejemplo 1.2D + 1.6L.
 - **Resultados**: reacciones, diagramas de axil, cortante y momento, y deformada, de frente o en 3D en un mismo visor que gira alrededor del punto que se mira. Al pasar el cursor por una barra se leen los valores en ese punto. Si el modelo es un mecanismo, indica qué nudo se mueve sin rigidez.
 - **Análisis dinámico**: modos de vibración, participación de masa y espectro de respuesta (CQC y SRSS), en versión preliminar.
-- **Diseño de hormigón armado según ACI 318-19**, experimental: vigas (flexión, cortante, flechas y detalle de armaduras) y columnas (flexocompresión biaxial y esbeltez), cada verificación con su artículo. En el edificio ya se dimensionan las **vigas continuas** sobre la envolvente 3D de todas las combinaciones, con la armadura de cada apoyo y cada tramo y los estribos; las columnas del edificio vienen después.
+- **Diseño de hormigón armado según ACI 318-19**, experimental: vigas (flexión, cortante, flechas y detalle de armaduras) y columnas (flexocompresión biaxial y esbeltez), cada verificación con su artículo. En el edificio ya se dimensionan las **vigas continuas** sobre la envolvente 3D de todas las combinaciones, con la armadura de cada apoyo y cada tramo y los estribos; también las **columnas** de cada tramo entre pisos. Con CIRSOC 201-2005 (normativa argentina) se dimensionan las vigas y columnas del pórtico y del edificio.
 - **Modelo físico del edificio**, en versión preliminar: pisos, ejes, columnas, vigas, losas macizas y muros que se dibujan con el mouse en cada planta, con enganche a extremos, ejes y grilla, o se cargan en tablas, con un gestor para agregar, mover y copiar plantas, grilla de ejes, vigas y losas automáticas, huecos en las losas (escaleras, ascensores, ductos), revisión de geometría y columnas de varios tramos con una sección por tramo. Las cargas de cada planta se reparten de las losas a las vigas por áreas tributarias. De ahí sale solo el modelo de cálculo, con brazos rígidos, diafragma rígido por piso y vínculos con la fundación: *Calcular* resuelve el edificio en 3D con sus combinaciones y devuelve los esfuerzos a cada viga, columna y muro. También se puede **importar un DXF** como calco para dibujar encima.
 - **Memoria de cálculo en PDF** con geometría, cargas, diagramas, diseño y análisis dinámico.
 - **Interfaz de escritorio** en una sola ventana, ordenada en las etapas *Modelo › Cargas › Cálculo › Dimensionamiento › Memoria*, con panel de estructura, tablas o dibujo con el mouse para cargar el modelo (nudos, barras, apoyos y cargas), paneles que se acoplan, se desacoplan y se recuerdan, tema claro y nocturno, y uso desde Python para quien programa.

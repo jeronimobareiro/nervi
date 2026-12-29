@@ -39,6 +39,7 @@ from .herramientas import (
     descripcion,
     nombres_de,
 )
+from .recetas import RECETAS
 
 try:  # SDK de MCP 2.x
     from mcp.server.mcpserver import MCPServer as _Servidor
@@ -80,9 +81,14 @@ y leer_datos lo refleje.
 - En tu propio proyecto (nervi-mcp --editar) los cambios se aplican y se pueden \
 deshacer, pero el archivo solo cambia con guardar_proyecto. No sobrescribas un \
 archivo que la persona no te pidió.
+- Antes de cambiar normas, combinaciones o datos de diseño, opciones_proyecto dice \
+qué normas, casos y valores acepta el proyecto: no inventes claves ni nombres.
 - Después de editar, calcular y revisar_modelo dicen si el modelo es estable; los \
 resultados del edificio se leen con esfuerzos_edificio, leer_elemento_edificio, \
-modos_edificio, disenar_edificio (vigas) y disenar_columnas.
+reacciones_edificio, derivas_edificio, modos_edificio, disenar_edificio (vigas) y \
+disenar_columnas; reparto_losas dice de dónde sale la carga de cada viga o muro.
+- Si algo no cumple, proponer_soluciones prueba secciones más grandes; aplicar_solucion \
+pone una solo si la persona lo pide.
 - La responsabilidad del cálculo es de la persona profesional que firma.
 """
 
@@ -139,6 +145,10 @@ def crear_servidor(
             description=descripcion(nombre),
             annotations=_anotaciones(nombre not in ESCRIBEN, nombre == "guardar_proyecto"),
         )
+
+    # Recetas (prompts de MCP): pedidos armados para las tareas de siempre.
+    for nombre, receta in RECETAS.items():
+        servidor.prompt(name=nombre, description=" ".join((receta.__doc__ or "").split()))(receta)
 
     def leer(nombre: str) -> str:
         try:

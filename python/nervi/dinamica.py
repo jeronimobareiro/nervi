@@ -40,6 +40,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from . import _core
+from .deformada import Deformada3D, deformada
 from .modelo3d import ResultadoCaso3D, _pisos, derivas_de_piso
 
 _DIRECCIONES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
@@ -184,6 +185,16 @@ class ResultadosModal3D:
         res._pisos = _pisos(self._modelo)
         res._u_modal = self.modos * escala[:, None, None]
         return res
+
+    def deformada(self, modo: int, n_tramos: int = 12) -> Deformada3D:
+        """Forma del modo ``modo`` (desde 0, normalizada a masa) muestreada a lo largo
+        de las barras, sin cargas en el tramo: la interpolación cúbica del elemento
+        entre sus extremos, en Rust (:mod:`nervi.deformada`)."""
+        if not 0 <= modo < self.n_modos:
+            raise IndexError(f"el modelo tiene {self.n_modos} modos, no el {modo}")
+        return deformada(
+            self._modelo, self.modos[modo], None, n_tramos=n_tramos, nombre=f"Modo {modo + 1}"
+        )
 
     def __repr__(self) -> str:
         return f"ResultadosModal3D({self.n_modos} modos, T1 = {self.periodos[0]:.4g})"

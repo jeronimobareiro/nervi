@@ -13,7 +13,7 @@ Software libre y colaborativo de diseño y cálculo de estructuras, con un núcl
 
 Documentación: **[jeronimobareiro.github.io/nervi](https://jeronimobareiro.github.io/nervi/)**.
 
-> **Estado: versión preliminar en desarrollo.** El pórtico plano lineal elástico (Fase 1) está casi completo y tiene interfaz de escritorio. El pórtico espacial y la dinámica (Fase 2) y el diseño de hormigón armado según ACI 318-19 (Fase 3) ya empezaron y son preliminares o experimentales. Todavía no hay norma regional ni IFC. Detalle en [`docs/ESTADO.md`](docs/ESTADO.md) y plan en la [hoja de ruta](docs/hoja-de-ruta.md).
+> **Estado: versión preliminar en desarrollo.** El pórtico plano lineal elástico (Fase 1) está casi completo y tiene interfaz de escritorio. El pórtico espacial y la dinámica (Fase 2) y el diseño de hormigón armado según ACI 318-19 y CIRSOC 201-2005 (Fase 3) ya empezaron y son preliminares o experimentales. Todavía no hay IFC. Detalle en [`docs/ESTADO.md`](docs/ESTADO.md) y plan en la [hoja de ruta](docs/hoja-de-ruta.md).
 >
 > Este software asiste al ingeniero; no reemplaza su criterio ni su responsabilidad profesional. Verificá siempre los resultados.
 
@@ -29,11 +29,12 @@ Documentación: **[jeronimobareiro.github.io/nervi](https://jeronimobareiro.gith
 - **Dinámica** (preliminar): masas nodales, de las barras (concentradas o consistentes) y desde los casos de carga; análisis modal con periodos, formas y masa participante por dirección; espectro de respuesta con SRSS o CQC (`Modelo3D.modal`). El espectro de la norma lo da quien diseña. En el pórtico plano también desde la interfaz (`nervi.dinamica_plana`).
 - **Modelo físico** del edificio (`nervi.fisico.ModeloFisico`, preliminar): pisos con su nivel, ejes, materiales y secciones, y columnas, vigas, losas macizas y muros como objetos, guardados en el `.nrv`. En la interfaz, un proyecto con edificio muestra la planta de cada piso (con ▲▼ para subir y bajar), el árbol, tablas y propiedades editables y un gestor de plantas. Las **cargas por planta** (permanente y sobrecarga en kN/m², más el peso propio de cada losa) se reparten a vigas y muros por áreas tributarias, con equilibrio exacto, y la etapa *Cargas* muestra las zonas y lo que recibe cada viga. Se **dibuja con el mouse**: ejes, columnas (una o una en cada cruce de ejes de una ventana), vigas y muros encadenados, losas con un clic dentro del paño y **huecos** en las losas (escaleras, ascensores, ductos), que descuentan área, peso y cargas, con enganche a extremos, medios, cruces, perpendicular, sobre el elemento, polar, prolongaciones, ejes y grilla (elegidos en una lista desplegable), Orto (F8) y largo y ángulo escritos. Del edificio se genera solo el **modelo de cálculo** (pórtico espacial con brazos rígidos, un diafragma por piso, las cargas de las losas y, en cada columna o muro de la base, un vínculo empotrado, articulado o elástico, con vigas y columnas que se pueden articular en sus extremos; `ModeloFisico.modelo_calculo()` desde Python): *Calcular* (F5) lo resuelve en Rust junto con las combinaciones de la norma de cargas del proyecto (ASCE 7-16: 1.4D y 1.2D + 1.6L) o las propias del edificio, se le puede pedir el análisis modal desde Python, la vista 3D muestra el edificio, el modelo de cálculo o los dos con sus diagramas, y *Cálculo › Por elemento* devuelve los esfuerzos a cada viga, columna y muro. No hay selector *Edificio | Cálculo*: las etapas (Modelo › Cargas › Cálculo › Dimensionamiento) deciden qué se ve: herramientas, árbol, propiedades y tablas, cada etapa con un atajo (Ctrl+1 a Ctrl+4).
 
-### Diseño de hormigón armado según ACI 318-19 (experimental)
+### Diseño de hormigón armado según ACI 318-19 y CIRSOC 201-2005 (experimental)
 
 - Combinaciones de carga y envolventes por sección (`nervi.design`).
 - **Vigas** rectangulares: armadura a flexión simple o doble, elección de barras comerciales y estribos a cortante; flechas inmediatas y diferidas con inercia efectiva, fisuración y longitudes de anclaje, ganchos y empalmes (`aci318.servicio`, `aci318.detalle`). La flexión y la elección de barras corren en Rust.
 - **Columnas**: flexocompresión biaxial con curva de interacción, esbeltez por magnificación de momentos y elección de la armadura, desde el pórtico plano o el espacial. El cálculo corre en Rust.
+- **Normativa argentina**: las vigas y columnas del pórtico y del edificio se dimensionan también con **CIRSOC 201-2005** (`nervi.design.cirsoc201`), con las combinaciones de CIRSOC 201-2005 §9.2.1 (norma de cargas CIRSOC 101-2005); la etapa *Dimensionamiento* y la memoria citan los artículos del reglamento.
 
 Todavía no lo revisó un ingeniero estructural: no usar para proyecto.
 
@@ -89,7 +90,7 @@ El modelo de cálculo se carga en tablas o se **dibuja con el mouse** en la vist
 
 El tema claro u oscuro y el tamaño de letra se eligen en **Preferencias** (el ícono de abajo en la barra lateral); los datos de la carátula, los materiales y los criterios de diseño, en **Configuración del proyecto** (menú Archivo). Los instaladores para Windows (`.exe`) y Linux (AppImage) se generan en [Releases](https://github.com/jeronimobareiro/nervi/releases) al publicar una etiqueta `v*`; no están firmados. Una guía paso a paso está en [Primeros pasos](https://jeronimobareiro.github.io/nervi/primeros-pasos/).
 
-> **Versión preliminar, no apta para proyecto.** El análisis lineal elástico está verificado contra soluciones analíticas; el pórtico espacial y la dinámica son preliminares, y el diseño según ACI 318-19 es experimental y todavía no lo revisó un ingeniero estructural.
+> **Versión preliminar, no apta para proyecto.** El análisis lineal elástico está verificado contra soluciones analíticas; el pórtico espacial y la dinámica son preliminares, y el diseño según ACI 318-19 y CIRSOC 201-2005 es experimental y todavía no lo revisó un ingeniero estructural.
 
 ## Compilar desde el código fuente
 
@@ -113,7 +114,7 @@ crates/nervi-core/   núcleo numérico en Rust puro (sin Python)
   tests/              casos contra soluciones analíticas
 crates/nervi-py/     puente PyO3 (contratos en docs/contrato-datos.md)
 python/nervi/        paquete Python: API, formato .nrv, memoria PDF
-  design/             diseño según norma (ACI 318-19)
+  design/             diseño según norma (ACI 318-19, CIRSOC 201-2005)
   gui/                interfaz de escritorio y su sistema de diseño (estilo.py)
 tests/               pruebas de la API Python y de la interfaz
 verification/        casos de verificación en TOML, sin Rust

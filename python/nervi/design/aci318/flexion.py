@@ -117,7 +117,16 @@ def _resistencia(
         raise ValueError("d_comp tiene que estar entre 0 y d")
     return ResistenciaFlexion(
         *_core.viga_resistencia(
-            _core.VERSION_CONTRATO_DISENO, b, d, As, mat.fc, mat.fy, As_comp, d_comp, dt
+            _core.VERSION_CONTRATO_DISENO,
+            b,
+            d,
+            As,
+            mat.fc,
+            mat.fy,
+            As_comp,
+            d_comp,
+            dt,
+            norma=mat.NORMA,
         )
     )
 
@@ -164,7 +173,7 @@ def armadura_flexion(
     dt = d if dt is None else dt
     if dt < d:
         raise ValueError("dt (capa más traccionada) no puede ser menor que d")
-    lim = mat.eps_ty + 0.003 if eps_t_min is None else eps_t_min
+    lim = mat.eps_t_traccion if eps_t_min is None else eps_t_min
     if lim < EPS_T_MIN_VIGAS:
         raise ValueError(f"eps_t_min = {lim}; en vigas el mínimo es 0.004 (§9.3.3.1)")
     mu = abs(Mu)
@@ -173,7 +182,7 @@ def armadura_flexion(
     # Armadura simple que deja exactamente εt = lim en la capa extrema y, si alcanza,
     # la armadura simple por bisección sobre el área (en Rust).
     as_lim, c_lim, t_lim, simple = _core.viga_armadura_simple(
-        _core.VERSION_CONTRATO_DISENO, mu, b, d, dt, mat.fc, mat.fy, lim
+        _core.VERSION_CONTRATO_DISENO, mu, b, d, dt, mat.fc, mat.fy, lim, norma=mat.NORMA
     )
     r_lim = ResistenciaFlexion(*t_lim)
     if simple is not None:
@@ -189,7 +198,7 @@ def armadura_flexion(
     if not 0 < d_comp < d:
         raise ValueError("d_comp tiene que estar entre 0 y d")
     # Doble armadura con el eje neutro fijo en c_lim: el par As'·f's / As2·fy toma el resto.
-    a_lim = beta1(mat.fc) * c_lim
+    a_lim = mat.beta1 * c_lim
     fsc = min(mat.fy, ES * EPS_CU * (c_lim - d_comp) / c_lim)
     fsc_neto = fsc - (0.85 * mat.fc if a_lim > d_comp else 0.0)
     if fsc_neto <= 0:
@@ -269,13 +278,13 @@ def elegir_barras(
     if max_capas not in (1, 2):
         raise ValueError("max_capas tiene que ser 1 o 2")
     mu = abs(Mu)
-    lim = mat.eps_ty + 0.003 if eps_t_min is None else eps_t_min
+    lim = mat.eps_t_traccion if eps_t_min is None else eps_t_min
     if lim < EPS_T_MIN_VIGAS:
         raise ValueError("en vigas eps_t_min no puede ser menor que 0.004 (§9.3.3.1)")
     elegida = _core.viga_elegir_barras(
         _core.VERSION_CONTRATO_DISENO, mu, seccion.b, seccion.h, seccion.recubrimiento,
         seccion.d_estribo, seccion.d_agregado, mat.fc, mat.fy, lim,
-        np.asarray(diametros, dtype=np.float64), max_capas, max_barras,
+        np.asarray(diametros, dtype=np.float64), max_capas, max_barras, norma=mat.NORMA,
     )  # fmt: skip
     if elegida is not None:
         indices, area, d, dt, b_nec, s_libre, as_req, t = elegida

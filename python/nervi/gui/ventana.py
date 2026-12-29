@@ -108,6 +108,8 @@ from .controles import (
     PuntoEstado,
     TituloMenu,
 )
+from .deformada import VentanaDeformada
+from .deformada import abrir as abrir_deformada
 from .diagramas_planta import DiagramaPlanta
 from .dibujo import ENGANCHES, HERRAMIENTAS, PASO_GRILLA_M, PanelHerramienta
 from .dibujo_calculo import ENGANCHES_CALCULO, HERRAMIENTAS_CALCULO, PanelCalculo
@@ -318,6 +320,7 @@ ICONOS_ACCION = {
     "a_combinaciones": "combinaciones",
     "a_calcular": "calcular",
     "a_dinamica": "modal",
+    "a_deformada": "ventana_deformada",
     "a_disenar": "dimensionar",
     "a_revision": "revision_geometria",
     "a_ver_memoria": "memoria",
@@ -358,6 +361,7 @@ class Ventana(QMainWindow):
         self._grupos_dimensionamiento = False
         #: Lo último que se pintó de la etapa Dimensionamiento (para no repintar el 3D).
         self._clave_dimensionamiento: tuple = ()
+        self._ventana_deformada: VentanaDeformada | None = None
         self.sesion = sesion or Sesion()
         self.canal = CanalVentana(self.sesion, self)
         self.setWindowIcon(icono())
@@ -673,6 +677,7 @@ class Ventana(QMainWindow):
         self.a_calcular = self._accion("Calcular", self.calcular, "F5")
         self.a_disenar = self._accion("Dimensionar vigas y columnas", self.disenar, "F6")
         self.a_dinamica = self._accion("Análisis modal y espectral", self.analizar_dinamica)
+        self.a_deformada = self._accion("Ventana de deformada", lambda: self.abrir_deformada())
         self.a_memoria = self._accion(
             "Exportar memoria de cálculo (PDF)", self.exportar_memoria, "Ctrl+P"
         )
@@ -1079,6 +1084,7 @@ class Ventana(QMainWindow):
             "calcular": menu(
                 self.a_calcular,
                 self.a_dinamica,
+                self.a_deformada,
                 None,
                 self.a_disenar,
                 None,
@@ -1507,6 +1513,16 @@ class Ventana(QMainWindow):
         self.b_pdelta.setAccessibleName("Segundo orden P-Δ")
         self.b_pdelta.toggled.connect(self._segundo_orden)
         capa.addWidget(self.b_pdelta)
+        # Ventana de deformada del edificio (Idea 13, aprobada el 03/12/2026).
+        self.b_deformada = QPushButton(objectName="segmento")
+        _solo_icono(
+            self.b_deformada,
+            "ventana_deformada",
+            "Ventana de deformada: caso, variable, emulación y vistas sincronizadas",
+        )
+        self.b_deformada.setAccessibleName("Ventana de deformada")
+        self.b_deformada.clicked.connect(lambda: self.abrir_deformada())
+        capa.addWidget(self.b_deformada)
         self.b_valores = QPushButton(objectName="segmento", checkable=True, checked=True)
         _solo_icono(self.b_valores, "valores", "Valores sobre los diagramas")
         self.b_valores.toggled.connect(self._valores)
@@ -2096,6 +2112,8 @@ class Ventana(QMainWindow):
         self._espacio_combinacion.changeSize(
             0 if self._etapas_compactas else 8, 0, QSizePolicy.Fixed, QSizePolicy.Minimum
         )
+        # Compacta, la ventana de deformada queda en el menú Calcular y el buscador (E1).
+        self._ver_b_deformada()
         # Compacta, los diagramas quedan solo con su ícono.
         for clave, b in self.botones_diagrama.items():
             b.setText("" if self._etapas_compactas else LETRAS_DIAGRAMA[clave])
@@ -2970,6 +2988,7 @@ class Ventana(QMainWindow):
         self.combo_portico.setVisible(edificio)
         # El motor tiene P-Δ solo en el pórtico espacial del edificio.
         self.b_pdelta.setVisible(edificio)
+        self._ver_b_deformada()
         self._sincronizar_segundo_orden()
         if not edificio and n in et.HERRAMIENTAS_PORTICO:
             for clave, b in self.botones_herramienta_calculo.items():
@@ -3264,6 +3283,45 @@ class Ventana(QMainWindow):
         d.aplicada.connect(lambda texto: self.statusBar().showMessage(texto, 6000))
         d.open()
         return d
+
+    def _ver_b_deformada(self) -> None:
+        """El botón de la ventana de deformada, solo en un edificio y con la ventana
+        ancha: angosta, queda en el menú *Calcular* y en el buscador (error E1)."""
+        if hasattr(self, "b_deformada"):
+            compacta = getattr(self, "_etapas_compactas", False)
+            self.b_deformada.setVisible(self.modo == "edificio" and not compacta)
+
+    def abrir_deformada(self) -> VentanaDeformada | None:
+        """Ventana de deformada del edificio (Idea 13). Calcula si los resultados no
+        están al día y pasa a la etapa Cálculo; si ya está abierta, la trae al frente."""
+        if not self.sesion.es_edificio:
+            self.statusBar().showMessage(
+                "✕ La ventana de deformada es del edificio: en una estructura de barras, "
+                "elegí el diagrama δ",
+                6000,
+            )
+            return None
+        if not (self.sesion.edificio_al_dia and self.sesion.resultados_edificio is not None):
+            if not self.calcular():
+                return None
+        if self.etapas.checkedId() != CALCULO:
+            self.ir_a_etapa(CALCULO)
+        abierta = self._ventana_deformada
+        if abierta is not None and abierta.isVisible():
+            abierta.raise_()
+            abierta.activateWindow()
+            return abierta
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            v = abrir_deformada(self.sesion, self)
+        finally:
+            QApplication.restoreOverrideCursor()
+        # Resultados nuevos (otro cálculo, un cambio del modelo): la ventana se cierra
+        # para no mostrar una deformada vencida.
+        self.sesion.resultados_cambiados.connect(v.revisar_vigencia)
+        self.sesion.fisico_cambiado.connect(v.revisar_vigencia)
+        self._ventana_deformada = v
+        return v
 
     def _ver_en_modelo(self, lista: str, id: int) -> None:
         self.ir_a_etapa(MODELO)

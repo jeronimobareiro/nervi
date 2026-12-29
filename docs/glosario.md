@@ -150,6 +150,10 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | momento torsor, torsor (`T`) | torque, twisting moment | momento torçor | крутящий момент |
 | diagrama (`diagrama`) | diagram | diagrama | эпюра |
 | deformada | deflected shape | deformada | деформированная схема |
+| deformada muestreada (`Deformada3D`, `deformada_3d`) | sampled deflected shape | deformada amostrada | деформированная схема по точкам |
+| tramo de barra (`n_tramos`) | member segment | trecho de barra | участок стержня |
+| emular (la deformada) | animate (the deflected shape) | animar (a deformada) | анимировать (деформированную схему) |
+| fase (de la emulación) | phase (of the animation) | fase (da animação) | фаза (анимации) |
 | flecha | deflection | flecha | прогиб |
 | envolvente (`envolvente`) | envelope | envoltória | огибающая |
 | masa (`masa_nodal`, `masa_lineal`) | mass | massa | масса |
@@ -314,6 +318,7 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | historial (módulo `historial` del `.nrv`), resumen de cambios (`resumir_cambios`) | change log, change summary | histórico, resumo de alterações | журнал изменений, сводка изменений |
 | agente de IA, servidor MCP (`nervi-mcp`), herramienta de consulta (`nervi.ia.herramientas`) | AI agent, MCP server, query tool | agente de IA, servidor MCP, ferramenta de consulta | ИИ-агент, MCP-сервер, инструмент запроса |
 | lote de operaciones (`nervi.ia.operaciones`), proyecto propio del agente (`nervi-mcp --editar`, `FuenteTrabajo`) | batch of operations, agent's own project | lote de operações, projeto próprio do agente | пакет операций, собственный проект агента |
+| receta del agente (*prompt* de MCP, `nervi.ia.recetas`) | prompt (MCP prompt template) | receita (*prompt* de MCP) | шаблон запроса (MCP prompt) |
 | importar DXF (`nervi.importar.dxf`), capa, tolerancia | DXF import, layer, tolerance | importar DXF, camada, tolerância | импорт DXF, слой, допуск |
 | canal local (`nervi.ia.canal`), conectar con mi IA, secreto | local channel, connect my AI, secret token | canal local, conectar minha IA, segredo | локальный канал, подключить мой ИИ, секретный токен |
 | configurar en mi IA (`nervi.ia.clientes`, `DialogoConfigurarIA`), IA local gratuita | set up in my AI, free local AI | configurar na minha IA, IA local gratuita | настроить в моём ИИ, бесплатный локальный ИИ |
