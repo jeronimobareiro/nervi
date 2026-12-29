@@ -64,19 +64,36 @@ def test_losas_vigas_y_columnas_a_mano():
         esperado = 5.0 / (18.5 if horizontal else 16.0) * 1e3
         assert h[pv.id] == pytest.approx(esperado, rel=1e-12)
         assert pv.h == math.ceil(esperado / 50) * 50 and pv.b == 200.0
-    # Columnas: la central de y = 0 recibe 5 × 2,5 m por piso.
+    # Columnas: la central de y = 0 recibe por las vigas 5 × 2,5 m de losa por piso
+    # (las mismas zonas tributarias del reparto), la mitad de las dos vigas de y = 0
+    # y la de x = 5 (20 x 50: 2,5 kN/m) y su peso (30 x 30 en 3 m por piso).
     pb = r.columnas[2]  # (5, 0)
     assert [t.area_piso for t in pb.tramos] == pytest.approx([12.5, 12.5])
     d = 0.12 * 25 + 1.5
-    pu = 2 * 12.5 * (1.2 * d + 1.6 * 2.5)
+    peso_vigas = 0.2 * 0.5 * 25 * (2.5 + 2.5 + 2.5)
+    peso_columna = 0.3 * 0.3 * 25 * 3.0
+    d_piso = 12.5 * d + peso_vigas + peso_columna
+    assert pb.tramos[0].d == pytest.approx(2 * d_piso, rel=1e-12)
+    pu = 2 * (1.2 * d_piso + 1.6 * 12.5 * 2.5)
     assert pb.tramos[0].pu == pytest.approx(pu, rel=1e-12)
     ag = pu / (0.65 * 0.8 * (0.85 * 25 * 0.99 + 420 * 0.01) * 1000) * 1e6
     assert pb.tramos[0].ag == pytest.approx(ag, rel=1e-12)
-    assert pb.tramos[0].lado == max(math.ceil(math.sqrt(ag) / 50) * 50, 200)
+    assert pb.tramos[0].lado == max(math.ceil(math.sqrt(ag) / 50) * 50, 250)
     assert "ASCE 7-16" in pb.cita
-    # El área de influencia reparte toda la losa.
+    # Toda la losa llega a las columnas, y toda la carga: lo que reciben las columnas
+    # del último piso es todo lo que reparte Cargas más el peso de vigas y columnas.
     total = sum(t.area_piso for pc in r.columnas for t in pc.tramos)
     assert total == pytest.approx(2 * 50.0)
+    assert r.sin_apoyo["D"] == 0.0 and r.a_muros["D"] == 0.0
+    rep = mf.repartir_cargas()
+    n_vigas = len(mf.lista("vigas"))
+    d_total = (
+        rep.total("peso_propio")
+        + rep.total("permanente")
+        + n_vigas * 0.2 * 0.5 * 25 * 5.0
+        + 6 * peso_columna * 2
+    )
+    assert sum(pc.tramos[0].d for pc in r.columnas) == pytest.approx(d_total, rel=1e-12)
 
 
 def test_columnas_apiladas_dan_lo_mismo():
@@ -189,3 +206,33 @@ def test_norma_de_hormigon_sin_predimensionado():
     )
     assert r.vigas[0].cita == "CIRSOC 201-2005 Tabla 9.5(a)"
     assert "CIRSOC 201-2005 §9.2.1" in r.columnas[0].cita
+
+
+def test_cargas_en_planta_y_vigas_sobre_vigas_llegan_a_las_columnas():
+    """Las cargas dibujadas en planta (U19) y una viga que apoya en otra bajan a las
+    columnas por el mismo camino que en Cargas: lo que reparte Cargas a las vigas,
+    más el peso de vigas y columnas, es lo que reciben las columnas."""
+    mf = _edificio(pisos=1)
+    p1 = mf.lista("pisos")[1]["id"]
+    v = mf.lista("secciones")[1]["id"]
+    h25 = mf.lista("materiales")[0]["id"]
+    # Viga secundaria en x = 2,5 de y = 0 a y = 5: apoya en las vigas de y = 0 y 5.
+    mf.agregar_viga(p1, (2.5, 0.0), (2.5, 5.0), v, h25)
+    mf.agregar_carga(p1, "sobrecarga", 3.0, contorno=[(6, 1), (9, 1), (9, 4), (6, 4)])
+    mf.agregar_carga(p1, "permanente", 2.0, p1=(1, 2.5), p2=(4, 2.5))
+    mf.agregar_carga(p1, "sobrecarga", 10.0, punto=(7.5, 2.5))
+    r = predimensionar(mf)
+    rep = mf.repartir_cargas()
+    assert not [a for a in r.avisos if "Viga" in a]
+    n_vigas = len(mf.lista("vigas"))
+    d_total = (
+        rep.total("peso_propio")
+        + rep.total("permanente")
+        + (n_vigas - 1) * 0.2 * 0.5 * 25 * 5.0
+        + 0.2 * 0.5 * 25 * 5.0  # la secundaria también mide 5 m
+        + 6 * 0.3 * 0.3 * 25 * 3.0
+    )
+    assert sum(pc.tramos[0].d for pc in r.columnas) == pytest.approx(d_total, rel=1e-12)
+    l_total = rep.total("sobrecarga")
+    assert l_total == pytest.approx(2.5 * 50 + 3.0 * 9 + 10.0, rel=1e-12)
+    assert sum(pc.tramos[0].l for pc in r.columnas) == pytest.approx(l_total, rel=1e-12)

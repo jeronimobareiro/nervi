@@ -301,6 +301,7 @@ fn vigas_continuas_y_voladizo() {
             desde: 0,
             hasta: 1,
             fc: 25.0,
+            peso: 0.0,
         })
         .collect();
     let vigas = vec![
@@ -362,10 +363,62 @@ fn vigas_continuas_y_voladizo() {
     assert_eq!(r[4], ResultadoViga::SinApoyos);
 }
 
+/// Carga distribuida uniforme `q` (por metro) de `a` a `b`.
+fn uniforme(a: f64, b: f64, q: Carga) -> DistribuidaViga {
+    DistribuidaViga { a, b, q1: q, q2: q }
+}
+
+/// Lo que una losa cuadrada de lado 4 m que trabaja en dos direcciones deja sobre
+/// uno de sus bordes: un triángulo de 2 m de alto (4 m² de zona tributaria), con
+/// `D` y `L` (reducible) por m².
+fn triangulo(d: f64, l: f64) -> [DistribuidaViga; 2] {
+    let q = |w: f64| [w, w, d * w, l * w, 0.0, 0.0, 0.0];
+    [
+        DistribuidaViga {
+            a: 0.0,
+            b: 2.0,
+            q1: q(0.0),
+            q2: q(2.0),
+        },
+        DistribuidaViga {
+            a: 2.0,
+            b: 4.0,
+            q1: q(2.0),
+            q2: q(0.0),
+        },
+    ]
+}
+
+fn viga_cargada(grupo: usize, p1: [f64; 2], p2: [f64; 2], lados: usize) -> VigaCargada {
+    let mut distribuidas = Vec::new();
+    for _ in 0..lados {
+        distribuidas.extend(triangulo(5.0, 2.0));
+    }
+    VigaCargada {
+        grupo,
+        p1,
+        p2,
+        distribuidas,
+        puntuales: Vec::new(),
+    }
+}
+
+fn opciones() -> OpcionesColumnas {
+    OpcionesColumnas {
+        fy: 420.0,
+        cuantia: 0.01,
+        phi: 0.65,
+        reducir: false,
+        kll: 4.0,
+        tol: 1e-6,
+    }
+}
+
 #[test]
-fn columnas_por_area_de_influencia() {
-    // Planta de 8 × 8 m con cuatro losas de 4 × 4 y columnas en la grilla de 4 m;
-    // dos pisos iguales (índices 1 y 2) sobre la base (0).
+fn columnas_por_las_vigas() {
+    // Planta de 8 × 8 m con cuatro losas de 4 × 4, vigas en la grilla de 4 m (una por
+    // vano) y columnas en los cruces; dos pisos iguales (índices 1 y 2) sobre la
+    // base (0). Cada losa deja un triángulo de 4 m² en cada borde.
     let mut columnas = Vec::new();
     for y in [0.0, 4.0, 8.0] {
         for x in [0.0, 4.0, 8.0] {
@@ -374,67 +427,125 @@ fn columnas_por_area_de_influencia() {
                 desde: 0,
                 hasta: 2,
                 fc: 25.0,
+                peso: 0.0,
             });
         }
     }
-    let mut losas = Vec::new();
+    let mut vigas = Vec::new();
     for piso in [1, 2] {
-        for (x, y) in [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (4.0, 4.0)] {
-            losas.push(LosaCargada {
-                grupo: piso,
-                contorno: rect(x, y, x + 4.0, y + 4.0),
-                cargas: [5.0, 2.0, 0.0, 0.0],
-                reducible: true,
-            });
+        for c in [0.0, 4.0, 8.0] {
+            let lados = if c == 4.0 { 2 } else { 1 };
+            for t in [0.0, 4.0] {
+                vigas.push(viga_cargada(piso, [t, c], [t + 4.0, c], lados));
+                vigas.push(viga_cargada(piso, [c, t], [c, t + 4.0], lados));
+            }
         }
     }
-    let op = OpcionesColumnas {
-        fy: 420.0,
-        cuantia: 0.01,
-        phi: 0.65,
-        reducir: false,
-        kll: 4.0,
-        tol: 1e-6,
-    };
-    let r = predimensionar_columnas(&columnas, &losas, 3, &op).unwrap();
-    let centro = &r[4];
+    let niveles = [0.0, 3.0, 6.0];
+    let op = opciones();
+    let r = predimensionar_columnas(&columnas, &vigas, &[], &niveles, &op).unwrap();
+    assert!(r.vigas_sin_apoyo.is_empty());
+    let centro = &r.tramos[4];
     assert_eq!(centro.len(), 2);
-    // Columna central: 4 × 4 m por piso; en el tramo de abajo, dos pisos.
+    // Columna central: 4 vigas interiores le dan la mitad de 8 m² cada una.
     cerca(centro[1].area_piso, 16.0);
     cerca(centro[0].area, 32.0);
     cerca(centro[0].cargas[0], 32.0 * 5.0);
     cerca(centro[0].pu, 32.0 * (1.2 * 5.0 + 1.6 * 2.0));
     let ag = 32.0 * 9.2 / (0.65 * 0.8 * (0.85 * 25.0 * 0.99 + 420.0 * 0.01) * 1000.0);
     cerca(centro[0].ag, ag);
-    // Borde 2 × 4 y esquina 2 × 2.
-    cerca(r[1][1].area_piso, 8.0);
-    cerca(r[0][1].area_piso, 4.0);
-    // El área se reparte entera.
-    let total: f64 = r.iter().map(|t| t[1].area_piso).sum();
+    // Borde 8 m² y esquina 4 m², como el área de influencia de la grilla.
+    cerca(r.tramos[1][1].area_piso, 8.0);
+    cerca(r.tramos[0][1].area_piso, 4.0);
+    // Todo llega a las columnas.
+    let total: f64 = r.tramos.iter().map(|t| t[1].area_piso).sum();
     cerca(total, 64.0);
     // Con reducción: tramo de abajo de la central, KLL·AT = 128 m², dos pisos.
     let op = OpcionesColumnas {
         reducir: true,
         ..op
     };
-    let r = predimensionar_columnas(&columnas, &losas, 3, &op).unwrap();
+    let r = predimensionar_columnas(&columnas, &vigas, &[], &niveles, &op).unwrap();
     let f = 0.25 + 4.57 / 128.0_f64.sqrt();
-    cerca(r[4][0].factor, f);
-    cerca(r[4][0].l_reducida, f * 64.0);
-    cerca(r[4][0].pu, 1.2 * 160.0 + 1.6 * f * 64.0);
+    cerca(r.tramos[4][0].factor, f);
+    cerca(r.tramos[4][0].l_reducida, f * 64.0);
+    cerca(r.tramos[4][0].pu, 1.2 * 160.0 + 1.6 * f * 64.0);
     // Tramo de arriba: 64 m², un piso → no baja de 0,5.
-    cerca(r[4][1].factor, (0.25 + 4.57 / 8.0_f64).max(0.5));
+    cerca(r.tramos[4][1].factor, (0.25 + 4.57 / 8.0_f64).max(0.5));
     // Esquina de arriba: 16 m² < 37,16 → sin reducción.
-    cerca(r[0][1].factor, 1.0);
+    cerca(r.tramos[0][1].factor, 1.0);
     // Las mismas columnas modeladas piso por piso dan lo mismo en el tramo de abajo.
     let mut apiladas = Vec::new();
     for c in &columnas {
         apiladas.push(ColumnaPredim { hasta: 1, ..*c });
         apiladas.push(ColumnaPredim { desde: 1, ..*c });
     }
-    let r2 = predimensionar_columnas(&apiladas, &losas, 3, &op).unwrap();
-    assert_eq!(r2[8], vec![r[4][0]]);
-    assert_eq!(r2[9], vec![r[4][1]]);
+    let r2 = predimensionar_columnas(&apiladas, &vigas, &[], &niveles, &op).unwrap();
+    assert_eq!(r2.tramos[8], vec![r.tramos[4][0]]);
+    assert_eq!(r2.tramos[9], vec![r.tramos[4][1]]);
+    // El peso propio de la columna suma su altura en cada tramo.
+    let pesadas: Vec<ColumnaPredim> = columnas
+        .iter()
+        .map(|c| ColumnaPredim { peso: 2.5, ..*c })
+        .collect();
+    let r3 = predimensionar_columnas(&pesadas, &vigas, &[], &niveles, &op).unwrap();
+    cerca(r3.tramos[4][1].cargas[0], 16.0 * 5.0 + 2.5 * 3.0);
+    cerca(r3.tramos[4][0].cargas[0], 32.0 * 5.0 + 2.5 * 6.0);
+}
+
+#[test]
+fn vigas_sobre_vigas_muros_y_sin_apoyo() {
+    let col = |x: f64, y: f64| ColumnaPredim {
+        punto: [x, y],
+        desde: 0,
+        hasta: 1,
+        fc: 25.0,
+        peso: 0.0,
+    };
+    let d = |q: f64| [0.0, 0.0, q, 0.0, 0.0, 0.0, 0.0];
+    let cargada = |p1: [f64; 2], p2: [f64; 2], q: f64| VigaCargada {
+        grupo: 1,
+        p1,
+        p2,
+        distribuidas: vec![uniforme(0.0, largo(p1, p2), d(q))],
+        puntuales: Vec::new(),
+    };
+    fn largo(a: [f64; 2], b: [f64; 2]) -> f64 {
+        (b[0] - a[0]).hypot(b[1] - a[1])
+    }
+    let columnas = vec![col(0.0, 0.0), col(6.0, 0.0), col(20.0, 0.0), col(24.0, 4.0)];
+    let mut principal = cargada([0.0, 0.0], [6.0, 0.0], 0.0);
+    // Una carga concentrada de 12 kN a 3 m de p1 (en el medio).
+    principal.puntuales.push((3.0, d(12.0)));
+    let vigas = vec![
+        principal,
+        // Secundaria: nace en la principal (x = 2) y termina sobre un muro (y = 5).
+        cargada([2.0, 0.0], [2.0, 5.0], 10.0),
+        // Suelta: no toca nada.
+        cargada([10.0, 0.0], [12.0, 0.0], 3.0),
+        // Esquina sin columna: cada una termina en la otra (ciclo).
+        cargada([20.0, 0.0], [20.0, 4.0], 2.0),
+        cargada([20.0, 4.0], [24.0, 4.0], 4.0),
+    ];
+    let muros = vec![MuroPredim {
+        grupo: 1,
+        p1: [0.0, 5.0],
+        p2: [6.0, 5.0],
+    }];
+    let r = predimensionar_columnas(&columnas, &vigas, &muros, &[0.0, 3.0], &opciones()).unwrap();
+    // La secundaria da 25 kN a la principal en x = 2 y 25 al muro.
+    cerca(r.a_muros[2], 25.0);
+    cerca(r.tramos[0][0].cargas[0], 25.0 * 4.0 / 6.0 + 6.0);
+    cerca(r.tramos[1][0].cargas[0], 25.0 * 2.0 / 6.0 + 6.0);
+    // La suelta no llega a ningún apoyo.
+    assert_eq!(r.vigas_sin_apoyo, vec![2]);
+    cerca(r.sin_apoyo[2], 6.0);
+    // Equilibrio: lo que entra es lo que llega a columnas, muros o se pierde.
+    let entra = 12.0 + 50.0 + 6.0 + 8.0 + 16.0;
+    let columnas_total: f64 = r.tramos.iter().map(|t| t[0].cargas[0]).sum();
+    cerca(columnas_total + r.a_muros[2] + r.sin_apoyo[2], entra);
+    // La esquina llega entera a sus dos columnas.
+    cerca(r.tramos[2][0].cargas[0] + r.tramos[3][0].cargas[0], 24.0);
 }
 
 #[test]
@@ -444,18 +555,20 @@ fn columnas_con_datos_invalidos() {
         desde: 1,
         hasta: 1,
         fc: 25.0,
+        peso: 0.0,
     }];
-    let op = OpcionesColumnas {
-        fy: 420.0,
-        cuantia: 0.01,
-        phi: 0.65,
-        reducir: false,
-        kll: 4.0,
-        tol: 1e-6,
-    };
-    assert!(predimensionar_columnas(&c, &[], 2, &op).is_err());
+    let op = opciones();
+    assert!(predimensionar_columnas(&c, &[], &[], &[0.0, 3.0], &op).is_err());
     let op = OpcionesColumnas { cuantia: 1.5, ..op };
-    assert!(predimensionar_columnas(&[], &[], 2, &op).is_err());
+    assert!(predimensionar_columnas(&[], &[], &[], &[0.0, 3.0], &op).is_err());
+    let v = vec![VigaCargada {
+        grupo: 5,
+        p1: [0.0, 0.0],
+        p2: [1.0, 0.0],
+        distribuidas: Vec::new(),
+        puntuales: Vec::new(),
+    }];
+    assert!(predimensionar_columnas(&[], &v, &[], &[0.0, 3.0], &opciones()).is_err());
 }
 
 #[test]

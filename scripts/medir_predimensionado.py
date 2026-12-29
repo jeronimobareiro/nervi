@@ -4,8 +4,8 @@
 Arma un edificio de ``vanos x vanos`` losas de 6 x 5 m por piso, con vigas en todos
 los ejes y columnas en cada cruce de la base al último piso, y mide
 ``nervi.predimensionado.predimensionar`` (losas, vigas y columnas por área de
-influencia con la sobrecarga reducida). Comprueba además que el área de influencia
-de las columnas reparte entera la de las losas.
+tributaria con la sobrecarga reducida, por las vigas del reparto). Comprueba además
+que el área tributaria que llega a las columnas es entera la de las losas.
 
     python scripts/medir_predimensionado.py                 # 10 x 10 vanos, 20 pisos
     python scripts/medir_predimensionado.py --vanos 4 --pisos 3
@@ -67,12 +67,12 @@ def main() -> None:
     area = sum(t.area_piso for pc in r.columnas for t in pc.tramos)
     esperada = 30.0 * a.vanos**2 * a.pisos
     if not math.isclose(area, esperada, rel_tol=1e-12):
-        raise SystemExit(f"el área de influencia no cierra: {area} != {esperada}")
+        raise SystemExit(f"el área tributaria no cierra: {area} != {esperada}")
     tiempos.sort()
     print(
         f"{len(r.losas)} losas, {len(r.vigas)} vigas, {len(r.columnas)} columnas: "
         f"mejor {tiempos[0]:.3f} s, mediana {tiempos[len(tiempos) // 2]:.3f} s "
-        f"({a.repeticiones} repeticiones). Área de influencia exacta."
+        f"({a.repeticiones} repeticiones). Área tributaria completa."
     )
 
 

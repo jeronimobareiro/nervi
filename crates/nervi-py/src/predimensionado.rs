@@ -8,9 +8,11 @@
 //! resistencias en MPa, cargas en kN/m²); las salidas, como listas de tuplas.
 
 use nervi_core::predimensionado::{
-    self as pd, Apoyos, ColumnaPredim, LosaCargada, LosaPredim, MotivoLosa, MuroPredim,
-    OpcionesColumnas, ResultadoLosa, ResultadoViga, TipoLosa, VigaPredim,
+    self as pd, Apoyos, Carga, ColumnaPredim, DistribuidaViga, LosaPredim, MotivoLosa, MuroPredim,
+    OpcionesColumnas, ResultadoLosa, ResultadoViga, TipoLosa, VigaCargada, VigaPredim, COMPONENTES,
 };
+use numpy::ndarray::ArrayView1;
+use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -24,8 +26,6 @@ type P = (f64, f64);
 type VigaPy = (usize, f64, f64, f64, f64, f64, f64, f64);
 /// Muro: `(piso, x1, y1, x2, y2)`.
 type MuroPy = (usize, f64, f64, f64, f64);
-/// Losa cargada: `(piso, contorno, D, L, Lr, S, reducible)`.
-type LosaCargadaPy = (usize, Vec<P>, f64, f64, f64, f64, bool);
 /// Salida de una losa: `(estado, tipo, apoyos, luz, h, β, αfm)`.
 type LosaSalida = (&'static str, &'static str, &'static str, f64, f64, f64, f64);
 /// Salida de un tramo de columna: `(piso, área del piso, área, D, L, Lr, S,
@@ -152,6 +152,7 @@ pub fn predimensionar_vigas(
             desde: c.2,
             hasta: c.3,
             fc: 0.0,
+            peso: 0.0,
         })
         .collect();
     let r = py.detach(|| pd::predimensionar_vigas(&vs, &cs, &ms, fy, tol));
@@ -163,28 +164,74 @@ pub fn predimensionar_vigas(
         .collect())
 }
 
-/// Predimensionado de columnas por área de influencia. `columnas`: `(x, y, desde,
-/// hasta, f'c)`; `losas`: `(piso, contorno, D, L, Lr, S, reducible)`; `pisos`:
-/// cantidad de pisos; opciones `fy`, `cuantia`, `phi`, `reducir`, `kll` y `tol`
-/// (columnas apiladas).
-/// Devuelve por columna sus tramos de abajo hacia arriba.
+/// Los [`COMPONENTES`] de `fila` desde la columna `desde`.
+fn carga_de(fila: ArrayView1<'_, f64>, desde: usize) -> Carga {
+    let mut q = [0.0; COMPONENTES];
+    for (d, x) in q.iter_mut().zip(fila.iter().skip(desde)) {
+        *d = *x;
+    }
+    q
+}
+
+fn indice_viga(v: i64, n: usize) -> PyResult<usize> {
+    usize::try_from(v)
+        .ok()
+        .filter(|&i| i < n)
+        .ok_or_else(|| PyValueError::new_err("índice de viga fuera de rango"))
+}
+
+/// Salida de las columnas: por columna sus tramos, lo que va a muros, lo que no
+/// llega a ningún apoyo y las vigas sin apoyo.
+type ColumnasSalida = (Vec<Vec<TramoPy>>, Vec<f64>, Vec<f64>, Vec<usize>);
+
+/// Predimensionado de columnas con las cargas que les llegan por las vigas.
+///
+/// `columnas`: `(x, y, desde, hasta, f'c, peso por metro)`; `vigas`: `(piso, x1, y1,
+/// x2, y2, peso por metro)`; `piezas_viga` (K) y `piezas` (K×(2 + 2C)): viga, `a`,
+/// `b` y las [`COMPONENTES`] `C` de [`Carga`] por metro en `a` y en `b` (las
+/// zonas tributarias y cargas en planta que da el reparto); `puntuales_viga` (P) y
+/// `puntuales` (P×(1 + C)): viga, `s` y la carga; `muros`: `(piso, x1, y1, x2, y2)`;
+/// `niveles`: cotas de los pisos de abajo hacia arriba (m); opciones `fy`,
+/// `cuantia`, `phi`, `reducir`, `kll` y `tol`. Devuelve `(tramos, a_muros,
+/// sin_apoyo, vigas_sin_apoyo)`.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (columnas, losas, pisos, *, fy, cuantia, phi, reducir, kll, tol))]
+#[pyo3(signature = (
+    columnas, vigas, piezas_viga, piezas, puntuales_viga, puntuales, muros, niveles,
+    *, fy, cuantia, phi, reducir, kll, tol
+))]
 pub fn predimensionar_columnas(
     py: Python<'_>,
-    columnas: Vec<(f64, f64, usize, usize, f64)>,
-    losas: Vec<LosaCargadaPy>,
-    pisos: usize,
+    columnas: Vec<(f64, f64, usize, usize, f64, f64)>,
+    vigas: Vec<(usize, f64, f64, f64, f64, f64)>,
+    piezas_viga: PyReadonlyArray1<'_, i64>,
+    piezas: PyReadonlyArray2<'_, f64>,
+    puntuales_viga: PyReadonlyArray1<'_, i64>,
+    puntuales: PyReadonlyArray2<'_, f64>,
+    muros: Vec<MuroPy>,
+    niveles: Vec<f64>,
     fy: f64,
     cuantia: f64,
     phi: f64,
     reducir: bool,
     kll: f64,
     tol: f64,
-) -> PyResult<Vec<Vec<TramoPy>>> {
-    finitos(columnas.iter().flat_map(|c| [c.0, c.1, c.4]))?;
-    finitos([fy, cuantia, phi, kll])?;
+) -> PyResult<ColumnasSalida> {
+    finitos(columnas.iter().flat_map(|c| [c.0, c.1, c.4, c.5]))?;
+    finitos(vigas.iter().flat_map(|v| [v.1, v.2, v.3, v.4, v.5]))?;
+    finitos([fy, cuantia, phi, kll, tol])?;
+    finitos(niveles.iter().copied())?;
+    let (piezas_viga, piezas) = (piezas_viga.as_array(), piezas.as_array());
+    let (puntuales_viga, puntuales) = (puntuales_viga.as_array(), puntuales.as_array());
+    if piezas.shape() != [piezas_viga.len(), 2 + 2 * COMPONENTES]
+        || puntuales.shape() != [puntuales_viga.len(), 1 + COMPONENTES]
+    {
+        return Err(PyValueError::new_err(
+            "las piezas o las fuerzas de las vigas no tienen la forma del contrato",
+        ));
+    }
+    finitos(piezas.iter().copied())?;
+    finitos(puntuales.iter().copied())?;
     let cs: Vec<ColumnaPredim> = columnas
         .iter()
         .map(|c| ColumnaPredim {
@@ -192,20 +239,44 @@ pub fn predimensionar_columnas(
             desde: c.2,
             hasta: c.3,
             fc: c.4,
+            peso: c.5,
         })
         .collect();
-    let ls = losas
+    let mut vs: Vec<VigaCargada> = vigas
         .iter()
-        .map(|l| {
-            finitos([l.2, l.3, l.4, l.5])?;
-            Ok(LosaCargada {
-                grupo: l.0,
-                contorno: contorno(&l.1)?,
-                cargas: [l.2, l.3, l.4, l.5],
-                reducible: l.6,
-            })
+        .map(|v| {
+            let largo = (v.3 - v.1).hypot(v.4 - v.2);
+            let mut peso = [0.0; COMPONENTES];
+            peso[2] = v.5;
+            VigaCargada {
+                grupo: v.0,
+                p1: [v.1, v.2],
+                p2: [v.3, v.4],
+                distribuidas: vec![DistribuidaViga {
+                    a: 0.0,
+                    b: largo,
+                    q1: peso,
+                    q2: peso,
+                }],
+                puntuales: Vec::new(),
+            }
         })
-        .collect::<PyResult<Vec<_>>>()?;
+        .collect();
+    let n = vs.len();
+    for (k, fila) in piezas.outer_iter().enumerate() {
+        let i = indice_viga(piezas_viga[k], n)?;
+        vs[i].distribuidas.push(DistribuidaViga {
+            a: fila[0],
+            b: fila[1],
+            q1: carga_de(fila, 2),
+            q2: carga_de(fila, 2 + COMPONENTES),
+        });
+    }
+    for (k, fila) in puntuales.outer_iter().enumerate() {
+        let i = indice_viga(puntuales_viga[k], n)?;
+        vs[i].puntuales.push((fila[0], carga_de(fila, 1)));
+    }
+    let ms = muros_de(&muros)?;
     let op = OpcionesColumnas {
         fy,
         cuantia,
@@ -215,9 +286,11 @@ pub fn predimensionar_columnas(
         tol,
     };
     let r = py
-        .detach(|| pd::predimensionar_columnas(&cs, &ls, pisos, &op))
+        .detach(|| pd::predimensionar_columnas(&cs, &vs, &ms, &niveles, &op))
         .map_err(|e| error_a_python(py, e))?;
-    Ok(r.into_iter()
+    let tramos = r
+        .tramos
+        .into_iter()
         .map(|tramos| {
             tramos
                 .into_iter()
@@ -238,7 +311,13 @@ pub fn predimensionar_columnas(
                 })
                 .collect()
         })
-        .collect())
+        .collect();
+    Ok((
+        tramos,
+        r.a_muros.to_vec(),
+        r.sin_apoyo.to_vec(),
+        r.vigas_sin_apoyo,
+    ))
 }
 
 /// Factor `L / L0` de reducción de la sobrecarga (ASCE 7-16 §4.7.2).

@@ -9,19 +9,24 @@ el artículo de la norma de hormigón del proyecto (ACI 318-19 o CIRSOC 201-2005
   (ACI 318-19 Tabla 7.3.1.1) y, en paños rectangulares apoyados en sus cuatro
   bordes, en dos direcciones con la rigidez de sus vigas (§8.3.1.2);
 - **vigas**: altura mínima por luz y continuidad (Tabla 9.3.1.1);
-- **columnas**: área de influencia en cada piso, cargas acumuladas desde arriba (también
-  entre columnas modeladas piso por piso en el mismo punto) con
-  la sobrecarga de cada losa (por su destino, :mod:`nervi.usos`) y, si se pide,
-  reducida por área (ASCE 7-16 §4.7.2 o CIRSOC 101-2005 §4.8.1); la carga axial
-  mayorada con las combinaciones gravitatorias y el área bruta necesaria a
-  compresión centrada (§22.4.2).
+- **columnas**: las cargas bajan por el mismo camino que en la etapa Cargas. El
+  reparto (:func:`nervi.reparto.repartir`) da a cada viga sus zonas tributarias de
+  losa (con la sobrecarga de cada losa por su destino, :mod:`nervi.usos`) y las
+  cargas en planta; cada viga suma su peso propio y lo lleva a sus apoyos
+  (columnas, muros u otras vigas) como simplemente apoyada entre ellos; cada
+  columna suma su peso y acumula desde arriba (también entre columnas modeladas
+  piso por piso en el mismo punto). La sobrecarga se reduce, si se pide, con el
+  área tributaria que llega a la columna (ASCE 7-16 §4.7.2 o CIRSOC 101-2005
+  §4.8.1); la carga axial mayorada sale de las combinaciones gravitatorias y el
+  área bruta necesaria, de la compresión centrada (§22.4.2).
 
 Las cuentas van en Rust (``nervi_core::predimensionado``); este módulo arma los
 datos, redondea las propuestas y las aplica si la persona las acepta
 (:func:`aplicar`). Lo que todavía no cubre: losas no rectangulares o sin vigas
-(C12), perfiles de acero (C9), las cargas dibujadas en planta y el peso de vigas y
-columnas en el axil (que se suman al calcular) y los huecos y muros en el área de
-influencia de las columnas (no se descuentan, del lado seguro).
+(C12), perfiles de acero (C9), viento y sismo (el predimensionado es solo
+gravitatorio: la verificación sale del cálculo) y la continuidad de las vigas (se
+toman simplemente apoyadas entre columnas, como el área tributaria clásica). El
+peso de vigas y columnas es el de su sección actual.
 """
 
 from __future__ import annotations
@@ -30,8 +35,10 @@ import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from . import _core, normas, usos
-from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA, cargas_losa
+from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA, repartir
 
 if TYPE_CHECKING:
     from .fisico import ModeloFisico
@@ -121,7 +128,8 @@ class TramoPropuesto:
     """Tramo de columna debajo del piso ``piso`` (id)."""
 
     piso: int
-    #: Área de influencia en ese piso y acumulada con los de arriba, m².
+    #: Área tributaria de losa que le llega por las vigas en ese piso y acumulada
+    #: con los de arriba, m².
     area_piso: float
     area: float
     #: Cargas acumuladas sin mayorar, kN.
@@ -160,6 +168,11 @@ class Predimensionado:
     columnas: list[PropuestaColumna] = field(default_factory=list)
     #: Avisos para quien proyecta (destinos sin valor, losas sin predimensionar…).
     avisos: list[str] = field(default_factory=list)
+    #: Lo que las vigas llevan a muros y lo que no llega a ningún apoyo, kN por caso
+    #: (``"D"``, ``"L"``, ``"Lr"``, ``"S"``): con lo que reciben las columnas, suma
+    #: todas las cargas gravitatorias del edificio.
+    a_muros: dict[str, float] = field(default_factory=dict)
+    sin_apoyo: dict[str, float] = field(default_factory=dict)
 
 
 def _redondear(x: float, paso: float) -> float:
@@ -187,7 +200,7 @@ def predimensionar(
     paso_losa: float = 10.0,
     paso_viga: float = 50.0,
     paso_columna: float = 50.0,
-    lado_minimo: float = 200.0,
+    lado_minimo: float = 250.0,
     tol: float | None = None,
 ) -> Predimensionado:
     """Propuestas de espesor de losas, altura de vigas y sección de columnas.
@@ -314,41 +327,100 @@ def predimensionar(
         )
 
     # --- Columnas ---
-    cargadas = []
+    # Las cargas de las vigas salen del reparto de la etapa Cargas: las mismas zonas
+    # tributarias y cargas en planta que se ven ahí.
+    rep = repartir(mf)
     destino_piso = {p["id"]: p.get("destino") for p in pisos}
     reducibles = {i: usos.reducible(d, norma_cargas) for i, d in destinos.items()}
+    red_losa: dict[int, bool] = {}
     for l in datos["losas"]:
-        q = cargas_losa(mf, l)
+        q = rep.cargas_losa[l["id"]]
         # El destino que de verdad usa la losa: el suyo si tiene valor; si no, el del
-        # piso (la misma regla que nervi.reparto.cargas_losa).
+        # piso (la misma regla que nervi.reparto.cargas_losa). Reducible si su destino
+        # lo es y la sobrecarga que lleva no pasa de 4,79 kN/m² (ASCE 7-16 §4.7.3).
         d_efectivo = l.get("destino")
         if "valor" not in destinos.get(d_efectivo, {}):
             d_efectivo = destino_piso[l["piso"]]
-        # Reducible si su destino lo es y la sobrecarga que de verdad lleva la losa
-        # (que puede ser la suya propia) no pasa de 4,79 kN/m² (ASCE 7-16 §4.7.3).
-        red = (
+        red_losa[l["id"]] = (
             reducibles.get(d_efectivo, False)
             and q["sobrecarga"] <= usos.SOBRECARGA_MAXIMA_REDUCIBLE
         )
-        cargadas.append(
+        if l["id"] not in rep.repartidas:
+            res.avisos.append(
+                f"Losa {l.get('nombre', l['id'])}: no se reparte entera a vigas o muros "
+                "(ver Cargas); lo que no se reparte no llega a las columnas."
+            )
+
+    # Cada tramo del reparto, en componentes [A, A red., D, L red., L no red., Lr, S]
+    # por metro en a y en b (arreglos, sin recorrer los tramos en Python).
+    arr = rep.arreglos()
+    fila_viga = {v["id"]: k for k, v in enumerate(datos["vigas"])}
+    viga_de_apoyo = np.array([fila_viga[i] if t == "vigas" else -1 for t, i in arr.apoyos] + [-1])
+    red_de_losa = np.array([red_losa[i] for i in arr.ids_losas] + [False])
+    piezas = arr.piezas
+    losa = piezas[:, 0].astype(np.int64)
+    viga = viga_de_apoyo[piezas[:, 1].astype(np.int64)]
+    red = red_de_losa[losa]  # -1 (cargas en planta): no reducible
+
+    def componentes(lineal: np.ndarray, ancho: np.ndarray) -> np.ndarray:
+        """K×C (casos de CASOS) -> K×7."""
+        w = ancho * a_m
+        l = lineal[:, 2]
+        return np.column_stack(
+            [
+                w,
+                np.where(red, w, 0.0),
+                lineal[:, 0] + lineal[:, 1],
+                np.where(red, l, 0.0),
+                np.where(red, 0.0, l),
+                lineal[:, 3],
+                lineal[:, 4],
+            ]
+        )
+
+    q_a = componentes(arr.lineales[:, :, 0], piezas[:, 4])
+    q_b = componentes(arr.lineales[:, :, 1], piezas[:, 5])
+    tabla_piezas = np.column_stack([piezas[:, 2] * a_m, piezas[:, 3] * a_m, q_a, q_b])
+    en_viga = viga >= 0
+    # Lo que el reparto da directamente a muros.
+    a_muros_directo = (0.5 * (q_a + q_b) * ((piezas[:, 3] - piezas[:, 2]) * a_m)[:, None])[
+        ~en_viga
+    ].sum(axis=0)
+    pts = arr.puntuales
+    f = arr.fuerzas_puntuales
+    viga_pt = viga_de_apoyo[pts[:, 0].astype(np.int64)]
+    cero = np.zeros(len(pts))
+    tabla_pts = np.column_stack(
+        [pts[:, 1] * a_m, cero, cero, f[:, 0] + f[:, 1], cero, f[:, 2], f[:, 3], f[:, 4]]
+    )
+    a_muros_directo = a_muros_directo + tabla_pts[viga_pt < 0, 1:].sum(axis=0)
+
+    vigas_cargadas = []
+    for v in datos["vigas"]:
+        b, h = lados(secciones[v["seccion"]])
+        peso = b * h * 1e-6 * float(materiales[v["material"]].get("peso", PESO_HORMIGON))
+        vigas_cargadas.append((indice[v["piso"]], *m(v["p1"]), *m(v["p2"]), peso))
+    columnas_py2 = []
+    for c, cp in zip(datos["columnas"], columnas_py, strict=True):
+        b, h = lados(secciones[c["seccion"]])
+        area = math.pi * b * b / 4.0 if secciones[c["seccion"]]["forma"] == "circular" else b * h
+        mat = materiales[c["material"]]
+        columnas_py2.append(
             (
-                indice[l["piso"]],
-                [m(p) for p in l["contorno"]],
-                q["peso_propio"] + q["permanente"],
-                q["sobrecarga"],
-                q["techo"],
-                q["nieve"],
-                red,
+                *cp[:4],
+                float(mat.get("fc", 0.0)),
+                area * 1e-6 * float(mat.get("peso", PESO_HORMIGON)),
             )
         )
-    columnas_fc = [
-        (*cp[:4], float(materiales[c["material"]].get("fc", 0.0)))
-        for c, cp in zip(datos["columnas"], columnas_py, strict=True)
-    ]
-    tramos = _core.predimensionar_columnas(
-        columnas_fc,
-        cargadas,
-        len(pisos),
+    tramos_col, a_muros, sin_apoyo, vigas_sin = _core.predimensionar_columnas(
+        columnas_py2,
+        vigas_cargadas,
+        viga[en_viga],
+        np.ascontiguousarray(tabla_piezas[en_viga]),
+        viga_pt[viga_pt >= 0],
+        np.ascontiguousarray(tabla_pts[viga_pt >= 0]),
+        muros_py,
+        [float(p["nivel"]) * a_m for p in pisos],
         fy=fy,
         cuantia=cuantia,
         phi=0.65,
@@ -356,8 +428,21 @@ def predimensionar(
         kll=kll,
         tol=tol,
     )
+    a_muros = [x + y for x, y in zip(a_muros, a_muros_directo.tolist(), strict=True)]
+
+    def por_caso(q: list[float]) -> dict[str, float]:
+        return {"D": q[2], "L": q[3] + q[4], "Lr": q[5], "S": q[6]}
+
+    res.a_muros = por_caso(a_muros)
+    res.sin_apoyo = por_caso(sin_apoyo)
+    for k in vigas_sin:
+        v = datos["vigas"][k]
+        res.avisos.append(
+            f"Viga {v.get('nombre', v['id'])}: no apoya en columnas, muros ni otras vigas; "
+            "su carga no llega a las columnas."
+        )
     cita_col = f"{pref} {citas['columna']}; {_CITAS_AXIL.get(norma_cargas, norma_cargas)}"
-    for c, ts in zip(datos["columnas"], tramos, strict=True):
+    for c, ts in zip(datos["columnas"], tramos_col, strict=True):
         forma = secciones[c["seccion"]]["forma"]
         propuestos = []
         for t in ts:

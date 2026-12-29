@@ -61,6 +61,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 
@@ -172,6 +173,23 @@ class AvisoReparto:
     def texto(self) -> str:
         donde = f" (lado {self.lado + 1})" if self.lado is not None else ""
         return f"La losa {self.losa}{donde} {_TEXTO_MOTIVO[self.motivo]}."
+
+
+class ArreglosReparto(NamedTuple):
+    """Tramos y fuerzas del reparto en arreglos (:meth:`RepartoCargas.arreglos`)."""
+
+    #: K x 6: losa (índice en ``ids_losas``, ``-1`` si sale de una carga en planta),
+    #: apoyo (índice en ``apoyos``), ``a``, ``b``, ancho en ``a`` y en ``b`` (unidad
+    #: del modelo).
+    piezas: np.ndarray
+    #: K x C x 2: carga lineal (kN/m) de cada caso de :data:`CASOS` en ``a`` y en ``b``.
+    lineales: np.ndarray
+    #: P x 3: apoyo, abscisa ``s`` desde ``p1`` (unidad del modelo) y carga en planta.
+    puntuales: np.ndarray
+    #: P x C: fuerza (kN) de cada caso.
+    fuerzas_puntuales: np.ndarray
+    apoyos: list[Apoyo]
+    ids_losas: list[int]
 
 
 class RepartoCargas:
@@ -323,6 +341,18 @@ class RepartoCargas:
                 self._puntuales.tolist(), self._fuerzas_puntuales.tolist(), strict=True
             )
         ]
+
+    def arreglos(self) -> ArreglosReparto:
+        """Los tramos y las fuerzas concentradas en arreglos, tal como salen del motor,
+        para quien los procese en bloque (el predimensionado de columnas)."""
+        return ArreglosReparto(
+            self._piezas.reshape(-1, 6),
+            self._lineales.reshape(len(self._piezas), len(CASOS), 2),
+            self._puntuales.reshape(-1, 3),
+            self._fuerzas_puntuales.reshape(-1, len(CASOS)),
+            list(self._apoyos),
+            list(self._ids_losas),
+        )
 
     def puntuales_de(self, apoyo: Apoyo) -> list[PuntualReparto]:
         """Fuerzas concentradas sobre una viga (``("vigas", id)``) o un muro."""

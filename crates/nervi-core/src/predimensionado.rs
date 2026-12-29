@@ -16,12 +16,15 @@
 //!   de `αf = Ecb Ib / (Ecs Is)` de los bordes del paño; CIRSOC 201-2005 §9.5.3.3.
 //!   Como `Is` depende del espesor que se busca, se resuelve la condición
 //!   `h ≥ h_mín(αfm(h))` en forma cerrada por tramos (ver la función).
-//! - **Columnas** ([`predimensionar_columnas`]): área de influencia de cada columna
-//!   en cada piso (cada punto de losa va a la columna más cercana: celdas de
-//!   Voronoi recortadas a las losas), cargas acumuladas desde arriba, carga axial
-//!   mayorada con las combinaciones gravitatorias y área bruta necesaria con la
-//!   resistencia a compresión pura de ACI 318-19 §22.4.2.1 y §22.4.2.2 con
-//!   `φ = 0,65` (Tabla 21.2.2); CIRSOC 201-2005 §10.3.6.2 y §9.3.2.2.
+//! - **Columnas** ([`predimensionar_columnas`]): las cargas bajan por el mismo
+//!   camino que en el reparto de la etapa Cargas: cada viga recibe los tramos de
+//!   losa (sus zonas tributarias) y las cargas en planta que le da
+//!   `nervi.reparto`, más su peso propio, y los lleva a sus apoyos como una viga
+//!   simplemente apoyada entre ellos (columnas, muros u otras vigas); cada columna
+//!   suma lo que le llega piso por piso, con su propio peso, desde arriba. La carga
+//!   axial mayorada sale de las combinaciones gravitatorias y el área bruta
+//!   necesaria, de la resistencia a compresión pura de ACI 318-19 §22.4.2.1 y
+//!   §22.4.2.2 con `φ = 0,65` (Tabla 21.2.2); CIRSOC 201-2005 §10.3.6.2 y §9.3.2.2.
 //! - **Reducción de la sobrecarga** ([`factor_reduccion_sobrecarga`]): ASCE 7-16
 //!   §4.7.2, ecuación (4.7-1) en unidades SI, con `KLL` de la Tabla 4.7-1 y los
 //!   topes de §4.7.2; CIRSOC 101-2005 §4.8.1 con la Tabla 4.2.
@@ -595,6 +598,9 @@ pub struct ColumnaPredim {
     pub hasta: usize,
     /// Resistencia del hormigón, MPa.
     pub fc: f64,
+    /// Peso propio por metro de altura, kN/m (área de la sección por el peso
+    /// específico del material).
+    pub peso: f64,
 }
 
 impl ColumnaPredim {
@@ -700,17 +706,33 @@ pub fn predimensionar_vigas(
 
 // --- Columnas --------------------------------------------------------------------
 
-/// Losa con sus cargas de superficie para el predimensionado de columnas.
+/// Cantidad de componentes que bajan por las vigas (ver [`Carga`]).
+pub const COMPONENTES: usize = 7;
+/// Lo que baja por una viga: `[A, A reducible, D, L reducible, L no reducible, Lr,
+/// S]`. Las áreas tributarias (m², o m²/m en una carga distribuida) bajan igual que
+/// las cargas (kN, o kN/m), para reducir la sobrecarga con el área que llega a cada
+/// columna.
+pub type Carga = [f64; COMPONENTES];
+
+/// Carga distribuida lineal sobre una viga, de `a` a `b` (m desde `p1`), con
+/// intensidad `q1` en `a` y `q2` en `b`.
+#[derive(Clone, Copy, Debug)]
+pub struct DistribuidaViga {
+    pub a: f64,
+    pub b: f64,
+    pub q1: Carga,
+    pub q2: Carga,
+}
+
+/// Viga del piso `grupo` con las cargas que recibe (las del reparto y su peso).
 #[derive(Clone, Debug)]
-pub struct LosaCargada {
+pub struct VigaCargada {
     pub grupo: usize,
-    pub contorno: Vec<P2>,
-    /// Cargas de superficie en kN/m²: `[D, L, Lr, S]` (permanente con el peso
-    /// propio, sobrecarga, sobrecarga de cubierta y nieve).
-    pub cargas: [f64; 4],
-    /// Si su sobrecarga se puede reducir por área de influencia (ASCE 7-16 §4.7.3 a
-    /// §4.7.6: no en lugares de reunión ni con más de 4,79 kN/m²).
-    pub reducible: bool,
+    pub p1: P2,
+    pub p2: P2,
+    pub distribuidas: Vec<DistribuidaViga>,
+    /// Fuerzas concentradas `(s, carga)`, con `s` en m desde `p1`.
+    pub puntuales: Vec<(f64, Carga)>,
 }
 
 /// Opciones del predimensionado de columnas.
@@ -758,9 +780,9 @@ impl Acumulado {
 pub struct TramoColumna {
     /// Índice del piso que apoya el tramo desde abajo.
     pub piso: usize,
-    /// Área de influencia en ese piso, m².
+    /// Área tributaria de losa que le llega por las vigas en ese piso, m².
     pub area_piso: f64,
-    /// Área de influencia acumulada de ese piso y los de arriba, m².
+    /// Área tributaria acumulada de ese piso y los de arriba, m².
     pub area: f64,
     /// Cargas acumuladas sin mayorar `[D, L, Lr, S]`, kN.
     pub cargas: [f64; 4],
@@ -792,51 +814,416 @@ pub fn area_necesaria(pu: f64, fc: f64, fy: f64, cuantia: f64, phi: f64) -> f64 
     pu / (phi * 0.80 * tension * 1000.0)
 }
 
-/// Celda de Voronoi de la columna `i` entre `puntos`, recortada a `marco`.
-fn celda(i: usize, puntos: &[P2], marco: &[P2]) -> Vec<P2> {
-    let pi = puntos[i];
-    let mut r = marco.to_vec();
-    for (j, pj) in puntos.iter().enumerate() {
-        if j == i || r.is_empty() {
+/// Lo que reciben los apoyos de un piso.
+#[derive(Clone, Debug, Default)]
+struct Piso {
+    /// `(columna, carga)` en el orden en que llegan.
+    columnas: Vec<(usize, Carga)>,
+    a_muros: Carga,
+    sin_apoyo: Carga,
+    vigas_sin_apoyo: Vec<usize>,
+}
+
+/// Apoyo de una cadena de vigas alineadas, en orden de prioridad si dos caen en el
+/// mismo punto.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Soporte {
+    Columna(usize),
+    Muro,
+    /// Otra cadena, en la abscisa `s` de esa cadena.
+    Cadena(usize, f64),
+}
+
+impl Soporte {
+    fn rango(&self) -> u8 {
+        match self {
+            Soporte::Columna(_) => 0,
+            Soporte::Muro => 1,
+            Soporte::Cadena(..) => 2,
+        }
+    }
+}
+
+/// Vigas alineadas que se tocan en sus extremos: una sola recta con abscisa `s`
+/// desde `origen` según `dir` (unitario).
+struct Cadena {
+    vigas: Vec<usize>,
+    origen: P2,
+    dir: P2,
+    smin: f64,
+    smax: f64,
+}
+
+impl Cadena {
+    fn s(&self, p: P2) -> f64 {
+        prod(resta(p, self.origen), self.dir)
+    }
+    fn punto(&self, s: f64) -> P2 {
+        [
+            self.origen[0] + s * self.dir[0],
+            self.origen[1] + s * self.dir[1],
+        ]
+    }
+}
+
+fn sumar_en(destino: &mut Carga, q: &Carga, f: f64) {
+    for (d, x) in destino.iter_mut().zip(q) {
+        *d += f * x;
+    }
+}
+
+/// Lleva la carga `q` (fuerza) en `x` a los apoyos `sop` (ordenados por `s`): toda al
+/// apoyo más cercano si cae fuera de ellos (voladizo) y, entre dos, en proporción a
+/// la distancia (viga simplemente apoyada).
+fn repartir_puntual(sop: &[(f64, Soporte)], x: f64, q: &Carga, salida: &mut [Carga]) {
+    let n = sop.len();
+    let k = sop.partition_point(|&(s, _)| s <= x);
+    if k == 0 {
+        sumar_en(&mut salida[0], q, 1.0);
+    } else if k == n {
+        sumar_en(&mut salida[n - 1], q, 1.0);
+    } else {
+        let (s0, s1) = (sop[k - 1].0, sop[k].0);
+        let t = (x - s0) / (s1 - s0);
+        sumar_en(&mut salida[k - 1], q, 1.0 - t);
+        sumar_en(&mut salida[k], q, t);
+    }
+}
+
+/// Lleva una carga distribuida lineal de `x0` a `x1` (`q0` y `q1` por metro) a los
+/// apoyos: en cada tramo entre dos apoyos, las reacciones de una viga simplemente
+/// apoyada (integral exacta por Simpson: el integrando es de segundo grado); fuera
+/// de los apoyos, todo al más cercano.
+fn repartir_distribuida(
+    sop: &[(f64, Soporte)],
+    x0: f64,
+    x1: f64,
+    q0: &Carga,
+    q1: &Carga,
+    salida: &mut [Carga],
+) {
+    if x1 <= x0 {
+        return;
+    }
+    let q_en = |x: f64| -> Carga {
+        let t = (x - x0) / (x1 - x0);
+        let mut r = [0.0; COMPONENTES];
+        for c in 0..COMPONENTES {
+            r[c] = q0[c] + t * (q1[c] - q0[c]);
+        }
+        r
+    };
+    let n = sop.len();
+    // Bordes de los intervalos: −∞, s0, s1, …, s(n−1), +∞.
+    for k in 0..=n {
+        let lo = if k == 0 {
+            f64::NEG_INFINITY
+        } else {
+            sop[k - 1].0
+        };
+        let hi = if k == n { f64::INFINITY } else { sop[k].0 };
+        let (a, b) = (x0.max(lo), x1.min(hi));
+        if b <= a {
             continue;
         }
-        // Más cerca de pi que de pj: (pj − pi)·p ≤ (|pj|² − |pi|²) / 2.
-        let d = resta(*pj, pi);
-        let k = 0.5 * (prod(*pj, *pj) - prod(pi, pi));
-        r = crate::huecos::recortar(&r, |p| prod(d, p) - k);
+        let (qa, qb) = (q_en(a), q_en(b));
+        let mut total = [0.0; COMPONENTES];
+        for c in 0..COMPONENTES {
+            total[c] = 0.5 * (qa[c] + qb[c]) * (b - a);
+        }
+        if k == 0 || k == n {
+            let j = if k == 0 { 0 } else { n - 1 };
+            sumar_en(&mut salida[j], &total, 1.0);
+            continue;
+        }
+        let luz = hi - lo;
+        let m = 0.5 * (a + b);
+        let qm = q_en(m);
+        let mut derecha = [0.0; COMPONENTES];
+        for c in 0..COMPONENTES {
+            derecha[c] = (b - a) / 6.0
+                * (qa[c] * (a - lo) + 4.0 * qm[c] * (m - lo) + qb[c] * (b - lo))
+                / luz;
+        }
+        sumar_en(&mut salida[k], &derecha, 1.0);
+        sumar_en(&mut salida[k - 1], &total, 1.0);
+        sumar_en(&mut salida[k - 1], &derecha, -1.0);
     }
-    r
 }
 
-/// Área de la parte de `poligono` (simple, cualquier orientación) dentro del
-/// polígono convexo antihorario `convexo`.
-fn area_dentro(poligono: &[P2], convexo: &[P2]) -> f64 {
-    let mut r = poligono.to_vec();
-    let n = convexo.len();
-    for k in 0..n {
-        let (a, b) = (convexo[k], convexo[(k + 1) % n]);
-        r = crate::huecos::recortar(&r, |p| -cruz(resta(b, a), resta(p, a)));
-        if r.is_empty() {
-            return 0.0;
+/// Raíz de `i` en el bosque de uniones.
+fn raiz(padre: &mut [usize], mut i: usize) -> usize {
+    while padre[i] != i {
+        padre[i] = padre[padre[i]];
+        i = padre[i];
+    }
+    i
+}
+
+/// Lleva a columnas y muros las cargas de las vigas del piso `k`.
+fn bajar_piso(
+    k: usize,
+    ids: &[usize],
+    vigas: &[VigaCargada],
+    columnas: &[ColumnaPredim],
+    muros: &[MuroPredim],
+    tol: f64,
+) -> Piso {
+    let mut piso = Piso::default();
+    let ids: Vec<usize> = ids
+        .iter()
+        .copied()
+        .filter(|&i| largo(resta(vigas[i].p2, vigas[i].p1)) > tol)
+        .collect();
+    let alineadas = |i: usize, j: usize| -> bool {
+        let (u, w) = (
+            resta(vigas[i].p2, vigas[i].p1),
+            resta(vigas[j].p2, vigas[j].p1),
+        );
+        let lu = largo(u);
+        (cruz(u, w) / (lu * largo(w))).abs() * lu <= tol
+    };
+    // Cadenas: vigas alineadas que se tocan en un extremo.
+    let mut padre: Vec<usize> = (0..ids.len()).collect();
+    for a in 0..ids.len() {
+        for b in a + 1..ids.len() {
+            let (vi, vj) = (&vigas[ids[a]], &vigas[ids[b]]);
+            let toca = [vi.p1, vi.p2]
+                .iter()
+                .any(|&p| cerca(p, vj.p1, tol) || cerca(p, vj.p2, tol));
+            if toca && alineadas(ids[a], ids[b]) {
+                let (ra, rb) = (raiz(&mut padre, a), raiz(&mut padre, b));
+                if ra != rb {
+                    padre[ra.max(rb)] = ra.min(rb);
+                }
+            }
         }
     }
-    area_con_signo(&r).abs()
+    let mut de_raiz: Vec<Option<usize>> = vec![None; ids.len()];
+    let mut cadenas: Vec<Cadena> = Vec::new();
+    for a in 0..ids.len() {
+        let r = raiz(&mut padre, a);
+        let c = match de_raiz[r] {
+            Some(c) => c,
+            None => {
+                let v = &vigas[ids[r]];
+                let u = resta(v.p2, v.p1);
+                let l = largo(u);
+                cadenas.push(Cadena {
+                    vigas: Vec::new(),
+                    origen: v.p1,
+                    dir: [u[0] / l, u[1] / l],
+                    smin: f64::INFINITY,
+                    smax: f64::NEG_INFINITY,
+                });
+                de_raiz[r] = Some(cadenas.len() - 1);
+                cadenas.len() - 1
+            }
+        };
+        let v = &vigas[ids[a]];
+        let ch = &mut cadenas[c];
+        let (s1, s2) = (ch.s(v.p1), ch.s(v.p2));
+        ch.smin = ch.smin.min(s1.min(s2));
+        ch.smax = ch.smax.max(s1.max(s2));
+        ch.vigas.push(ids[a]);
+    }
+    let sobre = |ch: &Cadena, p: P2| -> bool {
+        ch.vigas
+            .iter()
+            .any(|&i| distancia_segmento(p, vigas[i].p1, vigas[i].p2) <= tol)
+    };
+    // Apoyos de cada cadena, ordenados por abscisa y sin repetir (a `tol`).
+    let mut soportes: Vec<Vec<(f64, Soporte)>> = Vec::with_capacity(cadenas.len());
+    for (n, ch) in cadenas.iter().enumerate() {
+        let mut sop: Vec<(f64, Soporte)> = Vec::new();
+        for (c, col) in columnas.iter().enumerate() {
+            if col.apoya(k) && sobre(ch, col.punto) {
+                sop.push((ch.s(col.punto), Soporte::Columna(c)));
+            }
+        }
+        for m in muros.iter().filter(|m| m.grupo == k) {
+            for &i in &ch.vigas {
+                let v = &vigas[i];
+                for p in [v.p1, v.p2] {
+                    if distancia_segmento(p, m.p1, m.p2) <= tol {
+                        sop.push((ch.s(p), Soporte::Muro));
+                    }
+                }
+            }
+            for p in [m.p1, m.p2] {
+                if sobre(ch, p) {
+                    sop.push((ch.s(p), Soporte::Muro));
+                }
+            }
+        }
+        // Un extremo de la cadena sin columna ni muro apoya en otra viga que pase
+        // por ahí y no siga su recta.
+        for s_ext in [ch.smin, ch.smax] {
+            if sop.iter().any(|&(s, _)| (s - s_ext).abs() <= tol) {
+                continue;
+            }
+            let p = ch.punto(s_ext);
+            let otra = cadenas
+                .iter()
+                .enumerate()
+                .find(|&(o, och)| o != n && !alineadas(ch.vigas[0], och.vigas[0]) && sobre(och, p));
+            if let Some((o, och)) = otra {
+                sop.push((s_ext, Soporte::Cadena(o, och.s(p))));
+            }
+        }
+        sop.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.rango().cmp(&b.1.rango())));
+        let mut unicos: Vec<(f64, Soporte)> = Vec::with_capacity(sop.len());
+        for x in sop {
+            match unicos.last_mut() {
+                Some(u) if x.0 - u.0 <= tol => {
+                    if x.1.rango() < u.1.rango() {
+                        *u = x;
+                    }
+                }
+                _ => unicos.push(x),
+            }
+        }
+        soportes.push(unicos);
+    }
+    // Orden: una cadena que apoya en otra se resuelve antes que esa. Si hay un
+    // ciclo, la primera cadena del ciclo deja de apoyar en las otras.
+    let mut pendientes = vec![0usize; cadenas.len()];
+    for sop in &soportes {
+        for &(_, s) in sop {
+            if let Soporte::Cadena(o, _) = s {
+                pendientes[o] += 1;
+            }
+        }
+    }
+    let mut recibidas: Vec<Vec<(f64, Carga)>> = vec![Vec::new(); cadenas.len()];
+    let mut hecha = vec![false; cadenas.len()];
+    let mut cola: Vec<usize> = (0..cadenas.len()).filter(|&c| pendientes[c] == 0).collect();
+    cola.reverse();
+    let mut quedan = cadenas.len();
+    while quedan > 0 {
+        let Some(c) = cola.pop() else {
+            // Ciclo: la primera cadena que falta y apoya en otra deja de hacerlo.
+            let corte = (0..cadenas.len()).find(|&c| {
+                !hecha[c]
+                    && soportes[c]
+                        .iter()
+                        .any(|&(_, s)| matches!(s, Soporte::Cadena(..)))
+            });
+            let Some(x) = corte else { break };
+            let mut liberadas = Vec::new();
+            soportes[x].retain(|&(_, s)| match s {
+                Soporte::Cadena(o, _) => {
+                    pendientes[o] -= 1;
+                    if pendientes[o] == 0 && !hecha[o] {
+                        liberadas.push(o);
+                    }
+                    false
+                }
+                _ => true,
+            });
+            liberadas.sort_unstable_by(|a, b| b.cmp(a));
+            cola.extend(liberadas);
+            continue;
+        };
+        if hecha[c] {
+            continue;
+        }
+        hecha[c] = true;
+        quedan -= 1;
+        let ch = &cadenas[c];
+        let sop = &soportes[c];
+        let mut salida = vec![[0.0; COMPONENTES]; sop.len()];
+        let mut perdida = [0.0; COMPONENTES];
+        let sin = sop.is_empty();
+        for &i in &ch.vigas {
+            let v = &vigas[i];
+            let (s1, s2) = (ch.s(v.p1), ch.s(v.p2));
+            let sentido = if s2 >= s1 { 1.0 } else { -1.0 };
+            for d in &v.distribuidas {
+                let (xa, xb) = (s1 + sentido * d.a, s1 + sentido * d.b);
+                let (x0, x1, q0, q1) = if xa <= xb {
+                    (xa, xb, &d.q1, &d.q2)
+                } else {
+                    (xb, xa, &d.q2, &d.q1)
+                };
+                if sin {
+                    for c in 0..COMPONENTES {
+                        perdida[c] += 0.5 * (q0[c] + q1[c]) * (x1 - x0);
+                    }
+                } else {
+                    repartir_distribuida(sop, x0, x1, q0, q1, &mut salida);
+                }
+            }
+            for (s, q) in &v.puntuales {
+                if sin {
+                    sumar_en(&mut perdida, q, 1.0);
+                } else {
+                    repartir_puntual(sop, s1 + sentido * s, q, &mut salida);
+                }
+            }
+        }
+        for (s, q) in std::mem::take(&mut recibidas[c]) {
+            if sin {
+                sumar_en(&mut perdida, &q, 1.0);
+            } else {
+                repartir_puntual(sop, s, &q, &mut salida);
+            }
+        }
+        if sin {
+            sumar_en(&mut piso.sin_apoyo, &perdida, 1.0);
+            piso.vigas_sin_apoyo.extend_from_slice(&ch.vigas);
+            continue;
+        }
+        for (&(_, s), q) in sop.iter().zip(salida) {
+            match s {
+                Soporte::Columna(col) => piso.columnas.push((col, q)),
+                Soporte::Muro => sumar_en(&mut piso.a_muros, &q, 1.0),
+                Soporte::Cadena(o, so) => {
+                    recibidas[o].push((so, q));
+                    pendientes[o] -= 1;
+                    if pendientes[o] == 0 && !hecha[o] {
+                        cola.push(o);
+                    }
+                }
+            }
+        }
+    }
+    piso
 }
 
-/// Predimensiona las columnas por área de influencia. En cada piso `k`, cada punto
-/// de losa carga a la columna más cercana de las que apoyan ese piso (celdas de
-/// Voronoi recortadas a las losas: el área de las losas se reparte entera). Las
-/// cargas se acumulan desde arriba; en el tramo debajo del piso `k`, la sobrecarga
-/// reducible se reduce con el área acumulada de las losas reducibles y la cantidad
-/// de pisos que aportan a ella. Una columna que nace en el piso donde termina otra y
-/// en el mismo punto (columnas modeladas piso por piso) le baja lo que junta. Los muros y los huecos no se descuentan (del lado
-/// seguro). Devuelve, por columna, sus tramos de abajo hacia arriba.
+/// Resultado de [`predimensionar_columnas`].
+#[derive(Clone, Debug, Default)]
+pub struct ResultadoColumnas {
+    /// Por columna, sus tramos de abajo hacia arriba.
+    pub tramos: Vec<Vec<TramoColumna>>,
+    /// Lo que las vigas llevan a muros (no baja por columnas).
+    pub a_muros: Carga,
+    /// Lo que no llega a ningún apoyo (vigas sin columna, muro ni viga donde apoyar).
+    pub sin_apoyo: Carga,
+    /// Vigas cuya carga no llega a ningún apoyo.
+    pub vigas_sin_apoyo: Vec<usize>,
+}
+
+/// Predimensiona las columnas con las cargas que les llegan por las vigas. En cada
+/// piso, las vigas alineadas que se tocan forman una cadena, que apoya en las
+/// columnas que apoyan ese piso y están sobre ella, en los muros del piso que la
+/// cruzan o donde termina, y en sus extremos sin columna ni muro, en otra viga que
+/// pase por ahí. Cada cadena lleva lo suyo (y lo que le dejan las que apoyan en ella)
+/// a sus apoyos como una viga simplemente apoyada entre ellos, con los voladizos al
+/// apoyo más cercano. Cada columna suma su peso propio por la altura de cada tramo y
+/// acumula desde arriba; en el tramo debajo del piso `k`, la sobrecarga reducible se
+/// reduce con el área reducible acumulada y la cantidad de pisos que aportan a ella.
+/// Una columna que nace en el piso donde termina otra y en el mismo punto (columnas
+/// modeladas piso por piso) le baja lo que junta. `niveles` son las cotas de los
+/// pisos (m), de abajo hacia arriba.
 pub fn predimensionar_columnas(
     columnas: &[ColumnaPredim],
-    losas: &[LosaCargada],
-    pisos: usize,
+    vigas: &[VigaCargada],
+    muros: &[MuroPredim],
+    niveles: &[f64],
     op: &OpcionesColumnas,
-) -> Result<Vec<Vec<TramoColumna>>, ErrorNervi> {
+) -> Result<ResultadoColumnas, ErrorNervi> {
+    let pisos = niveles.len();
     if !(0.0..1.0).contains(&op.cuantia) || op.phi.is_nan() || op.phi <= 0.0 {
         return Err(ErrorNervi::ModeloInvalido(
             "la cuantía va entre 0 y 1 y φ es positivo".into(),
@@ -851,72 +1238,38 @@ pub fn predimensionar_columnas(
             c.desde, c.hasta
         )));
     }
-    // aportes[c][k] = (área, área reducible, [D, L reducible, L no reducible, Lr, S]).
-    let mut aportes = vec![vec![(0.0, 0.0, [0.0; 5]); pisos]; columnas.len()];
-    for k in 0..pisos {
-        let ids: Vec<usize> = (0..columnas.len())
-            .filter(|&c| columnas[c].apoya(k))
-            .collect();
-        let del_piso: Vec<&LosaCargada> = losas.iter().filter(|l| l.grupo == k).collect();
-        if ids.is_empty() || del_piso.is_empty() {
-            continue;
-        }
-        let puntos: Vec<P2> = ids.iter().map(|&c| columnas[c].punto).collect();
-        let mut todos: Vec<P2> = puntos.clone();
-        for l in &del_piso {
-            todos.extend_from_slice(&l.contorno);
-        }
-        let [x0, y0, x1, y1] = caja(&todos);
-        let m = (x1 - x0).max(y1 - y0).max(1.0);
-        let marco = [
-            [x0 - m, y0 - m],
-            [x1 + m, y0 - m],
-            [x1 + m, y1 + m],
-            [x0 - m, y1 + m],
-        ];
-        let cajas: Vec<[f64; 4]> = del_piso.iter().map(|l| caja(&l.contorno)).collect();
-        let por_columna: Vec<(f64, f64, [f64; 5])> = (0..ids.len())
-            .into_par_iter()
-            .map(|n| {
-                let cel = celda(n, &puntos, &marco);
-                let mut acc = (0.0, 0.0, [0.0; 5]);
-                if cel.len() < 3 {
-                    return acc;
-                }
-                let cc = caja(&cel);
-                for (l, cl) in del_piso.iter().zip(&cajas) {
-                    if !cajas_se_tocan(&cc, cl) {
-                        continue;
-                    }
-                    let a = area_dentro(&l.contorno, &cel);
-                    if a == 0.0 {
-                        continue;
-                    }
-                    let [d, lv, lr, s] = l.cargas;
-                    acc.0 += a;
-                    acc.2[0] += a * d;
-                    if l.reducible {
-                        acc.1 += a;
-                        acc.2[1] += a * lv;
-                    } else {
-                        acc.2[2] += a * lv;
-                    }
-                    acc.2[3] += a * lr;
-                    acc.2[4] += a * s;
-                }
-                acc
-            })
-            .collect();
-        for (n, &c) in ids.iter().enumerate() {
-            aportes[c][k] = por_columna[n];
-        }
+    if let Some(v) = vigas.iter().find(|v| v.grupo >= pisos) {
+        return Err(ErrorNervi::ModeloInvalido(format!(
+            "viga en un piso que no existe: {}",
+            v.grupo
+        )));
     }
+    let mut por_piso: Vec<Vec<usize>> = vec![Vec::new(); pisos];
+    for (i, v) in vigas.iter().enumerate() {
+        por_piso[v.grupo].push(i);
+    }
+    let bajado: Vec<Piso> = (0..pisos)
+        .into_par_iter()
+        .map(|k| bajar_piso(k, &por_piso[k], vigas, columnas, muros, op.tol))
+        .collect();
+    let mut res = ResultadoColumnas::default();
+    // aportes[c][k]: lo que recibe la columna c en el piso k.
+    let mut aportes = vec![vec![[0.0; COMPONENTES]; pisos]; columnas.len()];
+    for (k, p) in bajado.into_iter().enumerate() {
+        for (c, q) in &p.columnas {
+            sumar_en(&mut aportes[*c][k], q, 1.0);
+        }
+        sumar_en(&mut res.a_muros, &p.a_muros, 1.0);
+        sumar_en(&mut res.sin_apoyo, &p.sin_apoyo, 1.0);
+        res.vigas_sin_apoyo.extend(p.vigas_sin_apoyo);
+    }
+    res.vigas_sin_apoyo.sort_unstable();
     // Columnas apiladas: una que nace en el piso donde termina otra, en el mismo punto
     // (a `tol`), le baja a esa lo que junta. Se recorren de arriba hacia abajo.
     let mut orden: Vec<usize> = (0..columnas.len()).collect();
     orden.sort_by(|&a, &b| columnas[b].desde.cmp(&columnas[a].desde));
     let mut base: Vec<Acumulado> = vec![Acumulado::default(); columnas.len()];
-    let mut salida: Vec<Vec<TramoColumna>> = vec![Vec::new(); columnas.len()];
+    res.tramos = vec![Vec::new(); columnas.len()];
     for &c in &orden {
         let col = &columnas[c];
         let mut acc = Acumulado::default();
@@ -928,13 +1281,15 @@ pub fn predimensionar_columnas(
         }
         let mut tramos = Vec::with_capacity(col.hasta - col.desde);
         for k in (col.desde + 1..=col.hasta).rev() {
-            let (a, ar, qk) = aportes[c][k];
-            acc.area += a;
-            acc.area_red += ar;
-            acc.pisos_red += usize::from(ar > 0.0);
+            let a = aportes[c][k];
+            acc.area += a[0];
+            acc.area_red += a[1];
+            acc.pisos_red += usize::from(a[1] > 0.0);
             for t in 0..5 {
-                acc.q[t] += qk[t];
+                acc.q[t] += a[t + 2];
             }
+            // Peso propio del tramo, de la cota del piso k a la del de abajo.
+            acc.q[0] += col.peso * (niveles[k] - niveles[k - 1]);
             let q = acc.q;
             let factor = if op.reducir {
                 factor_reduccion_sobrecarga(op.kll, acc.area_red, acc.pisos_red)
@@ -945,7 +1300,7 @@ pub fn predimensionar_columnas(
             let pu = axil_mayorado(q[0], l_red, q[3], q[4]);
             tramos.push(TramoColumna {
                 piso: k,
-                area_piso: a,
+                area_piso: a[0],
                 area: acc.area,
                 cargas: [q[0], q[1] + q[2], q[3], q[4]],
                 l_reducida: l_red,
@@ -956,7 +1311,7 @@ pub fn predimensionar_columnas(
         }
         tramos.reverse();
         base[c] = acc;
-        salida[c] = tramos;
+        res.tramos[c] = tramos;
     }
-    Ok(salida)
+    Ok(res)
 }
