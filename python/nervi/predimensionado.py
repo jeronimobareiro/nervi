@@ -32,6 +32,7 @@ peso de vigas y columnas es el de su sección actual.
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -503,25 +504,37 @@ def aplicar(
     losas: bool = True,
     vigas: bool = True,
     columnas: bool = True,
+    solo: Collection[tuple[str, int]] | None = None,
 ) -> int:
     """Aplica al modelo físico ``mf`` las propuestas hechas que la persona acepta:
     el espesor de las losas, la sección de las vigas (ancho actual, altura propuesta)
     y la de cada tramo de columna (con ``tramos`` donde cambia de un piso al de
-    arriba). Crea las secciones que falten. Devuelve cuántos elementos cambió.
-    Todo o nada: si algo no es válido, ``mf`` queda como estaba."""
+    arriba). Con ``solo``, únicamente los elementos ``(lista, id)`` nombrados (las
+    filas marcadas de la pestaña *Predimensionado*). Crea las secciones que falten.
+    Devuelve cuántos elementos cambió. Todo o nada: si algo no es válido, ``mf``
+    queda como estaba."""
     from .fisico import ModeloFisico
 
     # Se trabaja sobre una copia y se toma entera al final: todo o nada.
     copia = ModeloFisico.desde_json(mf.a_json())
     cambiados = 0
+    elegidos = None if solo is None else set(solo)
+
+    def va(lista: str, id: int) -> bool:
+        return elegidos is None or (lista, id) in elegidos
+
     if losas:
         for pl in pred.losas:
-            if pl.hecha and pl.espesor != copia.elemento("losas", pl.id)["espesor"]:
+            if (
+                pl.hecha
+                and va("losas", pl.id)
+                and pl.espesor != copia.elemento("losas", pl.id)["espesor"]
+            ):
                 copia.editar("losas", pl.id, espesor=pl.espesor)
                 cambiados += 1
     if vigas:
         for pv in pred.vigas:
-            if not pv.hecha:
+            if not pv.hecha or not va("vigas", pv.id):
                 continue
             s = _seccion(copia, "rectangular", pv.b, pv.h)
             if s != copia.elemento("vigas", pv.id)["seccion"]:
@@ -532,7 +545,7 @@ def aplicar(
         # El tramo debajo del piso k arranca en el piso de abajo de k.
         abajo = {orden[k]["id"]: orden[k - 1]["id"] for k in range(1, len(orden))}
         for pc in pred.columnas:
-            if not pc.tramos:
+            if not pc.tramos or not va("columnas", pc.id):
                 continue
             ids = [_seccion(copia, pc.forma, t.lado, t.lado) for t in pc.tramos]
             col = copia.elemento("columnas", pc.id)

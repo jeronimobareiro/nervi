@@ -190,8 +190,12 @@ TITULOS_ESTADO_LIMITE = {
 GRUPOS_EDIFICIO = {
     "Elementos": ("columnas", ("ejes", "columnas", "vigas", "losas", "muros", "huecos")),
     "Generar": ("grilla_ejes", ("grilla_ejes", "vigas_auto", "losas_auto")),
-    # Las cargas en planta (U19): solo se ven en Cargas, donde no se ve lo de Modelo.
-    "Cargas": ("carga_zona", ("carga_puntual", "carga_lineal", "carga_zona")),
+    # Las cargas en planta (U19) y el destino de las losas (C8, U11): solo se ven en
+    # Cargas, donde no se ve lo de Modelo.
+    "Cargas": (
+        "carga_zona",
+        ("carga_puntual", "carga_lineal", "carga_zona", "asignar_destino"),
+    ),
     "Editar": ("mover", ("mover", "copiar", "articular")),
 }
 #: Los de la estructura de barras.
@@ -1397,6 +1401,7 @@ class Ventana(QMainWindow):
         self.b_calco.setMenu(MenuEnganches(self.b_calco))
         self.b_calco.hide()
         e.addWidget(self.b_calco)
+
         e.addSpacing(8)
         # Cargas por planta (#78): en la etapa Cargas, el caso que se ve en la planta.
         self.combo_caso = Lista()
@@ -1417,6 +1422,26 @@ class Ventana(QMainWindow):
         e.addWidget(self.b_combinaciones)
         self.ctx_edificio.hide()
         capa.addWidget(self.ctx_edificio)
+        # Predimensionado (C8, U11): prende la capa en la planta y abre su pestaña; al
+        # lado, aplicar las propuestas marcadas (un Ctrl+Z). Con la ventana angosta baja
+        # a la segunda fila, como los controles de Cálculo.
+        self.ctx_predim = QWidget()
+        cp = QHBoxLayout(self.ctx_predim)
+        cp.setContentsMargins(0, 0, 0, 0)
+        cp.setSpacing(6)
+        self.b_predim = QPushButton(objectName="segmento", checkable=True)
+        _solo_icono(self.b_predim, "predimensionar", "Predimensionado")
+        self.b_predim.setAccessibleName("Predimensionado")
+        self.b_predim.toggled.connect(self.mostrar_predimensionado)
+        cp.addWidget(self.b_predim)
+        self.b_aplicar_predim = QPushButton(objectName="primario")
+        self.b_aplicar_predim.setToolTip(
+            "Aplica las propuestas marcadas en la pestaña Predimensionado (Ctrl+Z lo deshace)"
+        )
+        self.b_aplicar_predim.hide()
+        cp.addWidget(self.b_aplicar_predim)
+        self.ctx_predim.hide()
+        capa.addWidget(self.ctx_predim)
         # Etapa Memoria (U10): abrir el PDF en el visor del sistema y exportarlo.
         self.ctx_memoria = QWidget()
         m = QHBoxLayout(self.ctx_memoria)
@@ -1910,6 +1935,9 @@ class Ventana(QMainWindow):
         self.tablas_edificio.setDocumentMode(True)
         self.tablas_edificio.exportar.connect(self.exportar_tablas)
         self.tablas_edificio.revision.ver.connect(self.ver_en_planta)
+        self.tablas_edificio.predim.ver.connect(self.ver_en_planta)
+        self.tablas_edificio.predim.marcadas_cambiadas.connect(self._contar_propuestas)
+        self.b_aplicar_predim.clicked.connect(self.tablas_edificio.predim.aplicar)
         tabs.addTab(self.tablas_edificio, "Edificio")
 
         # Cálculo junta el análisis y sus resultados: en el pórtico, Reacciones, Fuerzas
@@ -2099,7 +2127,7 @@ class Ventana(QMainWindow):
         # Compacta, los diagramas quedan solo con su ícono.
         for clave, b in self.botones_diagrama.items():
             b.setText("" if self._etapas_compactas else LETRAS_DIAGRAMA[clave])
-        for w in (self.ctx_calculo, self.ctx_norma):
+        for w in (self.ctx_predim, self.ctx_calculo, self.ctx_norma):
             if fila.indexOf(w) < 0:
                 otra.removeWidget(w)
                 fila.insertWidget(fila.count() - 1, w)
@@ -2472,6 +2500,12 @@ class Ventana(QMainWindow):
         self._actualizar_calco(nombre)
         controles = et.CONTROLES_BARRA.get(self.etapas.checkedId(), ())
         self.b_combinaciones.setVisible(edificio and "combinaciones" in controles)
+        predim = edificio and "predimensionado" in controles and nombre == "planta"
+        self.ctx_predim.setVisible(predim)
+        self.b_aplicar_predim.setVisible(predim and self.b_predim.isChecked())
+        if self.edificio.ver_predim != (predim and self.b_predim.isChecked()):
+            # Fuera de Modelo la capa se apaga (vuelve al volver).
+            self.edificio.mostrar_predim(predim and self.b_predim.isChecked())
         self.ctx_norma.setVisible("norma" in controles)
         # En el pórtico se diseña con el botón del panel Diseño.
         self.b_dimensionar.setVisible(edificio)
@@ -2707,6 +2741,20 @@ class Ventana(QMainWindow):
         if not cargas and self.etapas.checkedId() != MODELO:
             self.ir_a_etapa(MODELO)
         self.tablas_edificio.mostrar(lista)
+
+    def mostrar_predimensionado(self, visible: bool) -> None:
+        """Prende o apaga la capa de predimensionado (C8, U11) y abre su pestaña."""
+        self.edificio.mostrar_predim(visible)
+        self.b_aplicar_predim.setVisible(visible and self.ctx_predim.isVisible())
+        self.tablas_edificio.ver_pestanas()
+        if visible:
+            self.tablas_edificio.predim.actualizar()
+            self.tablas_edificio.mostrar("predimensionado")
+        self.planta.update()
+
+    def _contar_propuestas(self, n: int) -> None:
+        self.b_aplicar_predim.setText(f"Aplicar propuestas ({n})")
+        self.b_aplicar_predim.setEnabled(n > 0)
 
     def ver_en_planta(self, x: float, y: float) -> None:
         """Muestra la planta del edificio centrada y acercada en ``(x, y)`` (Ver de la
@@ -3056,7 +3104,13 @@ class Ventana(QMainWindow):
             if dibujo.activo:
                 dibujo.elegir("seleccionar")
         self.barra_dibujo.setVisible(False)
-        for w in (self.selector_vista, self.ctx_edificio, self.ctx_calculo, self.ctx_norma):
+        for w in (
+            self.selector_vista,
+            self.ctx_edificio,
+            self.ctx_calculo,
+            self.ctx_norma,
+            self.ctx_predim,
+        ):
             w.setVisible(False)
         self.ctx_memoria.setVisible(True)
         if anterior != MEMORIA:

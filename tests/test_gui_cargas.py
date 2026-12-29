@@ -95,7 +95,13 @@ def test_etapa_cargas_y_caso(ventana):
     assert v.edificio.cargas_visibles and v.combo_caso.isVisible()
     # En Cargas no se dibuja la geometría: la barra tiene solo las cargas en planta (U19).
     visibles = {c for c, b in v.botones_herramienta.items() if b.isVisible()}
-    assert visibles == {"seleccionar", "carga_puntual", "carga_lineal", "carga_zona"}
+    assert visibles == {
+        "seleccionar",
+        "carga_puntual",
+        "carga_lineal",
+        "carga_zona",
+        "asignar_destino",
+    }
     i = v.combo_caso.findData("sobrecarga")
     v.combo_caso.setCurrentIndex(i)
     v.combo_caso.activated.emit(i)
@@ -180,6 +186,7 @@ def test_tablas_de_cargas_pisos_losas_y_muros(ventana):
         "losas",
         "muros",  # empuje de suelo (#150)
         "cargas",  # cargas en planta (U19)
+        "destinos",  # destinos de uso (C8, U11)
     ]
     assert not losas.isColumnHidden(col)
     assert losas.isColumnHidden([c.clave for c in edificio.COLUMNAS["losas"]].index("contorno"))

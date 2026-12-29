@@ -18,6 +18,9 @@ Rust), Orto (F8), entrada de largo y ángulo junto al cursor y un Ctrl+Z por tra
 - **Cargas en planta** (U19): la puntual con un clic, la lineal con dos (encadenadas,
   como un tabique) y la zona como una losa. Se reparten a vigas y muros
   (:mod:`nervi.reparto`).
+- **Asignar destino** (C8, U11): el destino elegido en el panel va a la losa del clic,
+  a las losas que toca una ventana o, con Mayús + clic, a todas las del piso; un
+  Ctrl+Z por vez.
 
 La geometría (enganche, paños, cruces y cortes) va en Rust; este módulo es la
 interfaz: lee el mouse y el teclado, dibuja la vista previa y aplica los cambios con
@@ -33,8 +36,19 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QDoubleValidator, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDoubleValidator,
+    QFont,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+    QPolygonF,
+)
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -44,6 +58,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -81,6 +97,9 @@ HERRAMIENTAS = {
     "carga_puntual": ("carga_puntual", "Carga puntual"),
     "carga_lineal": ("carga_lineal_losa", "Carga lineal"),
     "carga_zona": ("carga_zona", "Carga en zona"),
+    # Destino (uso de los locales, C8, U11): clic en una losa, ventana sobre varias o
+    # Mayús + clic para todo el piso.
+    "asignar_destino": ("uso", "Asignar destino"),
 }
 #: Herramientas que dibujan un contorno cerrado: con un clic dentro de un paño o
 #: vértice por vértice.
@@ -581,6 +600,10 @@ class DibujoEdificio(Dibujo):
         self.ejes_previos: list[tuple[str, Punto, Punto]] = []
         #: Elementos que mueve o copia la herramienta Mover o Copiar (M4, M5).
         self.origen: list[tuple[str, int]] = []
+        #: Destino que asigna la herramienta Asignar destino (id; ``None``: quitarlo).
+        self.destino: int | None = None
+        #: Losa bajo el cursor con Asignar destino (para resaltarla).
+        self.losa_bajo: int | None = None
         estado.cambiado.connect(self._invalidar)
 
     def _al_elegir(self, herramienta: str) -> None:
@@ -664,6 +687,12 @@ class DibujoEdificio(Dibujo):
     def mover(self, pos: QPointF) -> None:
         if self.automatica:
             return  # sin enganche: no se elige ningún punto
+        if self.herramienta == "asignar_destino":
+            # Sin enganche: se elige una losa, no un punto.
+            self.cursor = pos
+            self.losa_bajo = self.losa_en(pos)
+            self.lienzo.update()
+            return
         super().mover(pos)
 
     def tecla(self, evento) -> bool:
@@ -742,6 +771,11 @@ class DibujoEdificio(Dibujo):
     def presionar(self, pos: QPointF) -> None:
         if self.automatica:
             return
+        if self.herramienta == "asignar_destino":
+            self.fijar_camara()
+            self.cursor = pos
+            self._ventana = pos
+            return
         if self.herramienta == "articular":
             extremo = self.extremo_en(pos)
             if extremo is None:
@@ -758,6 +792,10 @@ class DibujoEdificio(Dibujo):
         super().presionar(pos)
 
     def soltar(self, pos: QPointF) -> None:
+        if self.herramienta == "asignar_destino" and self._ventana is not None:
+            inicio, self._ventana = self._ventana, None
+            self.asignar_en(inicio, pos, QApplication.keyboardModifiers() & Qt.ShiftModifier)
+            return
         if self.herramienta != "columnas" or self._ventana is None:
             return
         inicio, self._ventana = self._ventana, None
@@ -785,6 +823,11 @@ class DibujoEdificio(Dibujo):
                 p.setPen(QPen(acento, 2))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(t.a_pantalla(*q), RADIO_ROTULA + 2, RADIO_ROTULA + 2)
+        if self.herramienta == "asignar_destino" and self.losa_bajo is not None:
+            losa = self.estado.modelo().elemento("losas", self.losa_bajo)
+            p.setPen(QPen(acento, 2.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawPolygon(QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]]))
         self._pintar_previa(p, t, acento)
         self._pintar_transformar(p, t, acento)
         self._pintar_columna_nueva(p, t, acento)
@@ -1121,6 +1164,66 @@ class DibujoEdificio(Dibujo):
         nombre = HERRAMIENTAS[self.herramienta][1]
         return self.estado.aplicar(cambio, f"Dibujar {nombre[0].lower()}{nombre[1:]}")
 
+    # -- destinos (C8, U11) -----------------------------------------------------------
+    def losa_en(self, pos: QPointF) -> int | None:
+        """La losa del piso que contiene el punto de pantalla ``pos``."""
+        t = self.planta.transformacion()
+        if t is None or self.estado.piso is None:
+            return None
+        q = t.a_modelo(pos)
+        for losa in self.estado.modelo().en_piso(self.estado.piso)["losas"]:
+            if _dentro(q, losa["contorno"]):
+                return losa["id"]
+        return None
+
+    def losas_en_ventana(self, a: Punto, b: Punto) -> list[int]:
+        """Las losas del piso que toca la ventana de esquinas ``a`` y ``b`` (su recuadro
+        se cruza con el de la ventana)."""
+        x0, x1 = sorted((a[0], b[0]))
+        y0, y1 = sorted((a[1], b[1]))
+        ids = []
+        for losa in self.estado.modelo().en_piso(self.estado.piso)["losas"]:
+            xs = [q[0] for q in losa["contorno"]]
+            ys = [q[1] for q in losa["contorno"]]
+            if min(xs) <= x1 and max(xs) >= x0 and min(ys) <= y1 and max(ys) >= y0:
+                ids.append(losa["id"])
+        return ids
+
+    def asignar_en(self, inicio: QPointF, fin: QPointF, todo_el_piso: bool = False) -> bool:
+        """Asigna el destino elegido: con Mayús, a todo el piso; arrastrando, a las losas
+        de la ventana; con un clic, a la losa del clic."""
+        if self.estado.piso is None:
+            return False
+        if todo_el_piso:
+            ids = [l["id"] for l in self.estado.modelo().en_piso(self.estado.piso)["losas"]]
+        elif math.hypot(fin.x() - inicio.x(), fin.y() - inicio.y()) >= ARRASTRE_PX:
+            t = self.planta.transformacion()
+            ids = self.losas_en_ventana(t.a_modelo(inicio), t.a_modelo(fin)) if t else []
+        else:
+            losa = self.losa_en(fin)
+            ids = [losa] if losa is not None else []
+        if not ids:
+            self.estado.mensaje.emit("Hacé clic dentro de una losa o arrastrá una ventana")
+            return False
+        return self.asignar_destino(ids, self.destino)
+
+    def asignar_destino(self, losas: list[int], destino: int | None) -> bool:
+        """Pone ``destino`` (``None``: lo quita) en las ``losas``; un solo Ctrl+Z."""
+        mf = self.estado.modelo()
+        cambian = [i for i in losas if mf.elemento("losas", i).get("destino") != destino]
+        if not cambian:
+            return False
+
+        def cambio(mf: ModeloFisico) -> None:
+            for i in cambian:
+                mf.editar("losas", i, destino=destino)
+
+        nombre = "quitar el destino" if destino is None else "asignar destino"
+        n = len(cambian)
+        return self.estado.aplicar(
+            cambio, f"{nombre[0].upper()}{nombre[1:]} a {n} losa{'s' * (n != 1)}"
+        )
+
     def _crear_hueco(self, contorno: list[Punto]) -> bool:
         piso = self.estado.piso
         return self.estado.aplicar(lambda mf: mf.agregar_hueco(piso, contorno), "Dibujar hueco")
@@ -1271,6 +1374,7 @@ TITULOS_NUEVO = {
     "carga_puntual": "CARGA PUNTUAL",
     "carga_lineal": "CARGA LINEAL",
     "carga_zona": "CARGA EN ZONA",
+    "asignar_destino": "ASIGNAR DESTINO",
 }
 AYUDAS = {
     "ejes": "Clic en el primer punto y en el segundo. Los ejes verticales se nombran "
@@ -1311,7 +1415,29 @@ AYUDAS = {
     "carga_zona": "Clic dentro de un paño cerrado por vigas y muros para cargarlo entero, "
     "o clic en cada vértice y en el primero (o Enter) para cerrar. Se suma a la carga de "
     "la losa y se reparte a sus bordes apoyados.",
+    "asignar_destino": "Elegí el destino en la lista y hacé clic en una losa; arrastrá una "
+    "ventana para las losas que toca o Mayús + clic para todo el piso. La losa toma la "
+    "sobrecarga del destino. El valor de cada destino lo das vos (tabla Destinos): la "
+    "norma de cargas se cita, no se copia. Cada asignación es un Ctrl+Z; Esc termina.",
 }
+
+
+def _muestra_color(color: str, escala: float) -> QIcon:
+    """Cuadradito rayado del color de un destino, como su losa en la planta."""
+    lado = 14
+    px = QPixmap(int(lado * escala), int(lado * escala))
+    px.setDevicePixelRatio(escala)
+    px.fill(Qt.transparent)
+    p = QPainter(px)
+    c = QColor(color)
+    fondo = QColor(c)
+    fondo.setAlphaF(0.18)
+    p.fillRect(QRectF(1, 2, lado - 2, lado - 4), fondo)
+    p.setBrush(QBrush(c, Qt.BDiagPattern))
+    p.setPen(QPen(c, 1.2))
+    p.drawRect(QRectF(1, 2, lado - 2, lado - 4))
+    p.end()
+    return QIcon(px)
 
 
 def _numero_texto(v: float) -> str:
@@ -1397,6 +1523,23 @@ class PanelHerramienta(QWidget):
         self.valor_fin.setToolTip("Vacío: la carga es uniforme")
         self.form.addRow("q", caja_valor)
         self.form.addRow("q fin", caja_fin)
+        # Asignar destino (C8, U11): la lista de destinos del proyecto con su valor y,
+        # debajo, los del catálogo de la norma de cargas que todavía no están.
+        self.lista_destinos = QListWidget()
+        self.lista_destinos.setToolTip("Destino que se asigna con el clic")
+        self.lista_destinos.setMaximumHeight(180)
+        self.lista_destinos.currentRowChanged.connect(self._elegir_destino)
+        capa.addWidget(self.lista_destinos)
+        self.agregar_destino = QComboBox()
+        self.agregar_destino.setToolTip(
+            "Suma un destino del catálogo de la norma de cargas, con el valor de tu "
+            "biblioteca si ya lo cargaste"
+        )
+        self.agregar_destino.activated.connect(self._agregar_destino)
+        capa.addWidget(self.agregar_destino)
+        # Solo con Asignar destino; ocultos de entrada para no agrandar el panel.
+        self.lista_destinos.hide()
+        self.agregar_destino.hide()
         self.lbl_cuenta = QLabel(objectName="tenue")
         capa.addWidget(self.lbl_cuenta)
         self.encadenar = QCheckBox("Encadenar tramos")
@@ -1456,7 +1599,12 @@ class PanelHerramienta(QWidget):
         carga = CARGAS_PLANTA.get(h)
         self.form.setRowVisible(
             self.material,
-            h not in ("ejes", "grilla_ejes", "huecos", "articular", *TRANSFORMAR, *CARGAS_PLANTA),
+            h
+            not in (
+                *("ejes", "grilla_ejes", "huecos", "articular", "asignar_destino"),
+                *TRANSFORMAR,
+                *CARGAS_PLANTA,
+            ),
         )
         self.form.setRowVisible(self.caso, carga is not None)
         self.form.setRowVisible(self.valor.parentWidget(), carga is not None)
@@ -1488,8 +1636,77 @@ class PanelHerramienta(QWidget):
         )
         self.encadenar.setVisible(h in ("vigas", "muros", "carga_lineal"))
         self.encadenar.setChecked(o.encadenar)
+        es_destino = h == "asignar_destino"
+        self.lista_destinos.setVisible(es_destino)
+        self.agregar_destino.setVisible(es_destino)
+        if es_destino:
+            self._llenar_destinos(mf)
         self.partir.setVisible(h == "vigas")
         self.partir.setChecked(o.partir_en_columnas)
+
+    def _llenar_destinos(self, mf: ModeloFisico) -> None:
+        from .. import usos
+        from . import destinos
+
+        lista = self.lista_destinos
+        lista.blockSignals(True)
+        lista.clear()
+        escala = self.devicePixelRatioF()
+        for d in mf.lista("destinos"):
+            item = QListWidgetItem(f"{d['nombre']}\t{destinos.texto_valor(d)}")
+            item.setData(Qt.UserRole, d["id"])
+            item.setIcon(_muestra_color(destinos.color(mf, d["id"]), escala))
+            if "valor" not in d:
+                item.setForeground(QColor(estilo.AVISO_TEXTO))
+                item.setToolTip("Sin valor: la losa toma la sobrecarga de su piso")
+            lista.addItem(item)
+        quitar = QListWidgetItem(destinos.SIN_DESTINO + "  Sin destino propio (el del piso)")
+        quitar.setData(Qt.UserRole, None)
+        lista.addItem(quitar)
+        fila = next(
+            (
+                k
+                for k in range(lista.count())
+                if lista.item(k).data(Qt.UserRole) == self.dibujo.destino
+            ),
+            lista.count() - 1,
+        )
+        if self.dibujo.destino is None and mf.lista("destinos"):
+            fila = 0
+            self.dibujo.destino = lista.item(0).data(Qt.UserRole)
+        lista.setCurrentRow(fila)
+        lista.blockSignals(False)
+        norma = self.dibujo.estado.norma_cargas()
+        claves = {d.get("clave") for d in mf.lista("destinos")}
+        combo = self.agregar_destino
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(f"Agregar destino de {norma}…", None)
+        for d in usos.catalogo(norma):
+            if d.clave not in claves:
+                combo.addItem(d.nombre, d.clave)
+        combo.setCurrentIndex(0)
+        combo.blockSignals(False)
+
+    def _elegir_destino(self, fila: int) -> None:
+        if fila >= 0:
+            self.dibujo.destino = self.lista_destinos.item(fila).data(Qt.UserRole)
+
+    def _agregar_destino(self, i: int) -> None:
+        from . import destinos
+
+        clave = self.agregar_destino.itemData(i)
+        if clave is None:
+            return
+        estado = self.dibujo.estado
+        nuevo: list[int] = []
+
+        def cambio(mf: ModeloFisico) -> None:
+            nuevo.append(destinos.agregar_del_catalogo(mf, clave, estado.norma_cargas()))
+
+        if estado.aplicar(cambio, "Agregar destino"):
+            self.dibujo.destino = nuevo[0]
+            self.actualizar()
 
     def _elegir_valor(self) -> None:
         carga = CARGAS_PLANTA.get(self.dibujo.herramienta)

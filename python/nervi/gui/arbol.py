@@ -59,6 +59,8 @@ ICONOS_ARBOL = {
 ICONO_SECCION = {
     "huecos": "abertura",
     "cargas_planta": "carga_lineal_losa",
+    # Destinos de las losas (C8, U11).
+    "destinos": "uso",
     "no_cumplen": "aviso",
     "dim_vigas": "vigas",
     "dim_columnas": "columnas",
@@ -96,7 +98,10 @@ TABLAS = {
 }
 
 #: Secciones del árbol del modelo físico; el título abre la tabla de la misma lista.
-TABLAS_EDIFICIO = ("pisos", "ejes", "columnas", "vigas", "losas", "huecos", "muros", "materiales")
+TABLAS_EDIFICIO = (
+    *("pisos", "ejes", "columnas", "vigas", "losas", "huecos", "muros", "materiales"),
+    "destinos",
+)
 #: Secciones del árbol del edificio cuya lista del modelo físico tiene otro nombre: las
 #: cargas en planta (U19) van en ``cargas``, que en el árbol es la sección de los casos.
 LISTA_DE_SECCION = {"cargas_planta": "cargas"}

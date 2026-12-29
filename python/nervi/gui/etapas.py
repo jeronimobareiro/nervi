@@ -45,7 +45,7 @@ HERRAMIENTAS_PORTICO = {
 }
 #: Herramientas de la planta del edificio que son de la etapa Cargas (U19). Las demás,
 #: menos Seleccionar, son de Modelo.
-HERRAMIENTAS_CARGAS_EDIFICIO = ("carga_puntual", "carga_lineal", "carga_zona")
+HERRAMIENTAS_CARGAS_EDIFICIO = ("carga_puntual", "carga_lineal", "carga_zona", "asignar_destino")
 #: Secciones del árbol del pórtico plano en cada etapa.
 SECCIONES_PORTICO = {
     MODELO: ("nudos", "barras", "apoyos", "secciones"),
@@ -57,7 +57,9 @@ SECCIONES_PORTICO = {
 #: ``"norma"``: ícono y desplegable de la norma de hormigón activa (capa de normas).
 CONTROLES_BARRA = {
     # Calco (Idea 5, M30): el DXF detrás de la planta se ve y engancha donde se dibuja.
-    MODELO: ("calco",),
+    # Predimensionado (C8, U11): botón que prende la capa en la planta y *Aplicar
+    # propuestas (N)*.
+    MODELO: ("calco", "predimensionado"),
     # Combinaciones del edificio (U5): botón que abre su ventana emergente.
     CARGAS: ("combinaciones",),
     DIMENSIONAMIENTO: ("norma",),
@@ -75,9 +77,11 @@ TABLAS_EDIFICIO = {
         "materiales",
         "secciones",
         "revision",  # Revisión de geometría (M32, M33)
+        "predimensionado",  # Predimensionado (C8, U11)
     ),
     # muros: empuje de suelo H (#150); cargas: las cargas en planta (U19).
-    CARGAS: ("pisos", "losas", "muros", "cargas"),
+    # destinos: los usos de los locales con su valor (C8, U11).
+    CARGAS: ("pisos", "losas", "muros", "cargas", "destinos"),
 }
 #: Ventanas emergentes de cada etapa que se abren desde un elemento (zona 10 de
 #: ``docs/interfaz.md``). ``"columna"``: la ventana *Columna* de la Idea 6, con doble
@@ -89,7 +93,15 @@ LUCES_VIGAS = (MODELO, CARGAS, DIMENSIONAMIENTO, MEMORIA)
 #: Columnas de las tablas del edificio que son cargas: se ven solo en Cargas. Las de
 #: superficie de pisos y losas (D, L, Lr, S), el viento de cada piso (Wx, Wy) y el
 #: empuje de suelo de los muros (H y el lado del suelo), issue #150.
-COLUMNAS_CARGA = ("permanente", "sobrecarga", "techo", "nieve", "viento", "empuje")
+COLUMNAS_CARGA = (
+    "destino",
+    "permanente",
+    "sobrecarga",
+    "techo",
+    "nieve",
+    "viento",
+    "empuje",
+)
 #: Columnas que se ven en Cargas además de las cargas (para reconocer la fila).
 COLUMNAS_EN_CARGAS = ("id", "nombre", "nivel", "espesor", "desde", "hasta", *COLUMNAS_CARGA)
 
@@ -168,6 +180,24 @@ def filas_cargas(
                 " · ".join([dato, *extra]) if d is not None or l_ is not None else " · ".join(extra)
             )
         s.append(F("pisos", p["nombre"], dato=dato, ref=p["id"]))
+    # Destinos (C8, U11): cada uno con su valor y cuántas losas lo usan.
+    from .destinos import efectivo
+    from .destinos import texto_valor as valor_destino
+
+    destinos = mf.lista("destinos")
+    usadas = [efectivo(mf, losa) for losa in mf.lista("losas")]
+    s.append(F("destinos", "Destinos", grupo=True, cantidad=len(destinos)))
+    for d in destinos:
+        n = usadas.count(d["id"])
+        valor = valor_destino(d)
+        s.append(
+            F(
+                "destinos",
+                d["nombre"],
+                f"{SIMBOLO_CASO[d['caso']]} {valor}" + (" kN/m²" if "valor" in d else ""),
+                f"{n} losa{'s' * (n != 1)}",
+            )
+        )
     losas = mf.en_piso(piso)["losas"] if piso is not None else []
     s.append(F("losas", "Losas del piso", grupo=True, cantidad=len(losas)))
     for losa in losas:
