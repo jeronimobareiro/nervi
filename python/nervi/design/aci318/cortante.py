@@ -48,21 +48,32 @@ def factor_tamano(d: float) -> float:
 
 def separacion_maxima(Vs: float, b: float, d: float, mat: Materiales) -> float:
     """Separación máxima de estribos verticales, mm (§9.7.6.2.2). ``Vs`` en kN."""
-    return _core.viga_separacion_maxima(_core.VERSION_CONTRATO_DISENO, Vs, b, d, mat.fc)
+    return _core.viga_separacion_maxima(
+        _core.VERSION_CONTRATO_DISENO, Vs, b, d, mat.fc, norma=mat.NORMA
+    )
 
 
 def _verificar_fyt(mat: Materiales) -> None:
     fyt = mat.fyt_efectivo
     if fyt > FYT_MAX_CORTANTE:
-        raise ValueError(f"fyt = {fyt} MPa; para cortante el límite es 420 MPa (§20.2.2.4)")
+        raise ValueError(
+            f"fyt = {fyt} MPa; para cortante el límite es {FYT_MAX_CORTANTE:g} MPa (§20.2.2.4)"
+        )
 
 
-def _error(e: ValueError, Vu: float, diametros=None, ramas=None, s_min=None) -> ValueError:
+#: Tope de ``Vs`` de cada norma, como se escribe en los mensajes.
+TOPE_VS = {"ACI 318-19": "0.66√f'c·bw·d", "CIRSOC 201-2005": "(2/3)√f'c·bw·d"}
+
+
+def _error(
+    e: ValueError, Vu: float, diametros=None, ramas=None, s_min=None, mat: Materiales | None = None
+) -> ValueError:
     """El error de Rust ``(tipo, a, b)`` con el mensaje de siempre."""
     tipo, a, b = e.args if len(e.args) == 3 else e.args[0]
     if tipo == "seccion":
+        tope = TOPE_VS[Materiales.NORMA if mat is None else mat.NORMA]
         return ValueError(
-            f"Vu = {a:g} kN supera φ(Vc + 0.66√f'c·bw·d) = {b:.4g} kN "
+            f"Vu = {a:g} kN supera φ(Vc + {tope}) = {b:.4g} kN "
             "(§22.5.1.2): hay que agrandar la sección"
         )
     return ValueError(
@@ -110,10 +121,18 @@ def armadura_cortante(
     _verificar_fyt(mat)
     try:
         r = _core.viga_armadura_cortante(
-            _core.VERSION_CONTRATO_DISENO, Vu, b, d, mat.fc, mat.fyt_efectivo, mat.lam, rho_w
+            _core.VERSION_CONTRATO_DISENO,
+            Vu,
+            b,
+            d,
+            mat.fc,
+            mat.fyt_efectivo,
+            mat.lam,
+            rho_w,
+            norma=mat.NORMA,
         )
     except ValueError as e:
-        raise _error(e, Vu) from None
+        raise _error(e, Vu, mat=mat) from None
     return ResultadoCortante(Vu, *r[1:])
 
 
@@ -173,9 +192,10 @@ def elegir_estribos(
             [int(x) for x in ramas],
             s_min,
             paso,
+            norma=mat.NORMA,
         )
     except ValueError as e:
-        raise _error(e, Vu, diametros, ramas, s_min) from None
+        raise _error(e, Vu, diametros, ramas, s_min, mat) from None
     if r is None:
         return None
     *datos, req = r

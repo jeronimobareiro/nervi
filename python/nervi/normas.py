@@ -199,9 +199,9 @@ registrar(
         id="CIRSOC 201-2005",
         familia="hormigon",
         titulo="CIRSOC 201-2005 · Reglamento Argentino de Estructuras de Hormigón (INTI-CIRSOC)",
-        # El motor ya calcula secciones con este reglamento (nervi.design.cirsoc201);
-        # falta el diseño de los elementos del proyecto, así que en la interfaz
-        # aparece "en preparación".
+        # Vigas y columnas del pórtico y del edificio (nervi.design.hormigon); las
+        # losas y el armado barra por barra todavía no.
+        modulo="nervi.design.cirsoc201",
         prefijo="CIRSOC 201-2005",
     )
 )

@@ -13,7 +13,7 @@ Free, collaborative structural design and analysis software, with a numerical co
 
 Website: **[jeronimobareiro.github.io/nervi](https://jeronimobareiro.github.io/nervi/)**.
 
-> **Status: preliminary version under development.** Linear elastic plane frames (Phase 1) are nearly complete and have a desktop interface. Space frames and dynamics (Phase 2) and reinforced concrete design per ACI 318-19 (Phase 3) have started and are preliminary or experimental. There is no regional design code or IFC support yet. Details in [`docs/ESTADO.md`](docs/ESTADO.md) and the plan in the [roadmap](docs/hoja-de-ruta.md) (both in Spanish).
+> **Status: preliminary version under development.** Linear elastic plane frames (Phase 1) are nearly complete and have a desktop interface. Space frames and dynamics (Phase 2) and reinforced concrete design per ACI 318-19 and CIRSOC 201-2005 (Phase 3) have started and are preliminary or experimental. There is no IFC support yet. Details in [`docs/ESTADO.md`](docs/ESTADO.md) and the plan in the [roadmap](docs/hoja-de-ruta.md) (both in Spanish).
 >
 > This software assists the engineer; it does not replace their judgment or professional responsibility. Always check the results.
 
@@ -40,11 +40,12 @@ See the [contributing guide](CONTRIBUTING.md#contributing-from-other-countries).
 - **Dynamics** (preliminary): nodal masses, member masses (lumped or consistent) and masses from load cases; modal analysis with periods, mode shapes and participating mass per direction; response spectrum analysis with SRSS or CQC (`Modelo3D.modal`). The code spectrum is supplied by the designer. For plane frames, also from the desktop interface (`nervi.dinamica_plana`).
 - **Physical building model** (`nervi.fisico.ModeloFisico`, preliminary): stories with their elevation, grid lines, materials and sections, and columns, beams, solid slabs and walls as objects, saved in the `.nrv` file. In the interface, a project with a building shows the plan of each story (▲▼ to move up and down), the tree, editable tables and properties, and a floor manager. **Floor loads** (superimposed dead and live load in kN/m², plus each slab's self-weight) are distributed to beams and walls by tributary areas with exact equilibrium, and the *Cargas* (loads) stage shows the areas and what each beam receives. The **analysis model** is generated from the building automatically (a 3D frame with rigid end offsets, one diaphragm per story, the slab loads and, at each base column or wall, a fixed, pinned or spring support, with beams and columns that can be pinned at their ends; `ModeloFisico.modelo_calculo()` from Python): *Calcular* (F5) solves it in Rust together with the load combinations (1.4D and 1.2D+1.6L, or the building's own), its modal analysis is available from Python, the 3D view shows the building, the analysis model or both with their diagrams, and *Cálculo › Por elemento* maps the internal forces back to each beam, column and wall. There is no *Edificio | Cálculo* switch: the stages (Model › Loads › Analysis › Design, in the interface *Modelo › Cargas › Cálculo › Dimensionamiento*) decide what is shown: tools, tree, properties and tables, each stage with a shortcut (Ctrl+1 to Ctrl+4). The building is **drawn with the mouse**: grid lines, columns, beams, walls and slabs, plus **slab openings** (stairs, elevators, shafts) that remove area, self-weight and loads, with object snaps, Ortho (F8) and typed length and angle.
 
-### Reinforced concrete design per ACI 318-19 (experimental)
+### Reinforced concrete design per ACI 318-19 and CIRSOC 201-2005 (experimental)
 
 - Load combinations and envelopes per section (`nervi.design`).
 - Rectangular **beams**: singly or doubly reinforced flexural design, choice of commercial bars and shear stirrups; immediate and long-term deflections with effective moment of inertia, crack control, and development, hook and lap splice lengths (`aci318.servicio`, `aci318.detalle`). Flexural design and bar selection run in Rust.
 - **Columns**: biaxial bending with axial load and interaction diagram, slenderness by moment magnification and choice of reinforcement, from plane or space frames. The computation runs in Rust.
+- **Argentine code**: beams and columns of plane frames and buildings can also be designed per **CIRSOC 201-2005** (`nervi.design.cirsoc201`), with the load combinations of CIRSOC 201-2005 §9.2.1 (CIRSOC 101-2005 loads); the *Dimensionamiento* (design) stage and the calculation report cite its articles.
 
 It has not yet been reviewed by a structural engineer: do not use it for real projects.
 
@@ -96,7 +97,7 @@ nervi-gui                      # or: python -m nervi.gui project.nrv
 
 Choose the light or dark theme and the font size in **Preferencias** (the bottom icon of the side bar); the report cover data, materials and design criteria go in **Configuración del proyecto** (Archivo menu). Windows (`.exe`) and Linux (AppImage) installers are built in [Releases](https://github.com/jeronimobareiro/nervi/releases) when a `v*` tag is published; they are not signed. A step-by-step guide is on the [website](https://jeronimobareiro.github.io/nervi/en/).
 
-> **Preliminary version, not fit for real projects.** Linear elastic analysis is verified against analytical solutions; space frames and dynamics are preliminary, and ACI 318-19 design is experimental and has not yet been reviewed by a structural engineer.
+> **Preliminary version, not fit for real projects.** Linear elastic analysis is verified against analytical solutions; space frames and dynamics are preliminary, and ACI 318-19 and CIRSOC 201-2005 design is experimental and has not yet been reviewed by a structural engineer.
 
 ## Building from source
 
@@ -120,7 +121,7 @@ crates/nervi-core/   numerical core in pure Rust (no Python)
   tests/              cases against analytical solutions
 crates/nervi-py/     PyO3 bridge (contracts in docs/contrato-datos.md)
 python/nervi/        Python package: API, .nrv format, PDF report
-  design/             code-based design (ACI 318-19)
+  design/             code-based design (ACI 318-19, CIRSOC 201-2005)
   gui/                desktop interface and its design system (estilo.py)
 tests/               Python API and interface tests
 verification/        verification cases in TOML, no Rust needed
