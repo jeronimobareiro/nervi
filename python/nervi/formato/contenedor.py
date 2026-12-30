@@ -11,6 +11,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, NoReturn
 
 from . import armados as _armados
 from . import calco as _calco
@@ -23,6 +24,9 @@ from . import migraciones
 from . import modelo as _modelo
 from . import proyecto as _proyecto
 from .errores import FormatoError
+
+if TYPE_CHECKING:
+    from ..modelo import Modelo
 
 MIMETYPE = "application/vnd.nervi.proyecto+zip"
 #: Versión del contenedor (ZIP + manifiesto). Cambia solo si cambia la estructura
@@ -159,7 +163,9 @@ class Documento:
         return "edificio" if self.fisico is not None else "barras"
 
     @classmethod
-    def desde_modelo(cls, m, combinaciones: dict[str, dict[str, float]] | None = None):
+    def desde_modelo(
+        cls, m: Modelo, combinaciones: dict[str, dict[str, float]] | None = None
+    ) -> Documento:
         doc = cls.nuevo()
         doc.modelo = _modelo.desde_modelo(m, combinaciones)
         return doc
@@ -201,7 +207,7 @@ def _leer_json(zf: zipfile.ZipFile, nombre: str) -> dict:
     return valor
 
 
-def _rechazar_constante(nombre: str):
+def _rechazar_constante(nombre: str) -> NoReturn:
     raise json.JSONDecodeError(f"{nombre} no está permitido", nombre, 0)
 
 
@@ -412,7 +418,7 @@ def guardar(doc: Documento, ruta: str | os.PathLike, copia_bak: bool = False) ->
     )
     manifiesto["modulos"] = modulos
 
-    def _json(valor) -> bytes:
+    def _json(valor: object) -> bytes:
         texto = json.dumps(valor, ensure_ascii=False, indent=2, allow_nan=False)
         return (texto + "\n").encode("utf-8")
 

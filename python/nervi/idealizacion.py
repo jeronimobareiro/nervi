@@ -31,8 +31,9 @@ su carga pasa al muro.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -41,6 +42,10 @@ from .formato import fisico as _fisico_fmt
 from .modelo3d import Modelo3D, ResultadoCaso3D, Resultados3D
 from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA
 from .secciones import circular, rectangular
+
+if TYPE_CHECKING:
+    from .dinamica import ResultadosModal3D
+    from .fisico import ModeloFisico
 
 #: Casos que puede tener el modelo generado y de qué casos del reparto de las losas
 #: salen (``H``, ``Wx`` y ``Wy`` no vienen de las losas: ver :func:`generar`).
@@ -65,7 +70,7 @@ POISSON = {"hormigon": 0.2, "acero": 0.3}
 TIPOS = ("columnas", "muros", "vigas")
 
 
-def casos_de(mf) -> list[str]:
+def casos_de(mf: ModeloFisico | dict) -> list[str]:
     """Casos del modelo generado desde ``mf`` (:class:`nervi.fisico.ModeloFisico` o
     el diccionario de ``fisico.json``), en
     el orden de :data:`CASOS`: ``D`` y ``L`` siempre y los demás solo si alguna carga
@@ -150,7 +155,7 @@ def masa_por_defecto(norma: str = "ASCE 7-16") -> dict[str, float]:
 GRAVEDAD = 9.80665
 
 
-def __getattr__(nombre: str):
+def __getattr__(nombre: str) -> dict[str, dict[str, float]]:
     # ``COMBINACIONES``: las de la norma de cargas por defecto (antes de la capa de
     # normas era un diccionario fijo con ``1.4D`` y ``1.2D+1.6L``, los mismos factores).
     if nombre == "COMBINACIONES":
@@ -206,7 +211,7 @@ class AvisoModelo:
     otro: int | None
     motivo: str
 
-    def texto(self, mf) -> str:
+    def texto(self, mf: ModeloFisico) -> str:
         nombre = mf.elemento("vigas", self.viga).get("nombre") or f"V{self.viga}"
         otro = ""
         if self.otro is not None:
@@ -218,8 +223,17 @@ class ModeloCalculo:
     """Modelo de cálculo generado: el :class:`Modelo3D` y de dónde sale cada barra."""
 
     def __init__(
-        self, modelo, origenes, nudos, apoyos, maestros, niveles, avisos, longitud, casos=CASOS_BASE
-    ):
+        self,
+        modelo: Modelo3D,
+        origenes: list[OrigenBarra],
+        nudos: np.ndarray,
+        apoyos: list[int],
+        maestros: dict[int, int],
+        niveles: dict[int, float],
+        avisos: list[AvisoModelo],
+        longitud: str,
+        casos: Sequence[str] = CASOS_BASE,
+    ) -> None:
         #: El pórtico espacial, listo para :meth:`Modelo3D.resolver` o ``modal``.
         self.modelo: Modelo3D = modelo
         #: Casos de carga del modelo, en el orden de :data:`CASOS` (:func:`casos_de`).
@@ -257,7 +271,7 @@ class ModeloCalculo:
         combinaciones: dict[str, dict[str, float]] | None = None,
         n_estaciones: int = 11,
         envolvente: bool = False,
-        grupos: dict[str, Sequence[str]] | None = None,
+        grupos: Mapping[str, Sequence[str]] | None = None,
         segundo_orden: bool = False,
     ) -> Resultados3D:
         """Resuelve los casos (:attr:`casos`) y las ``combinaciones`` (``{nombre:
@@ -285,7 +299,7 @@ class ModeloCalculo:
         masa: dict[str, float] | None = None,
         n_modos: int = 12,
         metodo: str = "automatico",
-    ):
+    ) -> ResultadosModal3D:
         """Análisis modal del edificio: la masa sale de las cargas verticales de los
         casos con los factores ``masa`` (por omisión :func:`masa_por_defecto`),
         ``m = Fz · factor / g``, y en cada piso con diafragma queda concentrada en
@@ -392,7 +406,7 @@ class ModeloCalculo:
         }
 
 
-def _tolerancia(mf) -> float:
+def _tolerancia(mf: ModeloFisico) -> float:
     datos = mf._datos
     uno = 1.0 / A_METROS[mf.longitud]
     coords = [abs(x) for c in datos["columnas"] for x in c["punto"]]
@@ -402,7 +416,9 @@ def _tolerancia(mf) -> float:
     return TOL_RELATIVA * max(max(coords, default=0.0), uno)
 
 
-def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> ModeloCalculo:
+def generar(
+    mf: ModeloFisico, *, peso_propio: bool = True, tol: float | None = None
+) -> ModeloCalculo:
     """Genera el modelo de cálculo de ``mf`` (:class:`nervi.fisico.ModeloFisico`).
 
     Unidades del modelo generado: kN y la unidad de longitud del modelo físico.
@@ -412,13 +428,13 @@ def generar(mf, *, peso_propio: bool = True, tol: float | None = None) -> Modelo
     a_m = A_METROS[mf.longitud]
     mm = 1e-3 / a_m  # un mm en la unidad del modelo
     nivel = {p["id"]: p["nivel"] for p in datos["pisos"]}
-    pisos = sorted(nivel, key=nivel.get)
+    pisos = sorted(nivel, key=nivel.__getitem__)
     indice_nivel = {p: k for k, p in enumerate(pisos)}
     secciones = {s["id"]: s for s in datos["secciones"]}
     materiales = {m["id"]: m for m in datos["materiales"]}
     columnas, muros, vigas = datos["columnas"], datos["muros"], datos["vigas"]
 
-    def dims(s):
+    def dims(s: dict) -> tuple[float, float, float]:
         if s["forma"] == "circular":
             return s["d"] * mm, s["d"] * mm, 1.0
         return s["b"] * mm, s["h"] * mm, 0.0

@@ -40,7 +40,7 @@ for p in range(pisos + 1):
                 m.apoyar(nudo[p, i, j])
 
 
-def barra(a, b, sec, brazo=0.0):
+def barra(a: int, b: int, sec: dict[str, float], brazo: float = 0.0) -> int:
     k = m.agregar_barra(a, b, E, G, seccion=sec, brazo_i=brazo, brazo_j=brazo)
     m.masa_lineal(k, GAMMA_HORMIGON * sec["A"] / G_ACEL)  # peso propio como masa
     return k

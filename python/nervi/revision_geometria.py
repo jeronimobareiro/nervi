@@ -27,12 +27,17 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import _core
 from .enganche import _segmentos
+
+if TYPE_CHECKING:
+    from .fisico import ModeloFisico
 
 #: Tipos de problema, con su nombre para la interfaz.
 TIPOS = {
@@ -66,7 +71,7 @@ class Problema:
         return TIPOS[self.tipo]
 
 
-def tolerancia_por_omision(mf) -> float:
+def tolerancia_por_omision(mf: ModeloFisico) -> float:
     """:data:`TOLERANCIA_M` en la unidad del modelo."""
     return TOLERANCIA_M / _METROS.get(mf.longitud, 1.0)
 
@@ -75,7 +80,7 @@ def _num(v: float, unidad: str) -> str:
     return f"{v:.3f} {unidad}".replace(".", ",")
 
 
-def _pts(lista) -> np.ndarray:
+def _pts(lista: Sequence[Sequence[float]]) -> np.ndarray:
     return np.asarray(lista, dtype=float).reshape(-1, 2)
 
 
@@ -96,7 +101,7 @@ def _puntos_planta(datos: dict) -> list[tuple[tuple[float, float], Elemento, int
 
 
 def revisar(
-    mf, tolerancia: float | None = None, largo_minimo: float | None = None
+    mf: ModeloFisico, tolerancia: float | None = None, largo_minimo: float | None = None
 ) -> list[Problema]:
     """Los problemas de geometría de ``mf`` (un :class:`~nervi.fisico.ModeloFisico`),
     con ``tolerancia`` y ``largo_minimo`` en la unidad del modelo (por omisión 1 cm y
@@ -197,8 +202,8 @@ def revisar(
     for c in cols:
         if nivel[c["desde"]] > abajo:
             por_base.setdefault(c["desde"], []).append(c)
-    for base, cs in por_base.items():
-        z = nivel[base]
+    for piso_base, cs in por_base.items():
+        z = nivel[piso_base]
         apoyos = [c["punto"] for c in cols if nivel[c["desde"]] < z <= nivel[c["hasta"]]]
         muros = [
             (tuple(m["p1"]), tuple(m["p2"]))
@@ -213,7 +218,7 @@ def revisar(
                 Problema(
                     "sin_apoyo",
                     (("columnas", c["id"]),),
-                    base,
+                    piso_base,
                     tuple(c["punto"]),
                     "No hay columna ni muro debajo: apoya en una viga o en nada",
                 )
@@ -254,7 +259,7 @@ def revisar(
     return sorted(problemas, key=lambda p: orden.index(p.tipo))
 
 
-def nudos_a_fusionar(mf, tolerancia: float | None = None) -> int:
+def nudos_a_fusionar(mf: ModeloFisico, tolerancia: float | None = None) -> int:
     """Cuántos puntos movería :func:`fusionar_nudos` con ``tolerancia`` (sin cambiar
     ``mf``)."""
     tol = tolerancia_por_omision(mf) if tolerancia is None else float(tolerancia)
@@ -265,7 +270,7 @@ def nudos_a_fusionar(mf, tolerancia: float | None = None) -> int:
     return sum(1 for k, r in enumerate(rep) if xy[r] != xy[k])
 
 
-def fusionar_nudos(mf, tolerancia: float | None = None) -> dict[str, int]:
+def fusionar_nudos(mf: ModeloFisico, tolerancia: float | None = None) -> dict[str, int]:
     """Junta los puntos de la planta a menos de ``tolerancia`` (en cadena) en el
     primero de cada grupo: manda una columna, después un muro, una viga y por último
     un vértice de losa (M33). Las vigas y los muros que quedan sin largo se quitan, y

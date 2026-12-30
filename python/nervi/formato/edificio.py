@@ -61,11 +61,11 @@ def con_segundo_orden(d: dict, activo: bool) -> dict:
     return nuevo
 
 
-def _es_numero(v) -> bool:
+def _es_numero(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def _factores(f, ruta: str, *, negativos: bool) -> None:
+def _factores(f: object, ruta: str, *, negativos: bool) -> None:
     if not isinstance(f, dict) or not f:
         raise _err("tiene que ser un objeto con al menos un caso", ruta)
     for caso, v in f.items():

@@ -55,13 +55,13 @@ def _err(motivo: str, ruta: str) -> FormatoError:
     return FormatoError(motivo, MIEMBRO, ruta)
 
 
-def _numero(v, ruta: str) -> float:
+def _numero(v: object, ruta: str) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise _err("tiene que ser un número", ruta)
     return float(v)
 
 
-def _objeto(d, ruta: str, claves: dict[str, bool]) -> dict:
+def _objeto(d: object, ruta: str, claves: dict[str, bool]) -> dict:
     if not isinstance(d, dict):
         raise _err("tiene que ser un objeto", ruta)
     for clave in d:

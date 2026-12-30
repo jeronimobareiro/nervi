@@ -59,7 +59,7 @@ def _direccion(direccion: str | Sequence[float]) -> np.ndarray:
     return v
 
 
-def _espectro(espectro) -> tuple[np.ndarray, np.ndarray]:
+def _espectro(espectro: Sequence[Sequence[float]] | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     puntos = np.asarray(espectro, dtype=np.float64)
     if puntos.ndim != 2 or puntos.shape[1] != 2 or puntos.shape[0] == 0:
         raise ValueError("el espectro es una lista de pares (T, Sa)")
@@ -235,6 +235,8 @@ class ResultadoEspectro3D(ResultadoCaso3D):
         """Desplazamientos y derivas de piso combinados (valores absolutos):
         la deriva de cada modo se calcula con signo y después se combina, como
         corresponde (no es la diferencia de los desplazamientos combinados)."""
+        if self._pisos is None or self._u_modal is None:
+            raise ValueError("el modelo no tiene diafragmas: no hay pisos para calcular derivas")
         return derivas_de_piso(self._pisos, self._u_modal, self.correlacion)
 
     def __repr__(self) -> str:

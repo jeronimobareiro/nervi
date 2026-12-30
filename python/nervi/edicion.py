@@ -81,7 +81,7 @@ def _xy(modelo: dict) -> dict[int, Punto]:
     return {n["id"]: (n["x"], n["y"]) for n in modelo["nudos"]}
 
 
-def _largo(a: Punto, b: Punto) -> float:
+def _largo(a: Sequence[float], b: Sequence[float]) -> float:
     return math.hypot(b[0] - a[0], b[1] - a[1])
 
 
@@ -201,7 +201,11 @@ def agregar_barra(
     en_medio = []
     for t in ts:
         q = (pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]))
-        en_medio.append(min(otros, key=lambda o, q=q: _largo(o[1], q))[0])
+
+        def distancia(o: tuple[int, Punto], q: Punto = q) -> float:
+            return _largo(o[1], q)
+
+        en_medio.append(min(otros, key=distancia)[0])
     cadena = [ni, *en_medio, nj]
     hay = {frozenset((x["i"], x["j"])) for x in modelo["barras"]}
     nuevas = []

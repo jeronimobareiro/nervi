@@ -30,10 +30,16 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any
 
 from .formato import fisico as _formato
 from .formato.errores import FormatoError
 from .reparto import A_METROS as _A_METROS
+
+if TYPE_CHECKING:
+    from .idealizacion import ModeloCalculo
+    from .reparto import RepartoCargas
+    from .revision_geometria import Problema
 
 Punto = Sequence[float]
 
@@ -58,7 +64,7 @@ _REFERENCIAS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
 }
 
 
-def _tramos(tramos) -> list[dict] | None:
+def _tramos(tramos: Iterable[Sequence[int] | dict] | None) -> list[dict] | None:
     """``[(piso, seccion), ...]`` o ``[{"piso":, "seccion":}, ...]`` a la forma del
     ``.nrv``; vacío o ``None`` quedan sin la clave."""
     if not tramos:
@@ -238,14 +244,16 @@ class ModeloFisico:
 
         return cargas_losa(self, self.elemento("losas", id))
 
-    def repartir_cargas(self, tol: float | None = None):
+    def repartir_cargas(self, tol: float | None = None) -> RepartoCargas:
         """Reparte las cargas de las losas a sus vigas y muros por áreas tributarias
         (:mod:`nervi.reparto`). Devuelve un :class:`nervi.reparto.RepartoCargas`."""
         from .reparto import repartir
 
         return repartir(self, tol)
 
-    def modelo_calculo(self, *, peso_propio: bool = True, tol: float | None = None):
+    def modelo_calculo(
+        self, *, peso_propio: bool = True, tol: float | None = None
+    ) -> ModeloCalculo:
         """Genera el modelo de cálculo (pórtico espacial) desde este edificio
         (:mod:`nervi.idealizacion`, #74). Devuelve un
         :class:`nervi.idealizacion.ModeloCalculo`."""
@@ -258,12 +266,24 @@ class ModeloFisico:
         self,
         separaciones_x: Sequence[float],
         separaciones_y: Sequence[float],
-        **opciones,
+        *,
+        origen: Sequence[float] = (0.0, 0.0),
+        vuelo: float = 1.0,
+        nombres_x: Sequence[str] | None = None,
+        nombres_y: Sequence[str] | None = None,
     ) -> list[int]:
         """Grilla de ejes en un paso (M14): ver :func:`nervi.generacion.agregar_grilla`."""
         from .generacion import agregar_grilla
 
-        return agregar_grilla(self, separaciones_x, separaciones_y, **opciones)
+        return agregar_grilla(
+            self,
+            separaciones_x,
+            separaciones_y,
+            origen=origen,
+            vuelo=vuelo,
+            nombres_x=nombres_x,
+            nombres_y=nombres_y,
+        )
 
     def vigas_automaticas(
         self, piso: int, seccion: int, material: int, *, tol: float | None = None
@@ -284,7 +304,9 @@ class ModeloFisico:
         return losas_automaticas(self, piso, espesor, material, tol=tol)
 
     # --- Control de calidad (Idea 5: M32 y M33) --------------------------------------
-    def revisar_geometria(self, tolerancia: float | None = None, largo_minimo: float | None = None):
+    def revisar_geometria(
+        self, tolerancia: float | None = None, largo_minimo: float | None = None
+    ) -> list[Problema]:
         """Problemas de geometría (M32): ver :func:`nervi.revision_geometria.revisar`."""
         from .revision_geometria import revisar
 
@@ -644,7 +666,7 @@ class ModeloFisico:
         self._ctx = _formato.contexto(self._datos)
 
     # --- Cambios de varios elementos a la vez ------------------------------------------
-    def _agrupar_elementos(self, elementos) -> dict[str, set[int]]:
+    def _agrupar_elementos(self, elementos: Iterable[tuple[str, int]]) -> dict[str, set[int]]:
         por_lista: dict[str, set[int]] = {}
         for lista, id in elementos:
             if lista not in _MOVIBLES:
@@ -654,7 +676,7 @@ class ModeloFisico:
             por_lista.setdefault(lista, set()).add(int(id))
         return por_lista
 
-    def mover(self, elementos, dx: float, dy: float) -> int:
+    def mover(self, elementos: Iterable[tuple[str, int]], dx: float, dy: float) -> int:
         """Traslada en planta los ``elementos`` (pares ``(lista, id)`` de columnas,
         vigas, losas, muros, ejes, huecos y cargas) en ``(dx, dy)`` (Idea 5, M4). Todo o
         nada; devuelve cuántos movió."""
@@ -668,7 +690,9 @@ class ModeloFisico:
         self._probar(datos)
         return sum(len(ids) for ids in por_lista.values())
 
-    def copiar(self, elementos, dx: float, dy: float, veces: int = 1) -> list[tuple[str, int]]:
+    def copiar(
+        self, elementos: Iterable[tuple[str, int]], dx: float, dy: float, veces: int = 1
+    ) -> list[tuple[str, int]]:
         """Copia los ``elementos`` trasladados ``k·(dx, dy)`` para ``k = 1 … veces``
         (Idea 5, M5), en el mismo piso. Las copias de un eje llevan el nombre con
         prima (``A'``) porque los ejes no repiten nombre. Todo o nada; devuelve las
@@ -703,7 +727,7 @@ class ModeloFisico:
         self._probar(datos)
         return nuevos
 
-    def quitar_varios(self, elementos) -> int:
+    def quitar_varios(self, elementos: Iterable[tuple[str, int]]) -> int:
         """Quita los ``elementos`` (pares ``(lista, id)``) de columnas, vigas, losas,
         muros, ejes y huecos en un paso: todos o ninguno. Devuelve cuántos quitó."""
         por_lista: dict[str, set[int]] = {}
@@ -726,7 +750,7 @@ class ModeloFisico:
         ctx = _formato.contexto(datos)
         self._datos, self._ctx = datos, ctx
 
-    def editar(self, lista: str, id: int, /, **cambios) -> None:
+    def editar(self, lista: str, id: int, /, **cambios: Any) -> None:
         """Cambia claves de un elemento (``None`` quita una clave opcional). Se valida
         todo el modelo: si el cambio deja algo inválido, el modelo no cambia."""
         if id not in self._ctx.ids.get(lista, {}):
@@ -742,7 +766,7 @@ class ModeloFisico:
                 el[clave] = _punto(valor) if clave in ("p1", "p2", "punto") else valor
         self._probar(datos)
 
-    def editar_varios(self, lista: str, ids, /, **cambios) -> None:
+    def editar_varios(self, lista: str, ids: Iterable[int], /, **cambios: Any) -> None:
         """Como :meth:`editar`, con los mismos ``cambios`` en todos los ``ids`` de
         ``lista`` (Idea 5, M3): se valida una sola vez y cambian todos o ninguno."""
         ids = {int(i) for i in ids}

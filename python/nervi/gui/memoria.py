@@ -95,7 +95,8 @@ def generar(sesion: Sesion, carpeta: Path) -> Generada:
     no_cumplen: list[str] = []
     d = sesion.diseno_edificio if sesion.es_edificio else None
     if d is not None and "dimensionamiento" not in sesion.capitulos_excluidos:
-        no_cumplen = [x.nombre for x in [*d.vigas, *d.columnas] if x.estado == "no cumple"]
+        no_cumplen = [x.nombre for x in d.vigas if x.estado == "no cumple"]
+        no_cumplen += [x.nombre for x in d.columnas if x.estado == "no cumple"]
     return Generada(Path(ruta), paginas, capitulos, no_cumplen, list(doc.normas))
 
 

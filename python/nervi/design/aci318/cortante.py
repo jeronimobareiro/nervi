@@ -30,6 +30,7 @@ validaciones y los mensajes.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ... import _core
@@ -66,7 +67,12 @@ TOPE_VS = {"ACI 318-19": "0.66√f'c·bw·d", "CIRSOC 201-2005": "(2/3)√f'c·b
 
 
 def _error(
-    e: ValueError, Vu: float, diametros=None, ramas=None, s_min=None, mat: Materiales | None = None
+    e: ValueError,
+    Vu: float,
+    diametros: Sequence[int] | None = None,
+    ramas: Sequence[int] | None = None,
+    s_min: float | None = None,
+    mat: Materiales | None = None,
 ) -> ValueError:
     """El error de Rust ``(tipo, a, b)`` con el mensaje de siempre."""
     tipo, a, b = e.args if len(e.args) == 3 else e.args[0]
@@ -198,5 +204,7 @@ def elegir_estribos(
         raise _error(e, Vu, diametros, ramas, s_min, mat) from None
     if r is None:
         return None
-    *datos, req = r
-    return Estribos(*datos, requerido=ResultadoCortante(Vu, *req[1:]))
+    diametro, n_ramas, sep, av, av_s, vs, phi_vn, req = r
+    return Estribos(
+        diametro, n_ramas, sep, av, av_s, vs, phi_vn, requerido=ResultadoCortante(Vu, *req[1:])
+    )

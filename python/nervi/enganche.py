@@ -15,10 +15,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import _core
+
+if TYPE_CHECKING:
+    from .fisico import ModeloFisico
 
 __all__ = [
     "TIPOS",
@@ -50,6 +54,10 @@ TIPOS = {
 }
 
 Punto = tuple[float, float]
+#: Segmento ``(p1, p2)`` con los extremos como cualquier par de números.
+SegmentoDado = tuple[Sequence[float], Sequence[float]]
+#: Polígono como lista de puntos.
+PoligonoDado = Sequence[Sequence[float]]
 
 
 @dataclass(frozen=True)
@@ -171,7 +179,10 @@ class GeometriaPlanta:
 
 
 def geometria_planta(
-    mf, piso: int | None, ejes: bool = True, calco: Sequence[tuple[str, np.ndarray]] = ()
+    mf: ModeloFisico,
+    piso: int | None,
+    ejes: bool = True,
+    calco: Sequence[tuple[str, np.ndarray]] = (),
 ) -> GeometriaPlanta:
     """Geometría enganchable de la planta ``piso`` de ``mf`` (un
     :class:`nervi.fisico.ModeloFisico`): columnas como puntos; vigas, muros y bordes de
@@ -196,9 +207,9 @@ def geometria_planta(
                 o_s.append((lista, el["id"]))
         for lista in ("losas", "huecos"):
             for el in en[lista]:
-                c = [tuple(q) for q in el["contorno"]]
-                for k in range(len(c)):
-                    segmentos.append((c[k], c[(k + 1) % len(c)]))
+                contorno = [tuple(q) for q in el["contorno"]]
+                for k in range(len(contorno)):
+                    segmentos.append((contorno[k], contorno[(k + 1) % len(contorno)]))
                     o_s.append((lista, el["id"]))
     if not calco:
         return GeometriaPlanta(IndiceEnganche(puntos, segmentos), o_p, o_s)
@@ -217,11 +228,13 @@ def geometria_planta(
     return GeometriaPlanta(indice, o_p, o_s, nombres, inicios)
 
 
-def _segmentos(segmentos) -> np.ndarray:
+def _segmentos(segmentos: Iterable[SegmentoDado]) -> np.ndarray:
     return np.asarray([(a[0], a[1], b[0], b[1]) for a, b in segmentos], dtype=float).reshape(-1, 4)
 
 
-def pano_en(segmentos, punto: Punto, tol: float = 1e-6) -> list[Punto] | None:
+def pano_en(
+    segmentos: Iterable[SegmentoDado], punto: Sequence[float], tol: float = 1e-6
+) -> list[Punto] | None:
     """El paño cerrado por ``segmentos`` (vigas y muros) que contiene ``punto``, como
     polígono antihorario sin vértices alineados, o ``None`` (``nervi_core::planta``).
 
@@ -231,19 +244,21 @@ def pano_en(segmentos, punto: Punto, tol: float = 1e-6) -> list[Punto] | None:
     return _core.pano_en(_segmentos(segmentos), float(punto[0]), float(punto[1]), float(tol))
 
 
-def cruces(segmentos, tol: float = 1e-6) -> list[Punto]:
+def cruces(segmentos: Iterable[SegmentoDado], tol: float = 1e-6) -> list[Punto]:
     """Cruces entre ``segmentos`` (por ejemplo, los ejes), sin repetir."""
     return _core.cruces(_segmentos(segmentos), float(tol))
 
 
-def partir(segmento: tuple[Punto, Punto], puntos, tol: float = 1e-6) -> list[float]:
+def partir(
+    segmento: tuple[Punto, Punto], puntos: Iterable[Sequence[float]], tol: float = 1e-6
+) -> list[float]:
     """Parámetros (entre 0 y 1, sin los extremos) donde ``segmento`` pasa por ``puntos``."""
     (a, b), (c, d) = segmento
     p = np.asarray(list(puntos), dtype=float).reshape(-1, 2)
     return _core.partir((float(a), float(b), float(c), float(d)), p, float(tol))
 
 
-def panos(segmentos, tol: float = 1e-6) -> list[list[Punto]]:
+def panos(segmentos: Iterable[SegmentoDado], tol: float = 1e-6) -> list[list[Punto]]:
     """Todos los paños cerrados por ``segmentos``, cada uno como lo da :func:`pano_en`
     con un punto de adentro, de abajo hacia arriba (``nervi_core::planta``).
 
@@ -255,7 +270,12 @@ def panos(segmentos, tol: float = 1e-6) -> list[list[Punto]]:
     return _core.panos(_segmentos(segmentos), float(tol))
 
 
-def panos_libres(segmentos, ocupados, tol: float = 1e-6, huecos=()) -> list[list[Punto]]:
+def panos_libres(
+    segmentos: Iterable[SegmentoDado],
+    ocupados: Iterable[PoligonoDado],
+    tol: float = 1e-6,
+    huecos: Iterable[PoligonoDado] = (),
+) -> list[list[Punto]]:
     """Los paños de :func:`panos` que no caen dentro de ninguno de los polígonos
     ``ocupados`` (las losas que ya hay) ni quedan tapados por los ``huecos`` del piso
     (#148: los que tienen toda su área dentro de los huecos)."""
@@ -264,7 +284,12 @@ def panos_libres(segmentos, ocupados, tol: float = 1e-6, huecos=()) -> list[list
     return _core.panos_libres(_segmentos(segmentos), oc, float(tol), hu)
 
 
-def vigas_entre_columnas(ejes, columnas, existentes=(), tol: float = 1e-6):
+def vigas_entre_columnas(
+    ejes: Iterable[SegmentoDado],
+    columnas: Iterable[Sequence[float]],
+    existentes: Iterable[SegmentoDado] = (),
+    tol: float = 1e-6,
+) -> list[tuple[Punto, Punto]]:
     """Tramos ``(p1, p2)`` de viga sobre cada eje entre columnas consecutivas, salvo
     donde ya hay una viga de ``existentes`` sobre el eje (``nervi_core::planta``)."""
     c = np.asarray([(float(p[0]), float(p[1])) for p in columnas], dtype=float).reshape(-1, 2)
