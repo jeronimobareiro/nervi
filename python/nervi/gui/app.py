@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import os
 import sys
+from types import TracebackType
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from ..ejemplos import documento_edificio
 from . import ajustes, avisos, estilo
@@ -83,7 +84,7 @@ def comprobar_visor3d(captura: str | None = None) -> int:
     return 0
 
 
-def avisar_errores(parent=None) -> None:
+def avisar_errores(parent: QWidget | None = None) -> None:
     """Ningún error queda en silencio (error E2): una excepción que no atrapó nadie
     dentro de un slot de Qt se escribe en la consola y además se muestra en un aviso,
     con el detalle técnico desplegable para poder informarlo."""
@@ -92,7 +93,9 @@ def avisar_errores(parent=None) -> None:
     anterior = sys.excepthook
     mostrando = False
 
-    def aviso(tipo, valor, rastro) -> None:
+    def aviso(
+        tipo: type[BaseException], valor: BaseException, rastro: TracebackType | None
+    ) -> None:
         nonlocal mostrando
         anterior(tipo, valor, rastro)
         if mostrando or issubclass(tipo, KeyboardInterrupt) or QApplication.instance() is None:
@@ -117,7 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     if "--comprobar-visor3d" in argv:
         resto = argv[argv.index("--comprobar-visor3d") + 1 :]
         return comprobar_visor3d(resto[0] if resto else None)
-    app = QApplication.instance() or QApplication(argv)
+    instancia = QApplication.instance()
+    if instancia is not None and not isinstance(instancia, QApplication):
+        raise TypeError("Nervi necesita una QApplication, no una aplicación sin ventanas")
+    app = instancia or QApplication(argv)
     app.setApplicationName("Nervi")
     app.setOrganizationName("Nervi")
     app.setWindowIcon(icono())

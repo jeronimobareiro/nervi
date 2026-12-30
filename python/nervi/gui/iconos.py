@@ -1747,7 +1747,7 @@ def pixmap(clave: str, color: str, lado: int = 24, escala: float = 1.0) -> QPixm
     if llave not in _cache:
         fisico = round(lado * escala)
         pix = QPixmap(fisico, fisico)
-        pix.fill(Qt.transparent)
+        pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
         QSvgRenderer(QByteArray(svg(clave, color, lado).encode())).render(p)
         p.end()
@@ -1761,10 +1761,14 @@ def qicon(clave: str, tema: Tema, lado: int = 20, escala: float = 1.0) -> QIcon:
     from PySide6.QtGui import QIcon
 
     icono = QIcon()
-    icono.addPixmap(pixmap(clave, tema.texto_2, lado, escala), QIcon.Normal, QIcon.Off)
-    icono.addPixmap(pixmap(clave, tema.acento, lado, escala), QIcon.Normal, QIcon.On)
-    icono.addPixmap(pixmap(clave, tema.deshabilitado, lado, escala), QIcon.Disabled, QIcon.Off)
-    icono.addPixmap(pixmap(clave, tema.deshabilitado, lado, escala), QIcon.Disabled, QIcon.On)
+    icono.addPixmap(pixmap(clave, tema.texto_2, lado, escala), QIcon.Mode.Normal, QIcon.State.Off)
+    icono.addPixmap(pixmap(clave, tema.acento, lado, escala), QIcon.Mode.Normal, QIcon.State.On)
+    icono.addPixmap(
+        pixmap(clave, tema.deshabilitado, lado, escala), QIcon.Mode.Disabled, QIcon.State.Off
+    )
+    icono.addPixmap(
+        pixmap(clave, tema.deshabilitado, lado, escala), QIcon.Mode.Disabled, QIcon.State.On
+    )
     return icono
 
 

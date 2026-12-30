@@ -21,8 +21,8 @@ que muestra la ayuda con solo pasar el mouse, en vez de un texto escrito en el p
 
 from __future__ import annotations
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QPoint, QSize, Qt, QTranslator
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QEvent, QLibraryInfo, QLocale, QPoint, QSize, Qt, QTranslator
+from PySide6.QtGui import QEnterEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QApplication, QMessageBox, QToolTip, QWidget
 
 from . import estilo, iconos
@@ -31,13 +31,13 @@ from . import estilo, iconos
 ICONOS = {"aviso": "aviso", "informacion": "info", "pregunta": "ayuda"}
 #: Texto en español de los botones estándar.
 BOTONES = {
-    QMessageBox.Ok: "Aceptar",
-    QMessageBox.Cancel: "Cancelar",
-    QMessageBox.Discard: "Descartar",
-    QMessageBox.Yes: "Sí",
-    QMessageBox.No: "No",
-    QMessageBox.Save: "Guardar",
-    QMessageBox.Close: "Cerrar",
+    QMessageBox.StandardButton.Ok: "Aceptar",
+    QMessageBox.StandardButton.Cancel: "Cancelar",
+    QMessageBox.StandardButton.Discard: "Descartar",
+    QMessageBox.StandardButton.Yes: "Sí",
+    QMessageBox.StandardButton.No: "No",
+    QMessageBox.StandardButton.Save: "Guardar",
+    QMessageBox.StandardButton.Close: "Cerrar",
 }
 LADO_ICONO = 36
 
@@ -52,12 +52,12 @@ def caja(
     parent: QWidget | None,
     titulo: str,
     texto: str,
-    botones=QMessageBox.Ok,
-    defecto=QMessageBox.NoButton,
+    botones: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
+    defecto: QMessageBox.StandardButton = QMessageBox.StandardButton.NoButton,
     detalle: str | None = None,
 ) -> QMessageBox:
     """La ventana de aviso armada, sin mostrar (para quien necesite ajustarla)."""
-    c = QMessageBox(QMessageBox.NoIcon, titulo, texto, botones, parent)
+    c = QMessageBox(QMessageBox.Icon.NoIcon, titulo, texto, botones, parent)
     escala = c.devicePixelRatioF() if parent is None else parent.devicePixelRatioF()
     c.setIconPixmap(iconos.pixmap(ICONOS[clase], _color(clase), LADO_ICONO, escala))
     c.setAccessibleName(titulo)
@@ -65,7 +65,7 @@ def caja(
         b = c.button(boton)
         if b is not None:
             b.setText(nombre)
-    if defecto != QMessageBox.NoButton:
+    if defecto != QMessageBox.StandardButton.NoButton:
         c.setDefaultButton(defecto)
     if detalle:
         c.setDetailedText(detalle)
@@ -84,8 +84,9 @@ def pregunta(
     parent: QWidget | None,
     titulo: str,
     texto: str,
-    botones=QMessageBox.Yes | QMessageBox.No,
-    defecto=QMessageBox.NoButton,
+    botones: QMessageBox.StandardButton = QMessageBox.StandardButton.Yes
+    | QMessageBox.StandardButton.No,
+    defecto: QMessageBox.StandardButton = QMessageBox.StandardButton.NoButton,
 ) -> QMessageBox.StandardButton:
     """Devuelve el botón elegido (``QMessageBox.Yes``, ``Discard``…)."""
     return QMessageBox.StandardButton(
@@ -96,12 +97,11 @@ def pregunta(
 def instalar_traduccion(app: QApplication) -> bool:
     """Carga la traducción al español de los textos propios de Qt. ``False`` si no está
     (los botones de :func:`caja` igual van en español)."""
-    traductor = QTranslator(app)
-    ruta = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
-    if not traductor.load(QLocale(QLocale.Spanish), "qtbase", "_", ruta):
+    traductor = QTranslator(app)  # con ``app`` de padre, Qt lo mantiene vivo
+    ruta = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if not traductor.load(QLocale(QLocale.Language.Spanish), "qtbase", "_", ruta):
         return False
     app.installTranslator(traductor)
-    app._traductor_qt = traductor  # que no lo borre el recolector
     return True
 
 
@@ -116,7 +116,7 @@ class IconoAyuda(QWidget):
         super().__init__(parent)
         self._encima = False
         self.setFixedSize(QSize(self.LADO + 4, self.LADO + 4))
-        self.setCursor(Qt.WhatsThisCursor)
+        self.setCursor(Qt.CursorShape.WhatsThisCursor)
         self.ayuda(texto)
 
     def ayuda(self, texto: str) -> None:
@@ -124,20 +124,20 @@ class IconoAyuda(QWidget):
         self.setAccessibleName("Ayuda")
         self.setAccessibleDescription(texto)
 
-    def enterEvent(self, evento) -> None:
+    def enterEvent(self, evento: QEnterEvent) -> None:
         self._encima = True
         self.update()
         if self.toolTip():
             QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), self.toolTip(), self)
         super().enterEvent(evento)
 
-    def leaveEvent(self, evento) -> None:
+    def leaveEvent(self, evento: QEvent) -> None:
         self._encima = False
         self.update()
         QToolTip.hideText()
         super().leaveEvent(evento)
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         t = estilo.actual
         color = t.acento if self._encima else t.texto_3
         p = QPainter(self)

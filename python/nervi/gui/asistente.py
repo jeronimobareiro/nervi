@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -202,7 +203,7 @@ class PanelAsistente(QWidget):
     #: Lo que se hizo, para la barra de estado de la ventana.
     mensaje = Signal(str)
 
-    def __init__(self, sesion: Sesion, canal: CanalVentana, parent: QWidget | None = None):
+    def __init__(self, sesion: Sesion, canal: CanalVentana, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("panel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -451,13 +452,16 @@ class PanelAsistente(QWidget):
             self.capa_consultas.addLayout(fila)
 
 
-def _vaciar(capa) -> None:
+def _vaciar(capa: QLayout) -> None:
     while capa.count():
         item = capa.takeAt(0)
+        if item is None:  # no pasa: count() > 0 asegura un elemento
+            break
         w = item.widget()
+        sub = item.layout()
         if w is not None:
             w.hide()  # se borra al volver al bucle de eventos
             w.deleteLater()
-        elif item.layout() is not None:
-            _vaciar(item.layout())
-            item.layout().deleteLater()
+        elif sub is not None:
+            _vaciar(sub)
+            sub.deleteLater()

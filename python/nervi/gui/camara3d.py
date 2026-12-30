@@ -24,6 +24,7 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 #: Grados de giro por píxel arrastrado.
 GRADOS_POR_PIXEL = 0.4
@@ -66,7 +67,7 @@ class Camara3D:
         arriba = np.array([-sa * se, ca * se, ce])
         return derecha, arriba, np.cross(derecha, arriba)
 
-    def a_pantalla(self, punto, ancho: float, alto: float) -> tuple[float, float]:
+    def a_pantalla(self, punto: ArrayLike, ancho: float, alto: float) -> tuple[float, float]:
         """Punto del modelo -> píxel del lienzo (origen arriba a la izquierda), con la
         proyección paralela (la perspectiva coincide con ella en el plano del centro)."""
         d, u, _ = self.ejes()
@@ -84,7 +85,7 @@ class Camara3D:
         )
 
     # --- Navegación ------------------------------------------------------------------
-    def girar(self, dx: float, dy: float, pivote=None) -> Camara3D:
+    def girar(self, dx: float, dy: float, pivote: ArrayLike | None = None) -> Camara3D:
         """Gira ``dx``, ``dy`` píxeles arrastrados alrededor de ``pivote`` (o del centro).
 
         Arrastrar a la derecha gira el modelo hacia la derecha; hacia abajo, lo muestra
@@ -93,7 +94,9 @@ class Camara3D:
         elevacion = min(90.0, max(-90.0, self.elevacion + dy * GRADOS_POR_PIXEL))
         return self.orientar(acimut, elevacion, pivote)
 
-    def orientar(self, acimut: float, elevacion: float, pivote=None) -> Camara3D:
+    def orientar(
+        self, acimut: float, elevacion: float, pivote: ArrayLike | None = None
+    ) -> Camara3D:
         """La misma cámara mirando con otro acimut y elevación, con ``pivote`` fijo."""
         nueva = replace(self, acimut=acimut, elevacion=elevacion)
         if pivote is None:
@@ -145,7 +148,7 @@ class Camara3D:
         }
 
 
-def orientacion_de(direccion, acimut_actual: float = 0.0) -> tuple[float, float]:
+def orientacion_de(direccion: ArrayLike, acimut_actual: float = 0.0) -> tuple[float, float]:
     """``(acimut, elevación)`` de la cámara que mira desde ``direccion`` (vector del
     modelo, de la escena hacia quien mira). Mirando derecho desde arriba o desde abajo
     el acimut no queda definido: se toma ``acimut_actual`` redondeado al cuarto de
@@ -170,7 +173,7 @@ def _normalizar(angulo: float) -> float:
 
 
 def encuadre(
-    puntos,
+    puntos: ArrayLike,
     ancho: float,
     alto: float,
     vista: str | tuple[float, float] = "isometrica",

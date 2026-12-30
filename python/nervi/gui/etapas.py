@@ -21,9 +21,14 @@ la ventana (:mod:`nervi.gui.ventana`) las aplica.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from .. import amplificacion, rotulos
 from . import arbol
+
+if TYPE_CHECKING:
+    from ..fisico import ModeloFisico
+    from .sesion import Sesion
 
 #: Nombre de cada etapa, en orden. *Memoria* está encendida desde U10 (22/12/2026).
 ETAPAS = ("Modelo", "Cargas", "Cálculo", "Dimensionamiento", "Memoria")
@@ -134,9 +139,9 @@ def filtrar_secciones(filas: list[arbol.Fila], claves: tuple[str, ...]) -> list[
 
 
 def filas_cargas(
-    mf,
+    mf: ModeloFisico,
     piso: int | None,
-    combinaciones=None,
+    combinaciones: Mapping[str, Mapping[str, float]] | None = None,
     norma: str = "",
     propias: Sequence[Mapping] | None = None,
 ) -> list[arbol.Fila]:
@@ -239,7 +244,7 @@ def filas_combinaciones(
     ]
 
 
-def filas_calculo(sesion) -> list[arbol.Fila]:
+def filas_calculo(sesion: Sesion) -> list[arbol.Fila]:
     """Panel *Cálculo* de un edificio: estado, combinaciones (eligen el diagrama),
     casos y el modelo de cálculo generado."""
     F = arbol.Fila
@@ -278,7 +283,7 @@ def filas_calculo(sesion) -> list[arbol.Fila]:
     return s
 
 
-def _fila_segundo_orden(sesion) -> list[arbol.Fila]:
+def _fila_segundo_orden(sesion: Sesion) -> list[arbol.Fila]:
     """Con P-Δ prendido, cuánto amplifica la deriva de piso respecto del primer orden
     (la mayor entre todas las combinaciones, :func:`nervi.amplificacion.maxima`)."""
     if not sesion.segundo_orden:
@@ -301,7 +306,7 @@ def _fila_segundo_orden(sesion) -> list[arbol.Fila]:
     ]
 
 
-def _n(v) -> str:
+def _n(v: float | None) -> str:
     return "0" if v is None else f"{v:g}"
 
 

@@ -27,7 +27,7 @@ class Consola(QWidget):
         self.sesion = sesion
         self.espacio: dict = {"nervi": nervi, "np": np, "sesion": sesion}
         self.salida = QPlainTextEdit(readOnly=True)
-        mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         mono.setPointSizeF(9)
         self.salida.setFont(mono)
         self.salida.setPlainText(

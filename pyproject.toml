@@ -74,30 +74,20 @@ ignore_missing_imports = true
 # uno lo deja sin errores y lo saca de la lista; no se agregan módulos nuevos.
 module = [
     "nervi.gui.ajustes",
-    "nervi.gui.app",
     "nervi.gui.arbol",
-    "nervi.gui.avisos",
     "nervi.gui.brujula",
-    "nervi.gui.canal",
     "nervi.gui.columna",
-    "nervi.gui.consola",
     "nervi.gui.dibujo",
     "nervi.gui.dibujo_calculo",
     "nervi.gui.dinamica",
     "nervi.gui.diseno",
     "nervi.gui.edificio",
     "nervi.gui.escena3d",
-    "nervi.gui.estilo",
-    "nervi.gui.generacion",
-    "nervi.gui.iconos",
     "nervi.gui.importar",
     "nervi.gui.marco",
     "nervi.gui.navegacion",
-    "nervi.gui.paleta",
-    "nervi.gui.paneles",
     "nervi.gui.pantalla_carga",
     "nervi.gui.resultados_edificio",
-    "nervi.gui.revision",
     "nervi.gui.tablas",
     "nervi.gui.ventana",
     "nervi.gui.vista2d",
@@ -153,13 +143,8 @@ ignore = [
 # (los de arriba que llevan "ANN" también). Quien toque uno lo anota entero y lo
 # saca de la lista; no se agregan archivos nuevos.
 "python/nervi/gui/ajustes.py" = ["ANN"]
-"python/nervi/gui/app.py" = ["ANN"]
 "python/nervi/gui/arbol.py" = ["ANN"]
-"python/nervi/gui/asistente.py" = ["ANN"]
-"python/nervi/gui/avisos.py" = ["ANN"]
 "python/nervi/gui/brujula.py" = ["ANN"]
-"python/nervi/gui/camara3d.py" = ["ANN"]
-"python/nervi/gui/canal.py" = ["ANN"]
 "python/nervi/gui/columna.py" = ["ANN"]
 "python/nervi/gui/dibujo.py" = ["ANN"]
 "python/nervi/gui/dibujo_calculo.py" = ["ANN"]
@@ -167,16 +152,11 @@ ignore = [
 "python/nervi/gui/diseno.py" = ["ANN"]
 "python/nervi/gui/edificio.py" = ["ANN"]
 "python/nervi/gui/escena3d.py" = ["ANN"]
-"python/nervi/gui/etapas.py" = ["ANN"]
-"python/nervi/gui/generacion.py" = ["ANN"]
 "python/nervi/gui/importar.py" = ["ANN"]
 "python/nervi/gui/marco.py" = ["ANN"]
 "python/nervi/gui/navegacion.py" = ["ANN"]
-"python/nervi/gui/paleta.py" = ["ANN"]
-"python/nervi/gui/paneles.py" = ["ANN"]
 "python/nervi/gui/pantalla_carga.py" = ["ANN"]
 "python/nervi/gui/resultados_edificio.py" = ["ANN"]
-"python/nervi/gui/revision.py" = ["ANN"]
 "python/nervi/gui/tablas.py" = ["ANN"]
 "python/nervi/gui/ventana.py" = ["ANN"]
 "python/nervi/gui/vista2d.py" = ["ANN"]

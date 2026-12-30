@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 
@@ -32,7 +33,7 @@ def filtrar(entradas: list[Entrada], consulta: str) -> list[Entrada]:
 
 class Paleta(QDialog):
     def __init__(self, entradas: list[Entrada], parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("paleta")
         self.entradas = entradas
         self.campo = QLineEdit()
@@ -54,14 +55,14 @@ class Paleta(QDialog):
             item = QListWidgetItem(
                 f"{e.texto}    ·  {e.grupo}{'  ·  ' + e.detalle if e.detalle else ''}"
             )
-            item.setData(Qt.UserRole, e)
+            item.setData(Qt.ItemDataRole.UserRole, e)
             self.lista.addItem(item)
         if self.lista.count():
             self.lista.setCurrentRow(0)
 
-    def keyPressEvent(self, evento) -> None:
-        if evento.key() in (Qt.Key_Down, Qt.Key_Up):
-            fila = self.lista.currentRow() + (1 if evento.key() == Qt.Key_Down else -1)
+    def keyPressEvent(self, evento: QKeyEvent) -> None:
+        if evento.key() in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+            fila = self.lista.currentRow() + (1 if evento.key() == Qt.Key.Key_Down else -1)
             self.lista.setCurrentRow(max(0, min(self.lista.count() - 1, fila)))
             return
         super().keyPressEvent(evento)
@@ -70,6 +71,6 @@ class Paleta(QDialog):
         item = self.lista.currentItem()
         if item is None:
             return
-        entrada: Entrada = item.data(Qt.UserRole)
+        entrada: Entrada = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
         entrada.ejecutar()
