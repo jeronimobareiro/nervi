@@ -12,9 +12,11 @@ cambia nada (patrón P3 de ``docs/interfaz.md``).
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QDialog,
     QDoubleSpinBox,
     QFormLayout,
@@ -28,7 +30,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..generacion import ejes_grilla, letras
+from . import estilo
 from .edificio import _caja
+
+if TYPE_CHECKING:
+    from .dibujo import DibujoEdificio
 
 
 def separaciones(texto: str, cantidad: int) -> list[float]:
@@ -81,7 +87,7 @@ def nombres(primero: str, cantidad: int) -> list[str] | None:
 class DialogoGrilla(QDialog):
     """Grilla de ejes en un paso, con vista previa en la planta."""
 
-    def __init__(self, dibujo, parent: QWidget | None = None) -> None:
+    def __init__(self, dibujo: DibujoEdificio, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.dibujo = dibujo
         self.estado = dibujo.estado
@@ -91,11 +97,11 @@ class DialogoGrilla(QDialog):
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
-        cabecera = QWidget(objectName="barra")
-        cabecera.setAttribute(Qt.WA_StyledBackground)
+        cabecera = estilo.nombrado(QWidget(), "barra")
+        cabecera.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cabecera)
         c.setContentsMargins(16, 10, 16, 10)
-        c.addWidget(QLabel("Grilla de ejes", objectName="titulo"))
+        c.addWidget(estilo.nombrado(QLabel("Grilla de ejes"), "titulo"))
         c.addStretch()
         raiz.addWidget(cabecera)
 
@@ -120,32 +126,32 @@ class DialogoGrilla(QDialog):
         f.addRow("Origen (x, y)", fila)
         f.addRow("Vuelo", self.vuelo)
         medio.addWidget(_caja("Ubicación", f))
-        self.lbl_error = QLabel(objectName="aviso")
+        self.lbl_error = estilo.nombrado(QLabel(), "aviso")
         self.lbl_error.setWordWrap(True)
         self.lbl_error.hide()
         medio.addWidget(self.lbl_error)
         raiz.addLayout(medio, 1)
 
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         p = QHBoxLayout(pie)
         p.setContentsMargins(16, 10, 16, 10)
-        self.lbl_resumen = QLabel(objectName="tenue")
+        self.lbl_resumen = estilo.nombrado(QLabel(), "tenue")
         p.addWidget(self.lbl_resumen)
         p.addStretch()
-        cancelar = QPushButton("Cancelar", objectName="fantasma")
-        self.aceptar = QPushButton("Aceptar", objectName="primario")
+        cancelar = estilo.nombrado(QPushButton("Cancelar"), "fantasma")
+        self.aceptar = estilo.nombrado(QPushButton("Aceptar"), "primario")
         cancelar.clicked.connect(self.reject)
         self.aceptar.clicked.connect(self._aplicar)
         p.addWidget(cancelar)
         p.addWidget(self.aceptar)
         raiz.addWidget(pie)
-        for w in (self.cant_x, self.cant_y):
-            w.valueChanged.connect(self._previa)
-        for w in (self.sep_x, self.sep_y, self.nom_x, self.nom_y):
-            w.textChanged.connect(self._previa)
-        for w in (self.origen_x, self.origen_y, self.vuelo):
-            w.valueChanged.connect(self._previa)
+        for cant in (self.cant_x, self.cant_y):
+            cant.valueChanged.connect(self._previa)
+        for texto in (self.sep_x, self.sep_y, self.nom_x, self.nom_y):
+            texto.textChanged.connect(self._previa)
+        for largo in (self.origen_x, self.origen_y, self.vuelo):
+            largo.valueChanged.connect(self._previa)
         self.finished.connect(lambda _: self.dibujo.mostrar_ejes([]))
         self._previa()
 
@@ -154,7 +160,7 @@ class DialogoGrilla(QDialog):
         s.setSuffix(f" {self.unidad}")
         return s
 
-    def _direccion(self, capa, titulo: str):
+    def _direccion(self, capa: QBoxLayout, titulo: str) -> tuple[QSpinBox, QLineEdit, QLineEdit]:
         f = QFormLayout()
         f.setHorizontalSpacing(14)
         f.setVerticalSpacing(8)

@@ -12,8 +12,10 @@ Todo con Qt (PySide6), sin bibliotecas de acople en C++.
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import QByteArray, QSize, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -47,14 +49,14 @@ class EtiquetaRecortable(QLabel):
     títulos de los paneles empujaban afuera los botones de la ventana y la parte de
     abajo)."""
 
-    def __init__(self, texto: str = "", **kwargs) -> None:
+    def __init__(self, texto: str = "", **kwargs: Any) -> None:
         super().__init__(texto, **kwargs)
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, super().minimumSizeHint().height())
 
-    def paintEvent(self, evento) -> None:
+    def paintEvent(self, evento: QPaintEvent) -> None:
         fm = self.fontMetrics()
         if fm.horizontalAdvance(self.text()) <= self.contentsRect().width():
             super().paintEvent(evento)
@@ -62,7 +64,11 @@ class EtiquetaRecortable(QLabel):
         p = QPainter(self)
         p.setPen(self.palette().color(self.foregroundRole()))
         r = self.contentsRect()
-        p.drawText(r, int(self.alignment()), fm.elidedText(self.text(), Qt.ElideRight, r.width()))
+        p.drawText(
+            r,
+            int(self.alignment()),
+            fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, r.width()),
+        )
         p.end()
 
 
@@ -71,21 +77,22 @@ class TituloPanel(QWidget):
     para moverlo y doble clic lo desacopla o lo vuelve a acoplar."""
 
     def __init__(self, dock: QDockWidget) -> None:
-        super().__init__(dock, objectName="titulo_panel")
-        self.setAttribute(Qt.WA_StyledBackground)
+        super().__init__(dock)
+        self.setObjectName("titulo_panel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.dock = dock
         capa = QHBoxLayout(self)
         capa.setContentsMargins(12, 6, 6, 4)
         capa.setSpacing(2)
         self.etiqueta = EtiquetaRecortable(dock.windowTitle(), objectName="titulo_arbol")
         capa.addWidget(self.etiqueta, 1)
-        self.b_flotar = QToolButton(objectName="boton_panel")
-        self.b_cerrar = QToolButton(objectName="boton_panel")
+        self.b_flotar = estilo.nombrado(QToolButton(), "boton_panel")
+        self.b_cerrar = estilo.nombrado(QToolButton(), "boton_panel")
         for b, ayuda in ((self.b_flotar, "Desacoplar"), (self.b_cerrar, "Cerrar")):
             b.setToolTip(ayuda)
             b.setAccessibleName(ayuda)
             b.setIconSize(QSize(14, 14))
-            b.setFocusPolicy(Qt.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             capa.addWidget(b)
         self.b_flotar.clicked.connect(lambda: dock.setFloating(not dock.isFloating()))
         self.b_cerrar.clicked.connect(dock.close)
@@ -101,7 +108,7 @@ class TituloPanel(QWidget):
         b.setToolTip(ayuda)
         b.setAccessibleName(ayuda)
         b.setIconSize(QSize(14, 14))
-        b.setFocusPolicy(Qt.NoFocus)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         b.setIcon(iconos.qicon(icono, estilo.actual, 14, self.devicePixelRatioF()))
         capa = self.layout()
         assert isinstance(capa, QHBoxLayout)
@@ -118,8 +125,8 @@ class TituloPanel(QWidget):
         self.b_flotar.setIcon(iconos.qicon("desacoplar", estilo.actual, 14, dpr))
         self.b_cerrar.setIcon(iconos.qicon("cerrar", estilo.actual, 14, dpr))
 
-    def mouseDoubleClickEvent(self, evento) -> None:
-        if evento.button() == Qt.LeftButton:
+    def mouseDoubleClickEvent(self, evento: QMouseEvent) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton:
             self.dock.setFloating(not self.dock.isFloating())
             evento.accept()
             return
@@ -136,10 +143,10 @@ def desplazable(widget: QWidget) -> QScrollArea:
     y la ventana quedaba recortada: sin el botón de cerrar ni la parte de abajo (error
     E1). Con el panel de tamaño normal no cambia nada: el área toma todo el contenido y
     no muestra barras de desplazamiento."""
-    area = QScrollArea(objectName="desplazable_panel")
+    area = estilo.nombrado(QScrollArea(), "desplazable_panel")
     area.setWidget(widget)
     area.setWidgetResizable(True)
-    area.setFrameShape(QFrame.NoFrame)
+    area.setFrameShape(QFrame.Shape.NoFrame)
     # setWidget le pone fondo propio al contenido, con la paleta y no con el tema: se le
     # quita para que se vea el del panel.
     widget.setAutoFillBackground(False)
@@ -151,19 +158,19 @@ def desplazable(widget: QWidget) -> QScrollArea:
 def crear_panel(ventana: QMainWindow, clave: str, titulo: str, widget: QWidget) -> QDockWidget:
     """Un panel acoplable con ``widget`` adentro. ``clave`` es su nombre en la
     distribución guardada (no se cambia)."""
-    dock = QDockWidget(titulo, ventana, objectName=f"panel_{clave}")
+    dock = estilo.nombrado(QDockWidget(titulo, ventana), f"panel_{clave}")
     dock.setWidget(desplazable(widget))
     dock.setFeatures(
-        QDockWidget.DockWidgetClosable
-        | QDockWidget.DockWidgetMovable
-        | QDockWidget.DockWidgetFloatable
+        QDockWidget.DockWidgetFeature.DockWidgetClosable
+        | QDockWidget.DockWidgetFeature.DockWidgetMovable
+        | QDockWidget.DockWidgetFeature.DockWidgetFloatable
     )
     dock.setTitleBarWidget(TituloPanel(dock))
     dock.toggleViewAction().setText(titulo)
     return dock
 
 
-def _bytes(valor) -> QByteArray | None:
+def _bytes(valor: object) -> QByteArray | None:
     if isinstance(valor, QByteArray) and not valor.isEmpty():
         return valor
     if isinstance(valor, bytes | bytearray) and valor:

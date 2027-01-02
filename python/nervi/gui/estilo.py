@@ -22,6 +22,7 @@ import hashlib
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import TypeVar
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QStyledItemDelegate
@@ -164,9 +165,40 @@ ESCALA_DEFORMADA = (
 )
 
 
+_O = TypeVar("_O", bound=QObject)
+
+
+def nombrado(objeto: _O, nombre: str) -> _O:
+    """``objeto`` con su nombre de objeto, que es el que eligen las reglas de la hoja de estilos."""
+    objeto.setObjectName(nombre)
+    return objeto
+
+
 def color_material(tipo: str) -> str:
     """Color de la vista sólida para el tipo de material ``tipo``."""
     return COLORES_MATERIAL.get(tipo, COLORES_MATERIAL["hormigon"])
+
+
+#: Colores del tema activo que leen los dibujos propios; los asigna
+#: :func:`_colores_de_dibujo` al importar el módulo y al cambiar de tema.
+FONDO: str
+PANEL: str
+BORDE: str
+BORDE_SUAVE: str
+HOVER: str
+TEXTO: str
+TEXTO_2: str
+TEXTO_3: str
+ACENTO: str
+ACENTO_SUAVE: str
+POSITIVO: str
+NEGATIVO: str
+OK: str
+AVISO_FONDO: str
+AVISO_BORDE: str
+AVISO_TEXTO: str
+ESTRUCTURA: str
+DESHABILITADO: str
 
 
 def _colores_de_dibujo(t: Tema) -> None:
@@ -584,10 +616,10 @@ class _Pulidor(QObject):
     """
 
     def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
-        if evento.type() == QEvent.Polish and isinstance(objeto, QComboBox):
+        if evento.type() == QEvent.Type.Polish and isinstance(objeto, QComboBox):
             if not isinstance(objeto.itemDelegate(), QStyledItemDelegate):
                 objeto.setItemDelegate(QStyledItemDelegate(objeto))
-        elif evento.type() == QEvent.Polish and isinstance(objeto, QAbstractSpinBox):
+        elif evento.type() == QEvent.Type.Polish and isinstance(objeto, QAbstractSpinBox):
             objeto.lineEdit().setTextMargins(MARGEN_TEXTO_NUMERICO, 0, 0, 0)
         return False
 
@@ -603,9 +635,13 @@ def aplicar(app: QApplication | None = None, tema: Tema = CLARO) -> None:
     global _pulidor, actual  # noqa: PLW0603 deuda: ver docs/ESTADO.md §Deuda de seguridad
     actual = tema
     _colores_de_dibujo(tema)
-    app = app or QApplication.instance()
     if app is None:
-        return
+        instancia = QApplication.instance()
+        if instancia is None:
+            return
+        if not isinstance(instancia, QApplication):
+            raise TypeError("el estilo necesita una QApplication, no una aplicación sin ventanas")
+        app = instancia
     if _pulidor is None or _pulidor.parent() is not app:
         app.setStyle("Fusion")
         _pulidor = _Pulidor(app)

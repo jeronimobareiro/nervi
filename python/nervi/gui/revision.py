@@ -13,8 +13,10 @@ en un edificio grande no pesa en cada edición.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDoubleSpinBox,
@@ -32,6 +34,9 @@ from PySide6.QtWidgets import (
 from .. import revision_geometria as rg
 from ..fisico import ModeloFisico
 from . import estilo, iconos
+
+if TYPE_CHECKING:
+    from .edificio import EstadoEdificio
 
 #: Íconos del catálogo que usa la pestaña: Fusionar, Ver y el aviso de cada fila.
 ICONOS = ("fusionar", "encuadrar", "aviso")
@@ -61,7 +66,7 @@ class EsquinaRevision(QWidget):
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 2, 8, 2)
         capa.setSpacing(6)
-        self.lbl_tol = QLabel("Tolerancia", objectName="tenue")
+        self.lbl_tol = estilo.nombrado(QLabel("Tolerancia"), "tenue")
         self.tolerancia = QDoubleSpinBox()
         self.tolerancia.setDecimals(3)
         self.tolerancia.setRange(0.0, 1e6)
@@ -77,7 +82,7 @@ class EsquinaRevision(QWidget):
         capa.addWidget(self.tolerancia)
         capa.addWidget(self.fusionar)
 
-    def showEvent(self, evento) -> None:
+    def showEvent(self, evento: QShowEvent) -> None:
         super().showEvent(evento)
         escala = self.devicePixelRatioF()
         self.fusionar.setIcon(iconos.qicon("fusionar", estilo.actual, 16, escala))
@@ -100,7 +105,7 @@ class PanelRevision(QWidget):
     #: Para :class:`~nervi.gui.edificio.TablasEdificio`, que identifica sus páginas así.
     lista = "revision"
 
-    def __init__(self, estado) -> None:
+    def __init__(self, estado: EstadoEdificio) -> None:
         super().__init__()
         self.estado = estado
         self.problemas: list[rg.Problema] = []
@@ -113,19 +118,19 @@ class PanelRevision(QWidget):
         self.tabla = QTableWidget(0, len(COLUMNAS))
         self.tabla.setHorizontalHeaderLabels(COLUMNAS)
         self.tabla.verticalHeader().hide()
-        self.tabla.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         cab = self.tabla.horizontalHeader()
-        cab.setSectionResizeMode(QHeaderView.Interactive)
-        cab.setSectionResizeMode(2, QHeaderView.Stretch)
-        cab.setSectionResizeMode(3, QHeaderView.Fixed)
+        cab.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        cab.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        cab.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         self.tabla.setColumnWidth(0, 220)
         self.tabla.setColumnWidth(1, 200)
         self.tabla.setColumnWidth(3, 40)
         self.tabla.cellDoubleClicked.connect(lambda fila, _c: self.ver_problema(fila))
-        self.lbl_vacio = QLabel("Sin problemas de geometría", objectName="tenue")
-        self.lbl_vacio.setAlignment(Qt.AlignCenter)
+        self.lbl_vacio = estilo.nombrado(QLabel("Sin problemas de geometría"), "tenue")
+        self.lbl_vacio.setAlignment(Qt.AlignmentFlag.AlignCenter)
         capa = QVBoxLayout(self)
         capa.setContentsMargins(10, 6, 10, 6)
         capa.setSpacing(6)
@@ -138,7 +143,7 @@ class PanelRevision(QWidget):
         if self.isVisible():
             self.actualizar()
 
-    def showEvent(self, evento) -> None:
+    def showEvent(self, evento: QShowEvent) -> None:
         super().showEvent(evento)
         self.actualizar()
 
@@ -184,7 +189,7 @@ class PanelRevision(QWidget):
             self.tabla.setItem(fila, 0, nombre)
             self.tabla.setItem(fila, 1, QTableWidgetItem(elementos))
             self.tabla.setItem(fila, 2, detalle)
-            boton = QToolButton(objectName="herramienta")
+            boton = estilo.nombrado(QToolButton(), "herramienta")
             boton.setProperty("icono", "encuadrar")
             boton.setIcon(iconos.qicon("encuadrar", estilo.actual, 16, escala))
             boton.setToolTip("Ver en la planta")

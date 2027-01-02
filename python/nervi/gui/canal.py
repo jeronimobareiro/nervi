@@ -9,12 +9,16 @@ está abierto mientras la persona lo tiene conectado.
 from __future__ import annotations
 
 import secrets
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 
 from ..ia import canal
 from ..ia.herramientas import FuenteProyecto, Herramientas
+
+if TYPE_CHECKING:
+    from .sesion import Sesion
 
 
 class CanalVentana(QObject):
@@ -24,7 +28,7 @@ class CanalVentana(QObject):
     consulta = Signal(str, bool)
     estado_cambiado = Signal(bool)
 
-    def __init__(self, sesion, parent: QObject | None = None) -> None:
+    def __init__(self, sesion: Sesion, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.sesion = sesion
         self.herramientas = Herramientas(FuenteProyecto(sesion))
@@ -45,7 +49,7 @@ class CanalVentana(QObject):
         if self.activo:
             return
         servidor = QTcpServer(self)
-        if not servidor.listen(QHostAddress(QHostAddress.LocalHost), 0):
+        if not servidor.listen(QHostAddress(QHostAddress.SpecialAddress.LocalHost), 0):
             raise OSError(f"No se pudo abrir el canal local: {servidor.errorString()}")
         servidor.newConnection.connect(self._nueva_conexion)
         self._servidor = servidor
@@ -55,14 +59,15 @@ class CanalVentana(QObject):
 
     def cerrar(self) -> None:
         """Deja de escuchar, corta las conexiones y borra el archivo."""
-        if not self.activo:
+        servidor = self._servidor
+        if servidor is None:
             return
         canal.retirar(self._secreto)
         for socket in list(self._buffers):
             socket.abort()
         self._buffers.clear()
-        self._servidor.close()
-        self._servidor.deleteLater()
+        servidor.close()
+        servidor.deleteLater()
         self._servidor = None
         self._secreto = ""
         self.estado_cambiado.emit(False)
