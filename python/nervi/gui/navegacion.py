@@ -20,12 +20,25 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QResizeEvent,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import QHBoxLayout, QToolButton, QWidget
 
 from . import estilo, iconos
+
+if TYPE_CHECKING:
+    from .vista3d import Vista3D
 
 #: Factor de zoom de un paso de la rueda (120 unidades de ``angleDelta``).
 FACTOR_RUEDA = 1.2
@@ -183,7 +196,7 @@ def dibujar_coordenadas(
     p.setBrush(QColor(estilo.PANEL))
     p.drawRoundedRect(caja, 4, 4)
     p.setPen(QColor(estilo.TEXTO_2))
-    p.drawText(caja, Qt.AlignCenter, texto)
+    p.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
 
 class BotonesNavegacion(QWidget):
@@ -192,13 +205,15 @@ class BotonesNavegacion(QWidget):
     #: Íconos del catálogo que usan los botones.
     CLAVES = ("acercar", "alejar", "encuadrar")
 
-    def __init__(self, lienzo: Navegable) -> None:
+    def __init__(self, lienzo: Navegable | Vista3D) -> None:
         super().__init__(lienzo)
         self.lienzo = lienzo
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 0, 0, 0)
-        grupo = QWidget(objectName="grupo")
+        grupo = estilo.nombrado(QWidget(), "grupo")
         g = QHBoxLayout(grupo)
+        #: Capa del grupo de botones, para sumarle los de cada vista.
+        self.capa_grupo = g
         g.setContentsMargins(2, 2, 2, 2)
         g.setSpacing(2)
         self.botones: dict[str, QToolButton] = {}
@@ -207,11 +222,11 @@ class BotonesNavegacion(QWidget):
             ("alejar", "Alejar (rueda del mouse o -)", lambda: lienzo.zoom(1 / FACTOR_RUEDA)),
             ("encuadrar", "Encuadrar el modelo (F)", lienzo.encuadrar),
         ):
-            b = QToolButton(objectName="segmento")
+            b = estilo.nombrado(QToolButton(), "segmento")
             b.setToolTip(ayuda)
             b.setAccessibleName(ayuda.split(" (")[0])
             b.setIconSize(QSize(16, 16))
-            b.setFocusPolicy(Qt.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.clicked.connect(funcion)
             g.addWidget(b)
             self.botones[clave] = b
@@ -227,15 +242,13 @@ class BotonesNavegacion(QWidget):
         las piezas se ven translúcidas con aristas finas; sin marcar (por defecto),
         sólidas con el color de su material. Es el mismo ajuste que *Ver › Vista
         alámbrica*; la ventana conecta ``toggled``."""
-        b = QToolButton(objectName="segmento")
+        b = estilo.nombrado(QToolButton(), "segmento")
         b.setCheckable(True)
         b.setToolTip("Vista alámbrica (Ver › Vista alámbrica)")
         b.setAccessibleName("Vista alámbrica")
         b.setIconSize(QSize(16, 16))
-        b.setFocusPolicy(Qt.NoFocus)
-        grupo = self.findChild(QWidget, "grupo")
-        if grupo is not None and grupo.layout() is not None:
-            grupo.layout().addWidget(b)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.capa_grupo.addWidget(b)
         self.botones["vista_alambrica"] = b
         self.actualizar_iconos()
         return b
@@ -245,8 +258,8 @@ class BotonesNavegacion(QWidget):
         self.move(self.lienzo.width() - self.width() - 12, 12)
 
 
-class Navegable:
-    """Mezcla para un ``QWidget`` que dibuja el modelo en planta.
+class Navegable(QWidget):
+    """Base para un ``QWidget`` que dibuja el modelo en planta.
 
     La clase que la usa implementa :meth:`ajuste` (el encuadre automático, o ``None``
     si no hay nada que mostrar) y :meth:`centro_lienzo`, y llama a
@@ -260,7 +273,7 @@ class Navegable:
         self._espacio = False
         self.cursor_lienzo: QPointF | None = None
         self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.ClickFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.botones_navegacion = BotonesNavegacion(self)
 
     # -- a implementar ------------------------------------------------------------
@@ -304,34 +317,34 @@ class Navegable:
         self.update()
 
     # -- eventos (la clase los llama desde los suyos) ---------------------------------
-    def resizeEvent(self, evento) -> None:
+    def resizeEvent(self, evento: QResizeEvent) -> None:
         self.botones_navegacion.acomodar()
         super().resizeEvent(evento)
 
-    def wheelEvent(self, evento) -> None:
+    def wheelEvent(self, evento: QWheelEvent) -> None:
         pasos = evento.angleDelta().y() / 120
         if pasos:
             self.zoom(FACTOR_RUEDA**pasos, evento.position())
         evento.accept()
 
-    def keyPressEvent(self, evento) -> None:
+    def keyPressEvent(self, evento: QKeyEvent) -> None:
         tecla = evento.key()
-        if tecla in (Qt.Key_F, Qt.Key_Home) and not evento.modifiers():
+        if tecla in (Qt.Key.Key_F, Qt.Key.Key_Home) and not evento.modifiers():
             self.encuadrar()
-        elif tecla in (Qt.Key_Plus, Qt.Key_Equal):
+        elif tecla in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.zoom(FACTOR_RUEDA)
-        elif tecla == Qt.Key_Minus:
+        elif tecla == Qt.Key.Key_Minus:
             self.zoom(1 / FACTOR_RUEDA)
-        elif tecla == Qt.Key_Space and not evento.isAutoRepeat():
+        elif tecla == Qt.Key.Key_Space and not evento.isAutoRepeat():
             self._espacio = True
-            self.setCursor(Qt.OpenHandCursor)
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             super().keyPressEvent(evento)
             return
         evento.accept()
 
-    def keyReleaseEvent(self, evento) -> None:
-        if evento.key() == Qt.Key_Space and not evento.isAutoRepeat():
+    def keyReleaseEvent(self, evento: QKeyEvent) -> None:
+        if evento.key() == Qt.Key.Key_Space and not evento.isAutoRepeat():
             self._espacio = False
             self._arrastre = None
             self.unsetCursor()
@@ -339,16 +352,18 @@ class Navegable:
             return
         super().keyReleaseEvent(evento)
 
-    def navegacion_presionar(self, evento) -> bool:
+    def navegacion_presionar(self, evento: QMouseEvent) -> bool:
         """Empieza un paneo si corresponde. Devuelve ``True`` si se usó el evento."""
         boton = evento.button()
-        if boton == Qt.MiddleButton or (boton == Qt.LeftButton and self._espacio):
+        if boton == Qt.MouseButton.MiddleButton or (
+            boton == Qt.MouseButton.LeftButton and self._espacio
+        ):
             self._arrastre = evento.position()
-            self.setCursor(Qt.ClosedHandCursor)
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
             return True
         return False
 
-    def navegacion_mover(self, evento) -> bool:
+    def navegacion_mover(self, evento: QMouseEvent) -> bool:
         self.cursor_lienzo = evento.position()
         if self._arrastre is None:
             return False
@@ -360,24 +375,24 @@ class Navegable:
         self.update()
         return True
 
-    def navegacion_soltar(self, evento) -> bool:
+    def navegacion_soltar(self, evento: QMouseEvent) -> bool:
         if self._arrastre is None:
             return False
         self._arrastre = None
         if self._espacio:
-            self.setCursor(Qt.OpenHandCursor)
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             self.unsetCursor()
         return True
 
-    def mouseDoubleClickEvent(self, evento) -> None:
-        if evento.button() == Qt.MiddleButton:
+    def mouseDoubleClickEvent(self, evento: QMouseEvent) -> None:
+        if evento.button() == Qt.MouseButton.MiddleButton:
             self.encuadrar()
             evento.accept()
             return
         super().mouseDoubleClickEvent(evento)
 
-    def leaveEvent(self, evento) -> None:
+    def leaveEvent(self, evento: QEvent) -> None:
         self.cursor_lienzo = None
         self.update()
         super().leaveEvent(evento)

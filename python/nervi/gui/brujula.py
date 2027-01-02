@@ -33,17 +33,21 @@ from itertools import product
 from typing import ClassVar
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from numpy.typing import ArrayLike
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QColor,
     QFont,
     QFontMetricsF,
+    QMouseEvent,
     QPainter,
+    QPaintEvent,
     QPen,
     QPolygonF,
     QTransform,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
@@ -98,14 +102,14 @@ def nombre_zona(direccion: tuple[int, int, int]) -> str:
     return ("Arista " if len(caras) == 2 else "Esquina ") + " · ".join(caras)
 
 
-def _caras_de(direccion) -> list[tuple[int, int, int]]:
+def _caras_de(direccion: tuple[int, int, int]) -> list[tuple[int, int, int]]:
     """Caras que toca una zona, en el orden Arriba/Abajo, Frente/Atrás, Derecha/Izquierda."""
     salida = []
     for k in (2, 1, 0):
         if direccion[k]:
             v = [0, 0, 0]
             v[k] = direccion[k]
-            salida.append(tuple(v))
+            salida.append((v[0], v[1], v[2]))
     return salida
 
 
@@ -115,8 +119,8 @@ def zonas() -> list[tuple[tuple[int, int, int], tuple[int, int, int], int, int]]
     salida = []
     for normal, (_n, der, arr) in CARAS.items():
         for i, j in product((-1, 0, 1), repeat=2):
-            d = tuple(int(normal[k] + i * der[k] + j * arr[k]) for k in range(3))
-            salida.append((normal, d, i, j))
+            x, y, z = (int(normal[k] + i * der[k] + j * arr[k]) for k in range(3))
+            salida.append((normal, (x, y, z), i, j))
     return salida
 
 
@@ -164,7 +168,7 @@ class Brujula(QWidget):
         self._ultimo: QPointF | None = None
         self._angulos: tuple[float, float] = (0.0, 0.0)
         self.setMouseTracking(True)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(AYUDA)
         self.setAccessibleName("Brújula de vistas")
         Brujula._todas.add(self)
@@ -172,7 +176,7 @@ class Brujula(QWidget):
 
     # --- Ajustes del menú ⋯ ------------------------------------------------------------
     @staticmethod
-    def _leer(clave: str, defecto):
+    def _leer(clave: str, defecto: object) -> object:
         valor = ajustes.configuracion().value(clave, defecto)
         if isinstance(defecto, bool):
             return valor in (True, "true", "1", 1)
@@ -201,7 +205,7 @@ class Brujula(QWidget):
         self.update()
 
     @classmethod
-    def _guardar(cls, clave: str, valor) -> None:
+    def _guardar(cls, clave: str, valor: object) -> None:
         ajustes.configuracion().setValue(clave, valor)
         for b in list(cls._todas):
             b.aplicar_ajustes()
@@ -210,16 +214,16 @@ class Brujula(QWidget):
     def centro(self) -> QPointF:
         return QPointF(self.width() / 2, BOTON + 6 + self.radio)
 
-    def _proyectar(self, v) -> QPointF:
+    def _proyectar(self, v: ArrayLike) -> QPointF:
         d, u, _ = self.camara.ejes()
         c = self.centro()
         v = np.asarray(v, float) * self.mitad
         return QPointF(c.x() + float(v @ d), c.y() - float(v @ u))
 
-    def _visible(self, normal) -> bool:
+    def _visible(self, normal: tuple[int, int, int]) -> bool:
         return float(np.asarray(normal, float) @ direccion_de(self.camara)) > 1e-6
 
-    def _poligono_zona(self, normal, i: int, j: int) -> QPolygonF:
+    def _poligono_zona(self, normal: tuple[int, int, int], i: int, j: int) -> QPolygonF:
         _n, der, arr = CARAS[normal]
         (a0, a1), (b0, b1) = _LIMITES[i], _LIMITES[j]
         n, r, s = (np.asarray(x, float) for x in (normal, der, arr))
@@ -278,7 +282,7 @@ class Brujula(QWidget):
                     return ("cardinal", clave)
         for normal, d, i, j in ZONAS:
             if self._visible(normal) and self._poligono_zona(normal, i, j).containsPoint(
-                pos, Qt.OddEvenFill
+                pos, Qt.FillRule.OddEvenFill
             ):
                 return ("zona", d)
         if self.con_anillo:
@@ -319,7 +323,7 @@ class Brujula(QWidget):
         if p is not None:
             self.move(p.width() - self.width() - 10, p.height() - self.height() - margen_abajo)
 
-    def ir_a_zona(self, direccion) -> None:
+    def ir_a_zona(self, direccion: tuple[int, int, int]) -> None:
         self.orientacion_pedida.emit(*orientacion_de(direccion, self.camara.acimut))
 
     def _accion(self, elemento: tuple) -> None:
@@ -332,7 +336,8 @@ class Brujula(QWidget):
         elif tipo == "flecha":
             d, u, _ = c.ejes()
             v = {"arriba": u, "abajo": -u, "derecha": d, "izquierda": -d}[clave]
-            self.ir_a_zona(tuple(round(float(x)) for x in v))
+            x, y, z = (round(float(w)) for w in v)
+            self.ir_a_zona((x, y, z))
         elif clave == "inicio":
             self.orientacion_pedida.emit(*self.vista_inicial())
         elif clave in ("girar_izq", "girar_der"):
@@ -346,7 +351,8 @@ class Brujula(QWidget):
         menu = QMenu(self)
         grupo = QActionGroup(menu)
         for texto, perspectiva in (("Paralela", False), ("Perspectiva", True)):
-            a = QAction(texto, menu, checkable=True)
+            a = QAction(texto, menu)
+            a.setCheckable(True)
             a.setChecked(self.camara.perspectiva == perspectiva)
             a.triggered.connect(lambda _=False, p=perspectiva: self.proyeccion_pedida.emit(p))
             grupo.addAction(a)
@@ -364,7 +370,8 @@ class Brujula(QWidget):
         tamano = menu.addMenu("Tamaño del cubo")
         grupo_t = QActionGroup(tamano)
         for clave in TAMANOS:
-            a = QAction(clave.capitalize(), tamano, checkable=True)
+            a = QAction(clave.capitalize(), tamano)
+            a.setCheckable(True)
             a.setChecked(clave == self.tamano)
             a.triggered.connect(lambda _=False, c=clave: self._guardar(CLAVE_TAMANO, c))
             grupo_t.addAction(a)
@@ -380,7 +387,7 @@ class Brujula(QWidget):
         return menu
 
     # --- Eventos ----------------------------------------------------------------------
-    def mouseMoveEvent(self, evento) -> None:
+    def mouseMoveEvent(self, evento: QMouseEvent) -> None:
         pos = evento.position()
         if self._presion is not None:
             if self._arrastre is None and (
@@ -401,34 +408,37 @@ class Brujula(QWidget):
             self.update()
 
     def _arrastrar(self, pos: QPointF) -> None:
+        ultimo = self._ultimo
+        if ultimo is None:  # no pasa: el arrastre empieza donde se apretó
+            raise RuntimeError("arrastre sin punto de partida")
         a, e = self._angulos
         if self._arrastre == "cubo":
-            dx, dy = pos.x() - self._ultimo.x(), pos.y() - self._ultimo.y()
+            dx, dy = pos.x() - ultimo.x(), pos.y() - ultimo.y()
             a = _normalizar(a - dx * GRADOS_POR_PIXEL)
             e = min(90.0, max(-90.0, e + dy * GRADOS_POR_PIXEL))
         else:
             c = self.centro()
-            antes = math.atan2(self._ultimo.x() - c.x(), c.y() - self._ultimo.y())
+            antes = math.atan2(ultimo.x() - c.x(), c.y() - ultimo.y())
             ahora = math.atan2(pos.x() - c.x(), c.y() - pos.y())
             a = _normalizar(a + math.degrees(ahora - antes))
         self._angulos = (a, e)
         self._ultimo = pos
         self.giro_pedido.emit(a, e)
 
-    def leaveEvent(self, evento) -> None:
+    def leaveEvent(self, evento: QEvent) -> None:
         self._encima = None
         self.update()
         super().leaveEvent(evento)
 
-    def mousePressEvent(self, evento) -> None:
-        if evento.button() == Qt.LeftButton:
+    def mousePressEvent(self, evento: QMouseEvent) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton:
             self._presion = evento.position()
             self._arrastre = None
             self._encima = self.elemento_en(self._presion)
         evento.accept()
 
-    def mouseReleaseEvent(self, evento) -> None:
-        if evento.button() == Qt.LeftButton and self._presion is not None:
+    def mouseReleaseEvent(self, evento: QMouseEvent) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton and self._presion is not None:
             arrastre, self._presion, self._arrastre = self._arrastre, None, None
             if arrastre is None:
                 elemento = self.elemento_en(evento.position())
@@ -436,17 +446,17 @@ class Brujula(QWidget):
                     self._accion(elemento)
         evento.accept()
 
-    def mouseDoubleClickEvent(self, evento) -> None:
+    def mouseDoubleClickEvent(self, evento: QMouseEvent) -> None:
         evento.accept()
 
-    def wheelEvent(self, evento) -> None:
+    def wheelEvent(self, evento: QWheelEvent) -> None:
         evento.accept()
 
     # --- Dibujo -----------------------------------------------------------------------
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         t = estilo.actual
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         # Tarjeta cuadrada: tapa el lienzo también sobre el visor de VTK.
         p.setPen(QPen(QColor(t.borde), 1))
         p.setBrush(QColor(t.panel))
@@ -460,11 +470,11 @@ class Brujula(QWidget):
         self._rotulo(p, t)
         p.end()
 
-    def _anillo(self, p: QPainter, t) -> None:
+    def _anillo(self, p: QPainter, t: estilo.Tema) -> None:
         c = self.centro()
         encima = self._encima and self._encima[0] in ("anillo", "cardinal")
         p.setPen(QPen(QColor(t.acento if encima else t.borde_fuerte), 4 if encima else 3))
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(c, self.radio, self.radio)
         f = QFont(self.font())
         f.setPixelSize(9)
@@ -477,15 +487,15 @@ class Brujula(QWidget):
             p.setBrush(QColor(t.panel))
             p.drawRect(r)
             p.setPen(QColor(t.acento if clave == "N" or resaltado else t.texto_2))
-            p.drawText(r, Qt.AlignCenter, clave)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, clave)
 
-    def _cubo(self, p: QPainter, t) -> None:
+    def _cubo(self, p: QPainter, t: estilo.Tema) -> None:
         actual = zona_actual(self.camara)
         encima = self._encima[1] if self._encima and self._encima[0] == "zona" else None
         visibles = [n for n in CARAS if self._visible(n)]
         # Fondo de cada cara y las zonas resaltadas.
         for normal in visibles:
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(t.fondo))
             p.drawPolygon(self._cara(normal))
             for n, d, i, j in ZONAS:
@@ -498,16 +508,16 @@ class Brujula(QWidget):
         # Rótulos rectos y centrados en cada cara, proyectados con ella.
         f = QFont(self.font())
         f.setPixelSize(12)
-        f.setWeight(QFont.DemiBold)
-        f.setLetterSpacing(QFont.PercentageSpacing, 108)
+        f.setWeight(QFont.Weight.DemiBold)
+        f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 108)
         for normal in visibles:
             # Una cara muy de canto no lleva rótulo (se leería deformado).
             if float(np.asarray(normal, float) @ direccion_de(self.camara)) < 0.2:
                 continue
             nombre, der, arr = CARAS[normal]
-            n, r, s = (np.asarray(x, float) for x in (normal, der, arr))
+            vn, vr, vs = (np.asarray(x, float) for x in (normal, der, arr))
             esquinas = ((-1, 1), (1, 1), (1, -1), (-1, -1))
-            destino = QPolygonF([self._proyectar(n + a * r + b * s) for a, b in esquinas])
+            destino = QPolygonF([self._proyectar(vn + a * vr + b * vs) for a, b in esquinas])
             origen = QPolygonF([QPointF(0, 0), QPointF(100, 0), QPointF(100, 100), QPointF(0, 100)])
             trans = QTransform()
             if not QTransform.quadToQuad(origen, destino, trans):
@@ -524,42 +534,43 @@ class Brujula(QWidget):
                 f2.setPixelSize(max(6, round(tam * 100 * CENTRO * 1.15 / ancho)))
             p.setFont(f2)
             p.setPen(QColor(t.acento if actual == normal else t.texto_2))
-            p.drawText(QRectF(0, 0, 100, 100), Qt.AlignCenter, nombre.upper())
+            p.drawText(QRectF(0, 0, 100, 100), Qt.AlignmentFlag.AlignCenter, nombre.upper())
             p.restore()
         # Aristas del cubo y de las zonas: finas, en borde.
         for normal in visibles:
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(t.borde), 0.8))
             for k in (-CENTRO, CENTRO):
                 for a0, a1, b0, b1 in ((k, k, -1, 1), (-1, 1, k, k)):
                     _n, der, arr = CARAS[normal]
-                    n, r, s = (np.asarray(x, float) for x in (normal, der, arr))
+                    vn, vr, vs = (np.asarray(x, float) for x in (normal, der, arr))
                     p.drawLine(
-                        self._proyectar(n + a0 * r + b0 * s), self._proyectar(n + a1 * r + b1 * s)
+                        self._proyectar(vn + a0 * vr + b0 * vs),
+                        self._proyectar(vn + a1 * vr + b1 * vs),
                     )
             p.setPen(QPen(QColor(t.borde_fuerte), 1.2))
             p.drawPolygon(self._cara(normal))
 
-    def _cara(self, normal) -> QPolygonF:
+    def _cara(self, normal: tuple[int, int, int]) -> QPolygonF:
         _n, der, arr = CARAS[normal]
         n, r, s = (np.asarray(x, float) for x in (normal, der, arr))
         return QPolygonF(
             [self._proyectar(n + a * r + b * s) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         )
 
-    def _dibujar_flechas(self, p: QPainter, t) -> None:
+    def _dibujar_flechas(self, p: QPainter, t: estilo.Tema) -> None:
         giros = {"arriba": 0, "derecha": 90, "abajo": 180, "izquierda": 270}
         for clave, q in self._flechas().items():
             color = QColor(t.acento if self._encima == ("flecha", clave) else t.texto_3)
             p.save()
             p.translate(q)
             p.rotate(giros[clave])
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(color)
             p.drawPolygon(QPolygonF([QPointF(0, -4.5), QPointF(5, 3.5), QPointF(-5, 3.5)]))
             p.restore()
 
-    def _dibujar_botones(self, p: QPainter, t) -> None:
+    def _dibujar_botones(self, p: QPainter, t: estilo.Tema) -> None:
         dpr = self.devicePixelRatioF()
         for clave, r in self._botones().items():
             encima = self._encima == ("boton", clave)
@@ -570,7 +581,7 @@ class Brujula(QWidget):
             pix = iconos.pixmap(ICONOS[clave], color, 14, dpr)
             p.drawPixmap(QPointF(r.x() + 3, r.y() + 3), pix)
 
-    def _triedro(self, p: QPainter, t) -> None:
+    def _triedro(self, p: QPainter, t: estilo.Tema) -> None:
         alto = self.height() - ALTO_ROTULO
         o = QPointF(19.0, alto - 15.0)
         d, u, n = self.camara.ejes()
@@ -588,9 +599,11 @@ class Brujula(QWidget):
             p.setPen(QPen(color, 1.4))
             p.drawLine(o, q)
             fin = QPointF(o.x() + 15 * float(v @ d), o.y() - 15 * float(v @ u))
-            p.drawText(QRectF(fin.x() - 5, fin.y() - 5, 10, 10), Qt.AlignCenter, "XYZ"[k])
+            p.drawText(
+                QRectF(fin.x() - 5, fin.y() - 5, 10, 10), Qt.AlignmentFlag.AlignCenter, "XYZ"[k]
+            )
 
-    def _rotulo(self, p: QPainter, t) -> None:
+    def _rotulo(self, p: QPainter, t: estilo.Tema) -> None:
         zona = zona_actual(self.camara)
         nombre = nombre_zona(zona) if zona else "Vista libre"
         angulos = f"{_normalizar(self.camara.acimut):.0f}° · {self.camara.elevacion:.0f}°"
@@ -598,15 +611,15 @@ class Brujula(QWidget):
         ancho = self.width() - 8
         f = QFont(self.font())
         f.setPixelSize(10)
-        f.setWeight(QFont.DemiBold)
+        f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(QColor(t.texto))
         if p.fontMetrics().horizontalAdvance(nombre) > ancho and zona:
             # Sin «Arista» ni «Esquina» si no entra (la ayuda emergente lo dice entero).
             nombre = " · ".join(CARAS[c][0] for c in _caras_de(zona))
-        texto = p.fontMetrics().elidedText(nombre, Qt.ElideRight, ancho)
-        p.drawText(QRectF(4, y, ancho, 14), Qt.AlignCenter, texto)
-        f.setWeight(QFont.Normal)
+        texto = p.fontMetrics().elidedText(nombre, Qt.TextElideMode.ElideRight, ancho)
+        p.drawText(QRectF(4, y, ancho, 14), Qt.AlignmentFlag.AlignCenter, texto)
+        f.setWeight(QFont.Weight.Normal)
         p.setFont(f)
         p.setPen(QColor(t.texto_3))
-        p.drawText(QRectF(4, y + 13, ancho, 14), Qt.AlignCenter, angulos)
+        p.drawText(QRectF(4, y + 13, ancho, 14), Qt.AlignmentFlag.AlignCenter, angulos)

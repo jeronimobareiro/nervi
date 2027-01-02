@@ -9,10 +9,23 @@ N y V positivos se dibujan del lado ``+y`` local.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+    QPolygonF,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import QWidget
 
 from . import estilo
@@ -21,12 +34,21 @@ from .dibujo_calculo import DibujoCalculo
 from .navegacion import METROS, MINIMO_VISTA, Navegable, Vista, dibujar_coordenadas, dibujar_grilla
 from .sesion import Seleccion, Sesion
 
+if TYPE_CHECKING:
+    from ..modelo import ResultadoCaso
+
 DIAGRAMAS = {"M": "Momento", "V": "Cortante", "N": "Axil", "D": "Deformada"}
 UNIDAD = {"M": "{f}·{l}", "V": "{f}", "N": "{f}"}
 
 
 def _fmt(v: float) -> str:
     return f"{v:.2f}".replace(".", ",").replace("-", "−")
+
+
+#: Paso de metros a pantalla: la función, la escala (px/m) y el tamaño del modelo (m).
+_Proyeccion = tuple[Callable[[float, float], QPointF], float, float]
+#: Barra en pantalla: id, índice en la lista y sus dos extremos.
+BarraEnPantalla = tuple[int, int, QPointF, QPointF]
 
 
 class Vista2D(Navegable, QWidget):
@@ -85,7 +107,7 @@ class Vista2D(Navegable, QWidget):
     def _nudos(self) -> dict[int, tuple[float, float]]:
         return {n["id"]: (n["x"], n["y"]) for n in self.sesion.modelo["nudos"]}
 
-    def _caja(self):
+    def _caja(self) -> tuple[float, float, float, float] | None:
         nudos = self._nudos()
         if not nudos:
             return None
@@ -108,7 +130,7 @@ class Vista2D(Navegable, QWidget):
         escala = min(w / max(ancho, tam * 0.3), h / max(alto, tam * 0.3))
         return Vista(escala, (x0 + x1) / 2, (y0 + y1) / 2)
 
-    def _transformacion(self):
+    def _transformacion(self) -> _Proyeccion | None:
         v = self.vista_actual()
         if v is None:
             return None
@@ -122,7 +144,7 @@ class Vista2D(Navegable, QWidget):
 
         return a_pantalla, escala, tam
 
-    def _barras(self):
+    def _barras(self) -> list[BarraEnPantalla]:
         """(id, índice, p_i, p_j) de cada barra en pantalla."""
         t = self._transformacion()
         if t is None:
@@ -136,9 +158,9 @@ class Vista2D(Navegable, QWidget):
         return salida
 
     # --- Dibujo ---------------------------------------------------------------------
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(estilo.PANEL))
         self._grilla(p)
         t = self._transformacion()
@@ -148,7 +170,7 @@ class Vista2D(Navegable, QWidget):
             p.setPen(QColor(estilo.TEXTO_3))
             p.drawText(
                 self.rect(),
-                Qt.AlignCenter,
+                Qt.AlignmentFlag.AlignCenter,
                 "Dibujá nudos, barras, apoyos y cargas con las herramientas de Dibujar,\n"
                 "o cargalos en la tabla de Geometría",
             )
@@ -161,16 +183,17 @@ class Vista2D(Navegable, QWidget):
         self._leyenda(p, res)
         self.dibujo.pintar(p, self.transformacion())
         v = self.vista_actual()
-        dibujar_coordenadas(
-            p, self, v, self.centro_lienzo(), self.cursor_lienzo, self._unidades()["l"]
-        )
+        if v is not None:
+            dibujar_coordenadas(
+                p, self, v, self.centro_lienzo(), self.cursor_lienzo, self._unidades()["l"]
+            )
 
     def _grilla(self, p: QPainter) -> None:
         v = self.vista_actual()
         if v is not None:
             dibujar_grilla(p, QRectF(self.rect()), v, self.centro_lienzo())
 
-    def _estructura(self, p: QPainter, t) -> None:
+    def _estructura(self, p: QPainter, t: _Proyeccion) -> None:
         a_pantalla, _, _ = t
         sel = self.sesion.seleccion
         for bid, _k, pi, pj in self._barras():
@@ -192,20 +215,22 @@ class Vista2D(Navegable, QWidget):
             p.drawRect(QRectF(q.x() - 3.5, q.y() - 3.5, 7, 7))
             p.setPen(QColor(estilo.TEXTO_3))
             p.drawText(q + QPointF(8, -8), f"N{nid}")
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
-    def _inestabilidad(self, p: QPainter, a_pantalla, nudos: dict) -> None:
+    def _inestabilidad(
+        self, p: QPainter, a_pantalla: Callable[[float, float], QPointF], nudos: dict
+    ) -> None:
         """Marca en rojo los nudos del mecanismo y, con un aro y una etiqueta, el
         nudo y el GDL que se mueven sin rigidez."""
         ines = self.sesion.inestabilidad
         if ines is None:
             return
         color = QColor(estilo.NEGATIVO)
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         for nid in ines.nudos:
             if nid in nudos and nid != ines.nudo:
                 q = a_pantalla(*nudos[nid])
-                p.setPen(QPen(color, 1.5, Qt.DashLine))
+                p.setPen(QPen(color, 1.5, Qt.PenStyle.DashLine))
                 p.drawEllipse(q, 9.0, 9.0)
         if ines.nudo in nudos:
             q = a_pantalla(*nudos[ines.nudo])
@@ -226,7 +251,7 @@ class Vista2D(Navegable, QWidget):
             if not (apoyo.get("ux") and apoyo.get("uy")):
                 p.drawLine(q + QPointF(-14, 21), q + QPointF(14, 21))
 
-    def _diagrama(self, p: QPainter, res, t) -> None:
+    def _diagrama(self, p: QPainter, res: ResultadoCaso, t: _Proyeccion) -> None:
         _a_pantalla, escala, tam = t
         barras = self._barras()
         if self.diagrama == "D":
@@ -264,7 +289,7 @@ class Vista2D(Navegable, QWidget):
                 c.setAlpha(28)
                 p.setBrush(c)
                 p.drawPolygon(poli)
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             if self.mostrar_valores:
                 for idx in {int(np.argmax(vals)), int(np.argmin(vals)), 0, len(vals) - 1}:
                     v = float(vals[idx])
@@ -275,16 +300,23 @@ class Vista2D(Navegable, QWidget):
                     texto = _fmt(v)
                     ancho = p.fontMetrics().horizontalAdvance(texto) + 8
                     caja = QRectF(punto.x() - ancho / 2, punto.y() - 8, ancho, 16)
-                    p.setPen(Qt.NoPen)
+                    p.setPen(Qt.PenStyle.NoPen)
                     fondo = QColor(estilo.PANEL)
                     fondo.setAlpha(220)
                     p.setBrush(fondo)
                     p.drawRoundedRect(caja, 3, 3)
-                    p.setBrush(Qt.NoBrush)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
                     p.setPen(QColor(estilo.POSITIVO if v > 0 else estilo.NEGATIVO))
-                    p.drawText(caja, Qt.AlignCenter, texto)
+                    p.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
-    def _deformada(self, p: QPainter, res, barras, escala: float, tam: float) -> None:
+    def _deformada(
+        self,
+        p: QPainter,
+        res: ResultadoCaso,
+        barras: list[BarraEnPantalla],
+        escala: float,
+        tam: float,
+    ) -> None:
         maximo = max(
             (
                 float(np.hypot(res.diagrama(k)["u"], res.diagrama(k)["v"]).max())
@@ -295,7 +327,7 @@ class Vista2D(Navegable, QWidget):
         if maximo <= 1e-15:
             return
         amplif = 0.1 * tam / maximo * self.fase
-        p.setPen(QPen(QColor(estilo.ACENTO), 1.75, Qt.DashLine))
+        p.setPen(QPen(QColor(estilo.ACENTO), 1.75, Qt.PenStyle.DashLine))
         for _bid, k, pi, pj in barras:
             d = res.diagrama(k)
             ex = (pj - pi) / max(math.hypot((pj - pi).x(), (pj - pi).y()), 1e-9)
@@ -310,7 +342,7 @@ class Vista2D(Navegable, QWidget):
             p.drawPath(camino)
         self._amplificacion = amplif
 
-    def _lectura(self, p: QPainter, res) -> None:
+    def _lectura(self, p: QPainter, res: ResultadoCaso) -> None:
         """Esfuerzos en el punto de la barra más cercano al cursor."""
         if self._cursor is None or self.diagrama == "D":
             return
@@ -334,16 +366,20 @@ class Vista2D(Navegable, QWidget):
             caja.moveRight(q.x() - 14)
         if caja.bottom() > self.height() - 8:
             caja.moveBottom(q.y() - 14)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(estilo.TEXTO))
         p.drawRoundedRect(caja, 6, 6)
         p.setFont(QFont(self.font().family(), 8))
         for n, texto in enumerate(lineas):
             p.setPen(QColor(estilo.DESHABILITADO if n == 0 else estilo.PANEL))
-            p.drawText(caja.adjusted(10, 6 + 16 * n, -6, 0), Qt.AlignLeft | Qt.AlignTop, texto)
-        p.setBrush(Qt.NoBrush)
+            p.drawText(
+                caja.adjusted(10, 6 + 16 * n, -6, 0),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                texto,
+            )
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
-    def _leyenda(self, p: QPainter, res) -> None:
+    def _leyenda(self, p: QPainter, res: ResultadoCaso | None) -> None:
         u = self._unidades()
         if res is None:
             hay = self.sesion.modelo["barras"] and self.ver_resultados
@@ -363,14 +399,16 @@ class Vista2D(Navegable, QWidget):
         p.setBrush(QColor(estilo.PANEL))
         p.drawRoundedRect(caja, 5, 5)
         p.setPen(QColor(estilo.TEXTO))
-        p.drawText(caja, Qt.AlignCenter, texto)
+        p.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
     def _unidades(self) -> dict[str, str]:
         u = self.sesion.modelo["unidades"]
         return {"f": u["fuerza"], "l": u["longitud"]}
 
     # --- Interacción ---------------------------------------------------------------
-    def _barra_cercana(self, q: QPointF, tolerancia: float = 10.0):
+    def _barra_cercana(
+        self, q: QPointF, tolerancia: float = 10.0
+    ) -> tuple[int, int, QPointF, QPointF, float] | None:
         mejor = None
         for bid, k, pi, pj in self._barras():
             d = pj - pi
@@ -395,7 +433,7 @@ class Vista2D(Navegable, QWidget):
                 return nid
         return None
 
-    def resizeEvent(self, evento) -> None:
+    def resizeEvent(self, evento: QResizeEvent) -> None:
         super().resizeEvent(evento)
         self.brujula.acomodar()
 
@@ -421,13 +459,13 @@ class Vista2D(Navegable, QWidget):
         self._cursor = evento.position()
         self.update()
 
-    def leaveEvent(self, evento) -> None:
+    def leaveEvent(self, evento: QEvent) -> None:
         self._cursor = None
         self.dibujo.salir()
         super().leaveEvent(evento)
 
     def mouseReleaseEvent(self, evento: QMouseEvent) -> None:
-        if evento.button() == Qt.RightButton and self._derecho is not None:
+        if evento.button() == Qt.MouseButton.RightButton and self._derecho is not None:
             girando = self._derecho[2]
             self._derecho = None
             if girando:
@@ -436,17 +474,17 @@ class Vista2D(Navegable, QWidget):
                 # Clic derecho sin arrastrar: termina el trazo (como Esc).
                 self.dibujo.cancelar()
             return
-        if not self.navegacion_soltar(evento) and evento.button() == Qt.LeftButton:
+        if not self.navegacion_soltar(evento) and evento.button() == Qt.MouseButton.LeftButton:
             self.dibujo.soltar(evento.position())
 
     def mousePressEvent(self, evento: QMouseEvent) -> None:
         if self.navegacion_presionar(evento):
             return
-        if evento.button() == Qt.RightButton:
+        if evento.button() == Qt.MouseButton.RightButton:
             # Clic: termina el trazo al soltar. Arrastre: gira en la vista 3D.
             self._derecho = (evento.position(), evento.position(), False)
             return
-        if evento.button() != Qt.LeftButton:
+        if evento.button() != Qt.MouseButton.LeftButton:
             return
         self.setFocus()
         if self.dibujo.activo:
@@ -460,12 +498,12 @@ class Vista2D(Navegable, QWidget):
         barra = self._barra_cercana(q)
         self.sesion.seleccionar(Seleccion("barra", barra[0]) if barra else None)
 
-    def keyPressEvent(self, evento) -> None:
+    def keyPressEvent(self, evento: QKeyEvent) -> None:
         if self.dibujo.tecla(evento):
             evento.accept()
             return
         if (
-            evento.key() == Qt.Key_Delete
+            evento.key() == Qt.Key.Key_Delete
             and not self.solo_lectura
             and self.dibujo.borrar(self.sesion.seleccion)
         ):

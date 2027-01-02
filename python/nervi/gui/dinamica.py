@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -40,24 +41,24 @@ from .sesion import Sesion
 COLUMNAS_MODOS = ("Modo", "T (s)", "f (Hz)", "Mx %", "My %", "ΣMx %", "ΣMy %")
 
 
-def _tabla(columnas, editable: bool = False) -> QTableWidget:
+def _tabla(columnas: Sequence[str], editable: bool = False) -> QTableWidget:
     t = QTableWidget(0, len(columnas))
     t.setHorizontalHeaderLabels(list(columnas))
     t.verticalHeader().setVisible(False)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-    t.setSelectionBehavior(QAbstractItemView.SelectRows)
+    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     if not editable:
-        t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     return t
 
 
 def _celda(texto: str, editable: bool = False, derecha: bool = True) -> QTableWidgetItem:
     item = QTableWidgetItem(texto)
     if not editable:
-        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
     if derecha:
-        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     return item
 
 
@@ -74,18 +75,18 @@ class GraficoEspectro(QWidget):
         self.periodos: list[float] = []
         self.setMinimumSize(220, 130)
 
-    def mostrar(self, puntos, periodos) -> None:
+    def mostrar(self, puntos: Iterable[Iterable[float]], periodos: Iterable[float]) -> None:
         self.puntos = [list(p) for p in puntos]
         self.periodos = [float(t) for t in periodos]
         self.update()
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(estilo.PANEL))
         if not self.puntos:
             p.setPen(QColor(estilo.TEXTO_3))
-            p.drawText(self.rect(), Qt.AlignCenter, "Sin espectro")
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Sin espectro")
             return
         pts = np.array(self.puntos, dtype=float)
         tmax = max(pts[:, 0].max(), max(self.periodos, default=0.0), 1e-6) * 1.05
@@ -104,7 +105,7 @@ class GraficoEspectro(QWidget):
         p.drawText(q(tmax, 0) + QPointF(-26, 16), "T (s)")
         for v in (0.0, pts[:, 1].max()):
             p.drawText(QPointF(4, q(0, v).y() + 3), f"{v:.2g}")
-        p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DotLine))
+        p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.PenStyle.DotLine))
         for t in self.periodos:
             sa = float(np.interp(t, pts[:, 0], pts[:, 1]))
             p.drawLine(q(t, 0), q(t, sa))
@@ -130,7 +131,7 @@ class PanelDinamica(QWidget):
         self._cargando = False
         capa = QHBoxLayout(self)
         capa.setContentsMargins(10, 8, 10, 6)
-        partes = QSplitter(Qt.Horizontal)
+        partes = QSplitter(Qt.Orientation.Horizontal)
         capa.addWidget(partes)
         partes.addWidget(self._datos())
         partes.addWidget(self._espectros())
@@ -145,7 +146,7 @@ class PanelDinamica(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 6, 0)
-        v.addWidget(QLabel("MASA DESDE LOS CASOS", objectName="seccion"))
+        v.addWidget(estilo.nombrado(QLabel("MASA DESDE LOS CASOS"), "seccion"))
         self.t_masas = _tabla(("Caso", "Factor"), editable=True)
         self.t_masas.setToolTip(
             "m = −Fy · factor / g en cada nudo. Por ejemplo D con 1 y L con 0,25."
@@ -153,7 +154,7 @@ class PanelDinamica(QWidget):
         self.t_masas.itemChanged.connect(self._masas_editadas)
         v.addWidget(self.t_masas, 1)
         fila = QHBoxLayout()
-        fila.addWidget(QLabel("Modos", objectName="tenue"))
+        fila.addWidget(estilo.nombrado(QLabel("Modos"), "tenue"))
         self.n_modos = QSpinBox()
         self.n_modos.setRange(1, formato.dinamica.MAX_MODOS)
         self.n_modos.setKeyboardTracking(False)
@@ -161,10 +162,10 @@ class PanelDinamica(QWidget):
         fila.addWidget(self.n_modos)
         fila.addStretch()
         v.addLayout(fila)
-        self.b_analizar = QPushButton("Análisis modal y espectral", objectName="primario")
+        self.b_analizar = estilo.nombrado(QPushButton("Análisis modal y espectral"), "primario")
         self.b_analizar.clicked.connect(self.analizar)
         v.addWidget(self.b_analizar)
-        self.lbl_estado = QLabel(objectName="tenue")
+        self.lbl_estado = estilo.nombrado(QLabel(), "tenue")
         self.lbl_estado.setWordWrap(True)
         v.addWidget(self.lbl_estado)
         return w
@@ -174,7 +175,7 @@ class PanelDinamica(QWidget):
         v = QVBoxLayout(w)
         v.setContentsMargins(6, 0, 6, 0)
         fila = QHBoxLayout()
-        fila.addWidget(QLabel("ESPECTROS", objectName="seccion"))
+        fila.addWidget(estilo.nombrado(QLabel("ESPECTROS"), "seccion"))
         self.c_espectro = QComboBox()
         self.c_espectro.currentIndexChanged.connect(self._mostrar_espectro)
         fila.addWidget(self.c_espectro, 1)
@@ -237,9 +238,10 @@ class PanelDinamica(QWidget):
         v = QVBoxLayout(w)
         v.setContentsMargins(6, 0, 0, 0)
         fila = QHBoxLayout()
-        fila.addWidget(QLabel("MODOS", objectName="seccion"))
+        fila.addWidget(estilo.nombrado(QLabel("MODOS"), "seccion"))
         fila.addStretch()
-        self.b_animar = QPushButton("Animar modo", checkable=True)
+        self.b_animar = QPushButton("Animar modo")
+        self.b_animar.setCheckable(True)
         self.b_animar.setToolTip("Hace oscilar la forma modal en la vista 2D")
         self.b_animar.toggled.connect(self.animar.emit)
         fila.addWidget(self.b_animar)
@@ -247,14 +249,16 @@ class PanelDinamica(QWidget):
         self.t_modos = _tabla(COLUMNAS_MODOS)
         self.t_modos.itemSelectionChanged.connect(self._modo_elegido)
         v.addWidget(self.t_modos, 3)
-        v.addWidget(QLabel("CORTANTE BASAL POR ESPECTRO", objectName="seccion"))
+        v.addWidget(estilo.nombrado(QLabel("CORTANTE BASAL POR ESPECTRO"), "seccion"))
         self.t_basal = _tabla(("Espectro", "Dirección", "Combinación", "Vx", "Vy"))
         self.t_basal.itemSelectionChanged.connect(self._espectro_elegido)
         v.addWidget(self.t_basal, 1)
-        nota = QLabel(
-            "Los espectros dan valores absolutos combinados: no se suman a los casos. "
-            "Las formas modales se dibujan con su mayor traslación igual a 1.",
-            objectName="tenue",
+        nota = estilo.nombrado(
+            QLabel(
+                "Los espectros dan valores absolutos combinados: no se suman a los casos. "
+                "Las formas modales se dibujan con su mayor traslación igual a 1."
+            ),
+            "tenue",
         )
         nota.setWordWrap(True)
         v.addWidget(nota)
@@ -348,7 +352,7 @@ class PanelDinamica(QWidget):
                     self.t_modos.setItem(k, c, _celda(texto))
             for c, col in ((5, 0), (6, 1)):
                 if modal.masa_total[col] > 0 and a[-1, col] < 90:
-                    item = self.t_modos.item(modal.n_modos - 1, c)
+                    item = estilo.celda(self.t_modos, modal.n_modos - 1, c)
                     item.setForeground(QColor(estilo.NEGATIVO))
                     item.setToolTip("No llega al 90 %: conviene pedir más modos")
             u = s.modelo["unidades"]
@@ -383,7 +387,7 @@ class PanelDinamica(QWidget):
             self.grafico.mostrar(e["puntos"], din.modal.periodos if din else [])
 
     # --- Edición ------------------------------------------------------------------------
-    def _editar(self, cambio) -> bool:
+    def _editar(self, cambio: Callable[[dict], object]) -> bool:
         d = copy.deepcopy(self.sesion.dinamica)
         cambio(d)
         try:
@@ -397,7 +401,7 @@ class PanelDinamica(QWidget):
     def _masas_editadas(self, item: QTableWidgetItem) -> None:
         if self._cargando or item.column() != 1:
             return
-        nombre = self.t_masas.item(item.row(), 0).text()
+        nombre = estilo.celda(self.t_masas, item.row(), 0).text()
         texto = item.text().strip()
         try:
             f = _numero(texto) if texto else 0.0
@@ -406,7 +410,7 @@ class PanelDinamica(QWidget):
             self.actualizar()
             return
 
-        def cambio(d):
+        def cambio(d: dict) -> None:
             if f:
                 d["masas"]["casos"][nombre] = f
             else:
@@ -418,13 +422,13 @@ class PanelDinamica(QWidget):
         if not self._cargando and n != self.sesion.dinamica["n_modos"]:
             self._editar(lambda d: d.update(n_modos=int(n)))
 
-    def _espectro_editado(self, *_args) -> None:
+    def _espectro_editado(self, *_args: object) -> None:
         if self._cargando:
             return
         k = self.c_espectro.currentIndex()
         nombre = self.e_nombre.text().strip()
 
-        def cambio(d):
+        def cambio(d: dict) -> None:
             e = d["espectros"][k]
             e["nombre"] = nombre or e["nombre"]
             e["direccion"] = self.c_direccion.currentText()
@@ -434,7 +438,7 @@ class PanelDinamica(QWidget):
         if 0 <= k < len(self.sesion.dinamica["espectros"]):
             self._editar(cambio)
 
-    def _puntos_editados(self, _item=None) -> None:
+    def _puntos_editados(self, _item: QTableWidgetItem | None = None) -> None:
         if self._cargando:
             return
         k = self.c_espectro.currentIndex()
@@ -510,7 +514,7 @@ class PanelDinamica(QWidget):
     def _espectro_elegido(self) -> None:
         filas = self.t_basal.selectionModel().selectedRows()
         if filas:
-            self.resultado_elegido.emit(self.t_basal.item(filas[0].row(), 0).text())
+            self.resultado_elegido.emit(estilo.celda(self.t_basal, filas[0].row(), 0).text())
 
 
 def fase(t: float, periodo_animacion: float = 1.6) -> float:

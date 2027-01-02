@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QLabel,
@@ -112,7 +112,7 @@ def gobiernan(columnas: list[ColumnaEsfuerzo], lista: str, k: int) -> list[tuple
     ]
 
 
-def _nombre(mf, lista: str, id: int) -> str:
+def _nombre(mf: ModeloFisico, lista: str, id: int) -> str:
     return mf.elemento(lista, id).get("nombre") or f"{lista[0].upper()}{id}"
 
 
@@ -174,36 +174,44 @@ class TablaNumeros(QAbstractTableModel):
         self.colores = colores
         self.endResetModel()
 
-    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.textos)
 
-    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.titulos)
 
-    def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
-        if rol == Qt.DisplayRole and orientacion == Qt.Horizontal:
+    def headerData(
+        self, seccion: int, orientacion: Qt.Orientation, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
+        if rol == Qt.ItemDataRole.DisplayRole and orientacion == Qt.Orientation.Horizontal:
             return self.titulos[seccion]
         return None
 
-    def data(self, indice: QModelIndex, rol=Qt.DisplayRole):
+    def data(
+        self, indice: QModelIndex | QPersistentModelIndex, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
         if not indice.isValid():
             return None
         f, c = indice.row(), indice.column()
         if c < self._n_texto:
-            return self.textos[f][c] if rol == Qt.DisplayRole else None
+            return self.textos[f][c] if rol == Qt.ItemDataRole.DisplayRole else None
         c -= self._n_texto
         if c >= self.valores.shape[1]:
-            return self.finales[f][c - self.valores.shape[1]] if rol == Qt.DisplayRole else None
-        if rol == Qt.ToolTipRole and self.ayudas is not None:
+            return (
+                self.finales[f][c - self.valores.shape[1]]
+                if rol == Qt.ItemDataRole.DisplayRole
+                else None
+            )
+        if rol == Qt.ItemDataRole.ToolTipRole and self.ayudas is not None:
             return self.ayudas[f, c] or None
         v = float(self.valores[f, c])
-        if rol == Qt.DisplayRole:
+        if rol == Qt.ItemDataRole.DisplayRole:
             if np.isnan(v):
                 return "—"
             return numero(v, self.formatos[c])
-        if rol == Qt.TextAlignmentRole:
-            return int(Qt.AlignRight | Qt.AlignVCenter)
-        if rol == Qt.ForegroundRole and self.colores:
+        if rol == Qt.ItemDataRole.TextAlignmentRole:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == Qt.ItemDataRole.ForegroundRole and self.colores:
             if np.isnan(v) or abs(v) < 1e-12:
                 return QColor(estilo.TEXTO_3)
             if c in self.sin_signo:
@@ -218,8 +226,8 @@ def _con_nota(tabla_widget: QWidget) -> tuple[QWidget, QLabel]:
     capa = QVBoxLayout(w)
     capa.setContentsMargins(0, 4, 0, 0)
     capa.setSpacing(4)
-    nota = QLabel(objectName="tenue")
-    nota.setAlignment(Qt.AlignRight)
+    nota = estilo.nombrado(QLabel(), "tenue")
+    nota.setAlignment(Qt.AlignmentFlag.AlignRight)
     capa.addWidget(nota)
     capa.addWidget(tabla_widget)
     return w, nota
@@ -254,7 +262,7 @@ class PanelModeloCalculo(QWidget):
             self.modelo.poner(titulos, [])
             self.nota.setText(f"No se pudo generar el modelo de cálculo: {e}")
             return
-        mf = ModeloFisico.desde_json(s.fisico)
+        mf = s.modelo_fisico()
         conect = [b["nudos"] for b in mc.modelo._barras]
         u = mc.longitud
         filas = []
@@ -415,7 +423,7 @@ class PanelResultadosEdificio(QTabWidget):
         res = s.envolvente_edificio() or s.resultado_edificio()
         if res is None:
             return None
-        return s.modelo_calculo(), ModeloFisico.desde_json(s.fisico), res
+        return s.modelo_calculo(), s.modelo_fisico(), res
 
     def _nombres_combinacion(self) -> dict[str, str]:
         """«ELU 2 · 1,2 D + 1,6 L» de cada combinación, por su nombre interno."""
@@ -636,7 +644,8 @@ class PanelResultadosEdificio(QTabWidget):
         cab += ["Deriva y · 1.er", "Deriva y · P-Δ", "Ampl. y", "1/(1−Qy)"]
         res = s.resultados_edificio if s.es_edificio and s.edificio_al_dia else None
         nombre = s.combinacion
-        if res is None or not res.segundo_orden:
+        iteraciones = res.iteraciones_pdelta if res is not None else None
+        if res is None or iteraciones is None:
             self.segundo_orden.poner(cab, [])
             self.nota_segundo_orden.setText("Sin resultados P-Δ: calculá con F5")
             return
@@ -655,7 +664,7 @@ class PanelResultadosEdificio(QTabWidget):
             self.segundo_orden.poner(cab, [])
             self.nota_segundo_orden.setText("El edificio no tiene pisos con diafragma")
             return
-        mf = ModeloFisico.desde_json(s.fisico)
+        mf = s.modelo_fisico()
         pisos = {nudo: piso for piso, nudo in mc.maestros.items()}
         nombres = [
             [mf.elemento("pisos", pisos[int(m)])["nombre"] if int(m) in pisos else f"N{m + 1}"]
@@ -677,7 +686,7 @@ class PanelResultadosEdificio(QTabWidget):
             colores=False,
         )
         self.nota_segundo_orden.setText(
-            f"{s.rotulo_resultado()} · {res.iteraciones_pdelta[nombre]} iteraciones · "
+            f"{s.rotulo_resultado()} · {iteraciones[nombre]} iteraciones · "
             "1/(1−Q): la amplificación que estima el índice de estabilidad "
             "(ACI 318-19 §6.6.4.6.2), para comparar"
         )

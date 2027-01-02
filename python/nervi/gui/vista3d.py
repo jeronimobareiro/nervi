@@ -26,11 +26,15 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from numpy.typing import ArrayLike
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QCloseEvent, QKeyEvent, QMouseEvent, QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -44,6 +48,12 @@ from . import camara3d, escena3d, estilo
 from .brujula import Brujula
 from .navegacion import FACTOR_RUEDA, METROS, BotonesNavegacion
 from .sesion import Seleccion, Sesion
+
+if TYPE_CHECKING:
+    import pyvista as pv
+
+    from ..formato.modelo import Indices
+    from ..modelo import ResultadoCaso
 
 UNIDAD = {"M": "{f}·{l}", "V": "{f}", "N": "{f}"}
 INSTALAR = "pip install nervi[visor3d]"
@@ -145,14 +155,14 @@ def archivo_fuente(familia: str, negrita: bool = False) -> str | None:
 
 
 def _familia() -> str:
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QGuiApplication
 
-    app = QApplication.instance()
-    return app.font().family() if app is not None else ""
+    app = QGuiApplication.instance()
+    return app.font().family() if isinstance(app, QGuiApplication) else ""
 
 
 # --- Dibujo con PyVista --------------------------------------------------------------
-def _lineas(polilineas: list[np.ndarray]):
+def _lineas(polilineas: list[np.ndarray]) -> pv.PolyData:
     """``PolyData`` con una polilínea por arreglo ``(n, 3)``. Arma las celdas en
     bloque: el edificio tiene miles de barras."""
     import pyvista as pv
@@ -170,7 +180,7 @@ def _lineas(polilineas: list[np.ndarray]):
     return pv.PolyData(puntos, lines=celdas)
 
 
-def _franjas(rellenos: list[escena3d.Relleno]):
+def _franjas(rellenos: list[escena3d.Relleno]) -> pv.PolyData:
     """Superficie de cuadriláteros entre el eje y el borde de cada relleno."""
     import pyvista as pv
 
@@ -194,7 +204,7 @@ CARAS_CAJA = np.array(
 )
 
 
-def _cajas(cajas: np.ndarray):
+def _cajas(cajas: np.ndarray) -> pv.PolyData:
     """``PolyData`` con los seis lados de cada prisma ``(n, 8, 3)``."""
     import pyvista as pv
 
@@ -204,7 +214,9 @@ def _cajas(cajas: np.ndarray):
     return pv.PolyData(cajas.reshape(-1, 3), faces=caras)
 
 
-def _losas_solidas(contornos: list[np.ndarray], espesores: list[float]):
+def _losas_solidas(
+    contornos: list[np.ndarray], espesores: list[float]
+) -> tuple[pv.PolyData, list[int]]:
     """``PolyData`` con cada losa extruida hacia abajo desde su nivel en su espesor:
     la cara de arriba, la de abajo y un cuadrilátero por lado. Devuelve también la
     cantidad de celdas de cada losa, para darles color."""
@@ -224,7 +236,16 @@ def _losas_solidas(contornos: list[np.ndarray], espesores: list[float]):
     return pv.PolyData(np.vstack(puntos), faces=np.array(caras)), celdas
 
 
-def _piezas_solidas(plotter, escena: escena3d.Escena) -> None:
+class _Luz(TypedDict):
+    """Opciones de ``add_mesh`` de la luz de la vista sólida."""
+
+    lighting: bool
+    ambient: float
+    diffuse: float
+    specular: float
+
+
+def _piezas_solidas(plotter: pv.BasePlotter, escena: escena3d.Escena) -> None:
     """Vista sólida del edificio (por defecto desde el 26/12/2026, muestra
     ``gui/volumenes-material/``): cada pieza con su sección real, sombreado plano con
     la luz de la escena y el color de su material (o el de su estado en
@@ -239,7 +260,7 @@ def _piezas_solidas(plotter, escena: escena3d.Escena) -> None:
         return estado or estilo.color_material(material)
 
     arista = ARISTA_SOLIDA_OSCURO if estilo.actual.oscuro else ARISTA_SOLIDA
-    luz = {"lighting": True, "ambient": 0.25, "diffuse": 0.65, "specular": 0.0}
+    luz: _Luz = {"lighting": True, "ambient": 0.25, "diffuse": 0.65, "specular": 0.0}
     # Las losas suben un pelo, solo en el dibujo: su cara de arriba coincide con la de
     # vigas y columnas y, sin esto, las dos se mezclan a pedazos (z-fighting).
     arriba = np.array([0.0, 0.0, ELEVACION_LOSAS * escena.tamano])
@@ -291,7 +312,7 @@ def _piezas_solidas(plotter, escena: escena3d.Escena) -> None:
         )
 
 
-def _poligonos(poligonos: list[np.ndarray]):
+def _poligonos(poligonos: list[np.ndarray]) -> pv.PolyData:
     import pyvista as pv
 
     puntos = np.vstack(poligonos)
@@ -302,7 +323,7 @@ def _poligonos(poligonos: list[np.ndarray]):
     return pv.PolyData(puntos, faces=np.array(caras))
 
 
-def _segmentos(a: np.ndarray, b: np.ndarray):
+def _segmentos(a: np.ndarray, b: np.ndarray) -> pv.PolyData:
     """``PolyData`` con un segmento de ``a[k]`` a ``b[k]`` (arreglos ``(n, 3)``)."""
     import pyvista as pv
 
@@ -313,7 +334,7 @@ def _segmentos(a: np.ndarray, b: np.ndarray):
     return pv.PolyData(puntos, lines=celdas.ravel())
 
 
-def trazos(polilineas: list[np.ndarray], patron) -> tuple[np.ndarray, np.ndarray]:
+def trazos(polilineas: list[np.ndarray], patron: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Línea discontinua: los tramos ``(a, b)`` de ``polilineas`` que caen en las rayas
     de ``patron`` (largos alternados de raya y hueco, en unidades del modelo). VTK no
     dibuja líneas discontinuas con OpenGL moderno, por eso se cortan acá. Cada tramo se
@@ -339,7 +360,9 @@ def trazos(polilineas: list[np.ndarray], patron) -> tuple[np.ndarray, np.ndarray
     return (a[idx] + d * t0[:, None])[raya], (a[idx] + d * t1[:, None])[raya]
 
 
-def _flechas(flechas: list[escena3d.Flecha], tamano: float):
+def _flechas(
+    flechas: list[escena3d.Flecha], tamano: float
+) -> tuple[pv.PolyData, pv.PolyData, list[tuple[np.ndarray, float, bool]]]:
     """Flechas finas de las cargas: el cuerpo como segmentos, la punta como un cono chico
     sin luz y, en las distribuidas, la línea que une las colas. Devuelve
     ``(cuerpos, puntas, rótulos)``, donde cada rótulo es ``(punto, valor, distribuida)``
@@ -388,7 +411,7 @@ def _flechas(flechas: list[escena3d.Flecha], tamano: float):
     return cuerpos, puntas_malla, rotulos
 
 
-def _apoyos(apoyos: list[escena3d.Apoyo], tamano: float):
+def _apoyos(apoyos: list[escena3d.Apoyo], tamano: float) -> pv.PolyData:
     """Símbolos de los apoyos en trazo fino: empotramiento como placa horizontal con
     rayado hacia abajo, articulación como pirámide con la punta en el nudo y apoyo
     deslizante como pirámide sobre una placa (los símbolos habituales, P10)."""
@@ -425,7 +448,9 @@ def _apoyos(apoyos: list[escena3d.Apoyo], tamano: float):
     return _segmentos(np.array(a), np.array(b))
 
 
-def _ejes_proyecto(ejes: list[tuple[str, np.ndarray]], tamano: float):
+def _ejes_proyecto(
+    ejes: list[tuple[str, np.ndarray]], tamano: float
+) -> tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray], list[str]]:
     """Ejes de proyecto en trazo y punto, alargados por los dos lados, con una burbuja
     (círculo en el plano del terreno) en el comienzo. Devuelve ``(trazos, burbujas,
     centros, nombres)``."""
@@ -463,7 +488,8 @@ def _grilla_terreno(escena: escena3d.Escena, paso: float) -> list:
         paso *= 5
     lo = np.floor(lo / paso) * paso
     hi = np.ceil(hi / paso) * paso
-    finas, marcadas = [], []
+    finas: list[np.ndarray] = []
+    marcadas: list[np.ndarray] = []
     for eje in (0, 1):
         n = round((hi[eje] - lo[eje]) / paso)
         for k in range(n + 1):
@@ -509,8 +535,8 @@ def leyenda(
 
 
 def _rotulos(
-    plotter,
-    puntos,
+    plotter: pv.BasePlotter,
+    puntos: ArrayLike,
     textos: list[str],
     color: str,
     tam: int,
@@ -542,7 +568,7 @@ def _rotulos(
     )
 
 
-def _texto_etiqueta(plotter, texto: str, tam: int) -> None:
+def _texto_etiqueta(plotter: pv.BasePlotter, texto: str, tam: int) -> None:
     """Etiqueta del diagrama para las capturas sin ventana: chica, con borde y abajo a
     la izquierda, como la de la vista de frente (en la ventana es un ``QLabel``)."""
     actor = plotter.add_text(texto, position=(10, 10), font_size=tam, color=estilo.TEXTO)
@@ -559,11 +585,19 @@ def _texto_etiqueta(plotter, texto: str, tam: int) -> None:
 
 
 def _rgb(color: str) -> tuple[float, float, float]:
-    return tuple(int(color[k : k + 2], 16) / 255 for k in (1, 3, 5))
+    r, g, b = (int(color[k : k + 2], 16) / 255 for k in (1, 3, 5))
+    return r, g, b
+
+
+class _Lineal(TypedDict):
+    """Opciones de ``add_mesh`` de lo que se dibuja sin luz ni selección."""
+
+    lighting: bool
+    pickable: bool
 
 
 def dibujar(
-    plotter,
+    plotter: pv.BasePlotter,
     escena: escena3d.Escena,
     seleccion: Seleccion | None = None,
     texto: str = "",
@@ -582,7 +616,7 @@ def dibujar(
     import pyvista as pv
 
     plotter.clear()
-    plotter.set_background(estilo.PANEL)
+    plotter.set_background(estilo.PANEL)  # type: ignore[arg-type]  # PyVista anota mal sus métodos con functools.wraps
     actores: dict = {}
     if not escena.barras:
         plotter.add_text(
@@ -595,7 +629,7 @@ def dibujar(
 
     t = escena.tamano
     u = {"f": escena.unidades.get("f", ""), "l": escena.unidades.get("l", "")}
-    lineal = {"lighting": False, "pickable": False}
+    lineal: _Lineal = {"lighting": False, "pickable": False}
     if paso_grilla:
         grilla = _grilla_terreno(escena, paso_grilla)
         for lineas, color in grilla:
@@ -718,9 +752,9 @@ def dibujar(
             opacity=0.5,
             **lineal,
         )
-        centros = np.array([c for _, c in escena.maestros])
+        maestros = np.array([c for _, c in escena.maestros])
         plotter.add_points(
-            pv.PolyData(centros),
+            pv.PolyData(maestros),
             color=estilo.ACENTO,
             point_size=LADO_NUDO + 1,
             render_points_as_spheres=False,
@@ -780,11 +814,11 @@ def dibujar(
     if texto:
         _texto_etiqueta(plotter, texto, tam_texto)
     if ejes:
-        plotter.add_axes(color=estilo.TEXTO_2, line_width=2, labels_off=False)
+        plotter.add_axes(color=estilo.TEXTO_2, line_width=2, labels_off=False)  # type: ignore[call-arg]  # PyVista anota mal sus métodos con functools.wraps
     return actores
 
 
-def poner_camara(plotter, camara: camara3d.Camara3D, alto: float) -> None:
+def poner_camara(plotter: pv.BasePlotter, camara: camara3d.Camara3D, alto: float) -> None:
     """Pasa la cámara de Nervi a la de VTK (``alto``: alto del lienzo en píxeles)."""
     p = camara.a_vtk(alto)
     cam = plotter.renderer.GetActiveCamera()
@@ -800,7 +834,11 @@ def poner_camara(plotter, camara: camara3d.Camara3D, alto: float) -> None:
 
 
 def camara_de_encuadre(
-    escena: escena3d.Escena, ancho: float, alto: float, vista="isometrica", perspectiva=False
+    escena: escena3d.Escena,
+    ancho: float,
+    alto: float,
+    vista: str | tuple[float, float] = "isometrica",
+    perspectiva: bool = False,
 ) -> camara3d.Camara3D:
     """Cámara que muestra todo el modelo desde ``vista`` (ver ``camara3d.encuadre``)."""
     return camara3d.encuadre(puntos_visibles(escena), ancho, alto, vista, perspectiva=perspectiva)
@@ -820,7 +858,7 @@ def puntos_visibles(escena: escena3d.Escena) -> np.ndarray:
     return np.vstack(partes) if partes else np.zeros((0, 3))
 
 
-def encuadrar(plotter, escena: escena3d.Escena, vista: str = "frente") -> None:
+def encuadrar(plotter: pv.BasePlotter, escena: escena3d.Escena, vista: str = "frente") -> None:
     """Cámara de frente al pórtico (mirando hacia +Y, con X a la derecha, como
     la vista de frente) o isométrica, con Z hacia arriba."""
     ancho, alto = plotter.window_size
@@ -830,8 +868,8 @@ def encuadrar(plotter, escena: escena3d.Escena, vista: str = "frente") -> None:
 def capturar(
     modelo: dict,
     ruta: str | Path,
-    resultado=None,
-    indices=None,
+    resultado: ResultadoCaso | None = None,
+    indices: Indices | None = None,
     clave: str = "M",
     nombre: str = "",
     vista: str = "isometrica",
@@ -854,7 +892,7 @@ def capturar(
     return ruta
 
 
-def barra_en(plotter, actores: dict, x: int, y: int) -> int | None:
+def barra_en(plotter: pv.BasePlotter, actores: dict, x: int, y: int) -> int | None:
     """``id`` de la barra dibujada por ``dibujar`` bajo el punto ``(x, y)`` de la
     ventana de VTK (origen abajo a la izquierda), o ``None``."""
     from vtkmodules.vtkRenderingCore import vtkCellPicker
@@ -873,7 +911,7 @@ def barra_en(plotter, actores: dict, x: int, y: int) -> int | None:
     return int(ids[celda]) if 0 <= celda < len(ids) else None
 
 
-def a_pantalla(plotter, punto) -> tuple[int, int]:
+def a_pantalla(plotter: pv.BasePlotter, punto: Sequence[float] | np.ndarray) -> tuple[int, int]:
     """Punto global -> píxel de VTK (origen abajo a la izquierda)."""
     r = plotter.renderer
     r.SetWorldPoint(*punto, 1.0)
@@ -947,7 +985,7 @@ class Vista3D(QWidget):
         #: Documento que se está mostrando: al abrir otro, la cámara se encuadra de nuevo.
         self._doc = sesion.doc
         self._actores: dict = {}
-        self._animacion = None
+        self._animacion: QVariantAnimation | None = None
         #: Arrastre en curso: ("girar" | "desplazar" | "clic", último punto, punto inicial)
         self._arrastre: tuple[str, QPointF, QPointF] | None = None
         self._pivote: np.ndarray | None = None
@@ -963,10 +1001,12 @@ class Vista3D(QWidget):
         self.lienzo.installEventFilter(self)
 
         self.botones_navegacion = BotonesNavegacion(self)
-        self.b_cargas = QPushButton("Cargas", objectName="segmento", checkable=True, checked=True)
+        self.b_cargas = estilo.nombrado(QPushButton("Cargas"), "segmento")
+        self.b_cargas.setCheckable(True)
+        self.b_cargas.setChecked(True)
         self.b_cargas.setToolTip("Mostrar las cargas de la combinación")
         self.b_cargas.toggled.connect(self._cargas)
-        self.botones_navegacion.findChild(QWidget, "grupo").layout().addWidget(self.b_cargas)
+        self.botones_navegacion.capa_grupo.addWidget(self.b_cargas)
         # Vista alámbrica del edificio (26/12/2026): mismo ajuste que Ver > Vista alámbrica.
         self.b_alambrica = self.botones_navegacion.agregar_alambrica()
         self.b_alambrica.hide()
@@ -975,22 +1015,23 @@ class Vista3D(QWidget):
         self.brujula = Brujula(self)
         # Etiqueta del diagrama: la misma etiqueta chica con borde de la vista de frente,
         # abajo a la izquierda, con la fuente de la interfaz (Idea 9).
-        self.etiqueta = QLabel(self, objectName="etiqueta_lienzo")
+        self.etiqueta = estilo.nombrado(QLabel(self), "etiqueta_lienzo")
         self.etiqueta.hide()
         # Mostrar: Físico · Analítico · Ambos, solo con el edificio y en Cálculo (Idea 10).
         self.grupo_mostrar = QWidget(self)
         m = QHBoxLayout(self.grupo_mostrar)
         m.setContentsMargins(0, 0, 0, 0)
         m.setSpacing(8)
-        m.addWidget(QLabel("Mostrar", objectName="tenue"))
-        segmentos = QWidget(objectName="grupo")
+        m.addWidget(estilo.nombrado(QLabel("Mostrar"), "tenue"))
+        segmentos = estilo.nombrado(QWidget(), "grupo")
         g = QHBoxLayout(segmentos)
         g.setContentsMargins(2, 2, 2, 2)
         g.setSpacing(2)
         grupo = QButtonGroup(self)
         self.botones_mostrar: dict[str, QPushButton] = {}
         for clave, texto in escena3d.MOSTRAR.items():
-            b = QPushButton(texto, objectName="segmento", checkable=True)
+            b = estilo.nombrado(QPushButton(texto), "segmento")
+            b.setCheckable(True)
             b.clicked.connect(lambda _=False, c=clave: self.elegir_mostrar(c))
             grupo.addButton(b)
             self.botones_mostrar[clave] = b
@@ -1039,9 +1080,8 @@ class Vista3D(QWidget):
         self.actualizar()
         if not self.edificio or self.escena is None or not self.escena.nudos:
             return
-        from ..fisico import ModeloFisico
 
-        normal = escena3d.ejes_portico(ModeloFisico.desde_json(self.sesion.fisico)).get(eje)
+        normal = escena3d.ejes_portico(self.sesion.modelo_fisico()).get(eje)
         vista = (escena3d.acimut_portico(normal), 0.0) if normal is not None else "isometrica"
         self.animar_a(self.encuadre(vista))
 
@@ -1064,7 +1104,7 @@ class Vista3D(QWidget):
         self.botones_mostrar[clave].setChecked(True)
         self.actualizar()
 
-    def resaltar(self, barras, eleccion: tuple[str, int] | None = None) -> None:
+    def resaltar(self, barras: Iterable[int], eleccion: tuple[str, int] | None = None) -> None:
         """Resalta las barras del elemento elegido del edificio y, en la vista sólida,
         su pieza (``eleccion``, ``(lista, id)``)."""
         barras = set(barras)
@@ -1120,10 +1160,9 @@ class Vista3D(QWidget):
             self._poner_etiqueta("")
             self._poner_camara()
             return
-        from ..fisico import ModeloFisico
 
         res = (s.envolvente_edificio() or s.resultado_edificio()) if self.ver_resultados else None
-        mf = ModeloFisico.desde_json(s.fisico)
+        mf = s.modelo_fisico()
         if self.eje and self.eje not in escena3d.ejes_portico(mf):
             self.eje = ""
         eje = self.eje if self.ver_resultados else ""
@@ -1147,7 +1186,7 @@ class Vista3D(QWidget):
             colores = {"cumple": estilo.OK, "no cumple": estilo.NEGATIVO}
             self.escena.colores_cajas = [
                 colores.get(self.estados(lista, i, piso)[0], estilo.TEXTO_3)
-                for lista, i, piso in escena3d.orden_piezas(ModeloFisico.desde_json(s.fisico))
+                for lista, i, piso in escena3d.orden_piezas(s.modelo_fisico())
             ]
         if res is None:
             texto = "Sin resultados: calculá con F5" if self.ver_resultados else ""
@@ -1230,8 +1269,10 @@ class Vista3D(QWidget):
     def _tamano(self) -> tuple[float, float]:
         return float(max(self.lienzo.width(), 1)), float(max(self.lienzo.height(), 1))
 
-    def encuadre(self, vista="isometrica") -> camara3d.Camara3D:
+    def encuadre(self, vista: str | tuple[float, float] = "isometrica") -> camara3d.Camara3D:
         """Cámara que muestra todo el modelo desde ``vista``."""
+        if self.escena is None:
+            raise ValueError("no hay nada dibujado que encuadrar")
         w, h = self._tamano()
         return camara_de_encuadre(self.escena, w, h, vista, self.perspectiva)
 
@@ -1247,7 +1288,9 @@ class Vista3D(QWidget):
         self.camara = camara
         self._poner_camara()
 
-    def animar_a(self, destino: camara3d.Camara3D, al_terminar=None) -> None:
+    def animar_a(
+        self, destino: camara3d.Camara3D, al_terminar: Callable[[], object] | None = None
+    ) -> None:
         """Lleva la cámara a ``destino`` con una transición corta."""
         self.detener_animacion()
         origen = self.camara
@@ -1256,14 +1299,13 @@ class Vista3D(QWidget):
             if al_terminar is not None:
                 al_terminar()
             return
-        from PySide6.QtCore import QVariantAnimation
 
         anim = QVariantAnimation(self)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setDuration(self.DURACION_MS)
 
-        def paso(t) -> None:
+        def paso(t: float) -> None:
             self.camara = camara3d.interpolar(origen, destino, float(t))
             self._poner_camara()
 
@@ -1285,7 +1327,7 @@ class Vista3D(QWidget):
             anim.finished.disconnect()
             anim.stop()
 
-    def ir_a(self, vista) -> None:
+    def ir_a(self, vista: str | tuple[float, float]) -> None:
         """Encuadra el modelo desde ``vista``: un nombre de ``camara3d.VISTAS``, un
         extremo de la brújula (``"+Z"``…) o ``(acimut, elevación)``."""
         if self.escena is None or not self.escena.nudos:
@@ -1303,7 +1345,7 @@ class Vista3D(QWidget):
         pivote = self.escena.centro if self.escena is not None and self.escena.nudos else None
         self.poner(self.camara.orientar(acimut, elevacion, pivote))
 
-    def encuadrar(self, vista=None) -> None:
+    def encuadrar(self, vista: str | tuple[float, float] | None = None) -> None:
         """Muestra todo el modelo; sin ``vista``, desde la orientación actual."""
         if self.camara is not None and vista is None:
             vista = (self.camara.acimut, self.camara.elevacion)
@@ -1333,7 +1375,7 @@ class Vista3D(QWidget):
             return None
         return np.array(picker.GetPickPosition())
 
-    def empezar_giro(self, pos: QPointF, pivote=None) -> None:
+    def empezar_giro(self, pos: QPointF, pivote: ArrayLike | None = None) -> None:
         """Empieza a girar desde ``pos``, alrededor de ``pivote`` (o del punto del modelo
         bajo el cursor; si no hay, del centro del modelo)."""
         self.detener_animacion()
@@ -1357,7 +1399,7 @@ class Vista3D(QWidget):
 
     def _marcar_pivote(self) -> None:
         """Marca el centro de giro mientras se gira."""
-        self.plotter.remove_actor("centro_giro", render=False)
+        self.plotter.remove_actor("centro_giro", render=False)  # type: ignore[arg-type]  # PyVista anota mal sus métodos con functools.wraps
         if self._pivote is not None and self._arrastre is not None:
             import pyvista as pv
 
@@ -1372,47 +1414,49 @@ class Vista3D(QWidget):
         self.plotter.render()
 
     # --- Eventos del lienzo de VTK ----------------------------------------------------
-    def eventFilter(self, objeto, evento) -> bool:
+    def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
         if objeto is not self.lienzo:
             return False
         tipo = evento.type()
-        if tipo == QEvent.MouseButtonPress:
+        # Cada tipo de evento llega con su clase de Qt; ``isinstance`` se lo dice a mypy.
+        if tipo == QEvent.Type.MouseButtonPress and isinstance(evento, QMouseEvent):
             self._presionar(evento)
-        elif tipo == QEvent.MouseMove:
+        elif tipo == QEvent.Type.MouseMove and isinstance(evento, QMouseEvent):
             self._mover(evento)
-        elif tipo == QEvent.MouseButtonRelease:
+        elif tipo == QEvent.Type.MouseButtonRelease and isinstance(evento, QMouseEvent):
             self._soltar(evento)
-        elif tipo == QEvent.MouseButtonDblClick:
-            if evento.button() == Qt.MiddleButton:
+        elif tipo == QEvent.Type.MouseButtonDblClick and isinstance(evento, QMouseEvent):
+            if evento.button() == Qt.MouseButton.MiddleButton:
                 self.encuadrar()
-        elif tipo == QEvent.Wheel:
+        elif tipo == QEvent.Type.Wheel and isinstance(evento, QWheelEvent):
             pasos = evento.angleDelta().y() / 120
             if pasos:
                 self.zoom(FACTOR_RUEDA**pasos, evento.position())
-        elif tipo == QEvent.KeyPress:
+        elif tipo == QEvent.Type.KeyPress and isinstance(evento, QKeyEvent):
             return self._tecla(evento)
-        elif tipo in (QEvent.KeyRelease, QEvent.ContextMenu):
+        elif tipo in (QEvent.Type.KeyRelease, QEvent.Type.ContextMenu):
             pass
         else:
             return False
         return True
 
-    def _presionar(self, evento) -> None:
+    def _presionar(self, evento: QMouseEvent) -> None:
         self.lienzo.setFocus()
         pos, boton = evento.position(), evento.button()
-        if boton == Qt.MiddleButton or (
-            boton == Qt.LeftButton and evento.modifiers() & Qt.ShiftModifier
+        if boton == Qt.MouseButton.MiddleButton or (
+            boton == Qt.MouseButton.LeftButton
+            and evento.modifiers() & Qt.KeyboardModifier.ShiftModifier
         ):
             self.detener_animacion()
             self._arrastre = ("desplazar", pos, pos)
-            self.lienzo.setCursor(Qt.ClosedHandCursor)
-        elif boton == Qt.RightButton:
+            self.lienzo.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif boton == Qt.MouseButton.RightButton:
             self.empezar_giro(pos)
-        elif boton == Qt.LeftButton:
+        elif boton == Qt.MouseButton.LeftButton:
             # Clic o giro: se sabe al mover más que el umbral.
             self._arrastre = ("clic", pos, pos)
 
-    def _mover(self, evento) -> None:
+    def _mover(self, evento: QMouseEvent) -> None:
         if self._arrastre is None:
             # El giro empezó en la vista de frente y sigue acá con el botón apretado.
             return
@@ -1431,31 +1475,31 @@ class Vista3D(QWidget):
             self.poner(self.camara.desplazar(d.x(), d.y()))
         self._arrastre = (modo, pos, inicio)
 
-    def _soltar(self, evento) -> None:
+    def _soltar(self, evento: QMouseEvent) -> None:
         if self._arrastre is None:
             return
         modo, _ultimo, inicio = self._arrastre
         self.terminar_arrastre()
-        if modo == "clic" and evento.button() == Qt.LeftButton:
+        if modo == "clic" and evento.button() == Qt.MouseButton.LeftButton:
             barra = self.barra_en_lienzo(inicio.x(), inicio.y())
             if self.edificio:
                 self.barra_pulsada.emit(barra)
                 return
             self.sesion.seleccionar(Seleccion("barra", barra) if barra is not None else None)
 
-    def _tecla(self, evento) -> bool:
+    def _tecla(self, evento: QKeyEvent) -> bool:
         tecla = evento.key()
-        if tecla in (Qt.Key_F, Qt.Key_Home) and not evento.modifiers():
+        if tecla in (Qt.Key.Key_F, Qt.Key.Key_Home) and not evento.modifiers():
             self.encuadrar()
-        elif tecla in (Qt.Key_Plus, Qt.Key_Equal):
+        elif tecla in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.zoom(FACTOR_RUEDA)
-        elif tecla == Qt.Key_Minus:
+        elif tecla == Qt.Key.Key_Minus:
             self.zoom(1 / FACTOR_RUEDA)
         # Las demás teclas no llegan a VTK (sus atajos, como "q", cierran o cambian el
         # dibujo); los atajos de la ventana se resuelven antes.
         return True
 
-    def resizeEvent(self, evento) -> None:
+    def resizeEvent(self, evento: QResizeEvent) -> None:
         super().resizeEvent(evento)
         self.botones_navegacion.acomodar()
         self.brujula.acomodar()
@@ -1475,7 +1519,7 @@ class Vista3D(QWidget):
         r = self.lienzo.devicePixelRatioF()
         return self.barra_en(round(x * r), round((self._tamano()[1] - y) * r))
 
-    def closeEvent(self, evento) -> None:
+    def closeEvent(self, evento: QCloseEvent) -> None:
         self.detener_animacion()
         self.plotter.close()
         super().closeEvent(evento)

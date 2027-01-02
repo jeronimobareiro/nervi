@@ -20,11 +20,20 @@ V positivos se dibujan del lado ``+y`` local.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .. import _core
-from ..envolvente import EnvolventeEdificio
+from ..envolvente import CurvaEnvolvente, EnvolventeEdificio
+
+if TYPE_CHECKING:
+    from ..fisico import ModeloFisico
+    from ..formato.modelo import Indices
+    from ..idealizacion import ModeloCalculo
+    from ..modelo import ResultadoCaso
+    from ..modelo3d import ResultadoCaso3D, Resultados3D
 
 DIAGRAMAS = {"M": "Momento", "V": "Cortante", "N": "Axil", "D": "Deformada"}
 #: lado del eje ``y`` local hacia el que se dibuja el valor positivo
@@ -217,7 +226,7 @@ def _vector_global(modelo: dict, x: float, y: float) -> np.ndarray:
     return np.array([x, 0.0, y])
 
 
-def geometria(modelo: dict, indices=None) -> Escena:
+def geometria(modelo: dict, indices: Indices | None = None) -> Escena:
     """Barras, nudos y apoyos de ``modelo.json``. ``indices`` es el
     ``formato.modelo.Indices`` del último cálculo (para ubicar resultados)."""
     nudos = {n["id"]: punto_3d(n) for n in modelo.get("nudos", [])}
@@ -283,7 +292,7 @@ def cargas(escena: Escena, modelo: dict, nombre: str) -> list[Flecha]:
             continue
         bid = b.id
 
-        def vector(qx: float, qy: float, b=b, c=c, f=f) -> np.ndarray:
+        def vector(qx: float, qy: float, b: Barra = b, c: dict = c, f: float = f) -> np.ndarray:
             if c["ejes"] == "local":
                 return (qx * b.ejes[0] + qy * b.ejes[1]) * f
             return _vector_global(modelo, qx, qy) * f
@@ -311,17 +320,17 @@ def cargas(escena: Escena, modelo: dict, nombre: str) -> list[Flecha]:
     # Las distribuidas de dos barras que llegan al mismo nudo quedan aparte (cada una
     # es parte del rótulo de su barra).
     suma: dict[tuple, list] = {}
-    for punto, v, distribuida, bid in crudas:
-        clave = (*np.round(punto / escena.tamano, 9), distribuida, bid)
+    for punto, v, distribuida, de_barra in crudas:
+        clave = (*np.round(punto / escena.tamano, 9), distribuida, de_barra)
         if clave in suma:
             suma[clave][1] = suma[clave][1] + v
         else:
-            suma[clave] = [punto, v, distribuida, bid]
+            suma[clave] = [punto, v, distribuida, de_barra]
     flechas = []
-    for punto, v, distribuida, bid in suma.values():
+    for punto, v, distribuida, de_barra in suma.values():
         valor = float(np.linalg.norm(v))
         if valor > 1e-12:
-            flechas.append(Flecha(punto, v / valor, valor, distribuida, bid))
+            flechas.append(Flecha(punto, v / valor, valor, distribuida, de_barra))
     return flechas
 
 
@@ -365,15 +374,17 @@ def ordenadas(
 
 
 def diagrama(
-    escena: Escena, resultado, clave: str, valores: bool = True, paso: float = PASO_ORDENADAS
+    escena: Escena,
+    resultado: ResultadoCaso,
+    clave: str,
+    valores: bool = True,
+    paso: float = PASO_ORDENADAS,
 ) -> None:
     """Agrega a ``escena`` el diagrama ``clave`` (``N``, ``V`` o ``M``) del
     resultado, con la misma escala para todas las barras y sus ordenadas cada ``paso``
     (en la unidad del modelo)."""
-    barras = [b for b in escena.barras if b.indice is not None]
-    maximo = max(
-        (float(np.abs(resultado.diagrama(b.indice)[clave]).max()) for b in barras), default=0.0
-    )
+    diagramas = _diagramas(escena, resultado)
+    maximo = max((float(np.abs(d[clave]).max()) for _, d in diagramas), default=0.0)
     escena.rellenos, escena.etiquetas = [], []
     ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
     if maximo <= 1e-12:
@@ -383,8 +394,7 @@ def diagrama(
     escena.escala_diagrama = largo
     lado = LADO[clave]
     rayas: list[tuple] = []
-    for b in barras:
-        d = resultado.diagrama(b.indice)
+    for b, d in diagramas:
         xs = d["x"] / max(float(d["x"][-1]), 1e-12) * b.largo
         vals = np.asarray(d[clave], dtype=float)
         eje = b.p_i + np.outer(xs, b.ejes[0])
@@ -414,26 +424,24 @@ def diagrama(
         )
 
 
-def deformada(escena: Escena, resultado) -> None:
+def _diagramas(
+    escena: Escena, resultado: ResultadoCaso
+) -> list[tuple[Barra, dict[str, np.ndarray]]]:
+    """Cada barra de ``escena`` que tiene resultado, con sus diagramas."""
+    return [(b, resultado.diagrama(b.indice)) for b in escena.barras if b.indice is not None]
+
+
+def deformada(escena: Escena, resultado: ResultadoCaso) -> None:
     """Agrega a ``escena`` la deformada amplificada de cada barra."""
-    barras = [b for b in escena.barras if b.indice is not None]
-    maximo = max(
-        (
-            float(
-                np.hypot(resultado.diagrama(b.indice)["u"], resultado.diagrama(b.indice)["v"]).max()
-            )
-            for b in barras
-        ),
-        default=0.0,
-    )
+    diagramas = _diagramas(escena, resultado)
+    maximo = max((float(np.hypot(d["u"], d["v"]).max()) for _, d in diagramas), default=0.0)
     escena.deformada = []
     if maximo <= 1e-15:
         escena.amplificacion = 0.0
         return
     amplif = ALTURA_DEFORMADA * escena.tamano / maximo
     escena.amplificacion = amplif
-    for b in barras:
-        d = resultado.diagrama(b.indice)
+    for b, d in diagramas:
         xs = d["x"] / max(float(d["x"][-1]), 1e-12) * b.largo
         puntos = (
             b.p_i + np.outer(xs + d["u"] * amplif, b.ejes[0]) + np.outer(d["v"] * amplif, b.ejes[1])
@@ -443,8 +451,8 @@ def deformada(escena: Escena, resultado) -> None:
 
 def armar(
     modelo: dict,
-    resultado=None,
-    indices=None,
+    resultado: ResultadoCaso | None = None,
+    indices: Indices | None = None,
     clave: str = "M",
     nombre: str = "",
     valores: bool = True,
@@ -477,7 +485,7 @@ ESFUERZO_PLANO = {"xy": ESFUERZO_3D, "xz": {"M": "My", "V": "Vz", "N": "N"}}
 MAX_ROTULOS = 300
 #: Elementos del edificio cuyos diagramas llevan rótulos (los demás quedan sin
 #: números para que se lean): momento y cortante en vigas, axil en columnas y muros.
-ROTULOS_EN = {
+ROTULOS_EN: dict[str, dict[str, tuple[str, ...]]] = {
     "xy": {"M": ("vigas",), "V": ("vigas",), "N": ("columnas", "muros")},
     "xz": {"M": ("columnas", "muros"), "V": ("columnas", "muros"), "N": ("columnas", "muros")},
     "portico": {"M": ("vigas", "columnas"), "V": ("vigas",), "N": ("columnas", "muros")},
@@ -495,7 +503,7 @@ def cajas(a: np.ndarray, b: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndar
     return np.stack([a + e for e in esquinas] + [b + e for e in esquinas], axis=1)
 
 
-def orden_piezas(mf) -> list[tuple[str, int, int]]:
+def orden_piezas(mf: ModeloFisico) -> list[tuple[str, int, int]]:
     """``(lista, id, piso)`` de cada caja de :func:`piezas_edificio`, en su orden: un
     tramo de columna por caja (``piso`` es el de su cabeza), las vigas (su piso) y los
     muros (el de su cabeza)."""
@@ -531,7 +539,7 @@ class Piezas:
     aristas_losas: list[np.ndarray]
 
 
-def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
+def piezas_edificio(mf: ModeloFisico) -> tuple[np.ndarray, list[np.ndarray]]:
     """Cajas de columnas, vigas y muros y contornos de las losas de ``mf``
     (:class:`nervi.fisico.ModeloFisico`), en su unidad de longitud. Las columnas
     circulares se dibujan como un prisma de lado ``d``; la viga cuelga de su nivel."""
@@ -539,7 +547,7 @@ def piezas_edificio(mf) -> tuple[np.ndarray, list[np.ndarray]]:
     return todo.cajas, todo.losas
 
 
-def piezas(mf) -> Piezas:
+def piezas(mf: ModeloFisico) -> Piezas:
     """Lo de :func:`piezas_edificio` más el material, el espesor de las losas y el
     elemento del que sale cada pieza, para la vista sólida."""
     from ..reparto import A_METROS
@@ -552,7 +560,7 @@ def piezas(mf) -> Piezas:
     def tipo(el: dict) -> str:
         return tipos.get(el.get("material"), "hormigon")
 
-    def bh(sid):
+    def bh(sid: int) -> tuple[float, float]:
         s = secs[sid]
         return (s["d"], s["d"]) if s["forma"] == "circular" else (s["b"], s["h"])
 
@@ -602,7 +610,7 @@ def piezas(mf) -> Piezas:
             a, b = np.column_stack([p1, zc]), np.column_stack([p2, zc])
         partes.append(cajas(a, b, u, v))
 
-    def a_3d(contorno, z: float) -> np.ndarray:
+    def a_3d(contorno: ArrayLike, z: float) -> np.ndarray:
         c = np.asarray(contorno, dtype=float).reshape(-1, 2)
         return np.column_stack([c, np.full(len(c), z)])
 
@@ -646,7 +654,7 @@ def piezas(mf) -> Piezas:
     )
 
 
-def contornos_huecos(mf) -> list[np.ndarray]:
+def contornos_huecos(mf: ModeloFisico) -> list[np.ndarray]:
     """Contorno cerrado de cada hueco (#148), a la altura de su piso."""
     nivel = {p["id"]: p["nivel"] for p in mf.lista("pisos")}
     salida = []
@@ -657,7 +665,12 @@ def contornos_huecos(mf) -> list[np.ndarray]:
     return salida
 
 
-def edificio(mc, mf=None, resultados=None, mostrar: str = "ambos") -> Escena:
+def edificio(
+    mc: ModeloCalculo,
+    mf: ModeloFisico | None = None,
+    resultados: Resultados3D | None = None,
+    mostrar: str = "ambos",
+) -> Escena:
     """Escena del edificio: el modelo de cálculo generado ``mc``
     (:class:`nervi.idealizacion.ModeloCalculo`) con sus brazos rígidos, diafragmas y
     empotramientos, y las piezas de ``mf`` según ``mostrar`` (:data:`MOSTRAR`). Con
@@ -712,7 +725,9 @@ def _por_barra(barra: np.ndarray) -> list[int]:
     return (np.flatnonzero(np.diff(barra)) + 1).tolist()
 
 
-def _estaciones(escena: Escena, mc, resultado) -> tuple[dict, np.ndarray, np.ndarray]:
+def _estaciones(
+    escena: Escena, mc: ModeloCalculo, resultado: ResultadoCaso3D | CurvaEnvolvente
+) -> tuple[dict, np.ndarray, np.ndarray]:
     """Diagramas de todas las barras, el punto de cada estación sobre el eje y los
     ejes locales de su barra (``(n, 3, 3)``). Las estaciones están en la parte
     flexible: se corren el brazo rígido del extremo ``i``."""
@@ -771,8 +786,8 @@ def _direcciones(
 
 def diagrama_edificio(
     escena: Escena,
-    mc,
-    resultado,
+    mc: ModeloCalculo,
+    resultado: ResultadoCaso3D | EnvolventeEdificio,
     clave: str,
     valores: bool = True,
     plano: str = "xy",
@@ -793,7 +808,9 @@ def diagrama_edificio(
     paso = _paso(mc.longitud)
     ordenadas(escena, *(np.zeros((0, 3)),) * 2, *(np.zeros(0),) * 3, paso)
     env = resultado if isinstance(resultado, EnvolventeEdificio) else None
-    d, eje, ejes = _estaciones(escena, mc, resultado if env is None else env.maxima)
+    d, eje, ejes = _estaciones(
+        escena, mc, resultado.maxima if isinstance(resultado, EnvolventeEdificio) else resultado
+    )
     vals, direccion = _direcciones(d, ejes, clave, plano, normal)
     otros = vals
     if env is not None:
@@ -849,21 +866,25 @@ def diagrama_edificio(
         if mc.origenes[int(b)].lista not in rotuladas:
             continue
         ultimo = len(idx) - 1
-        puntos = {(curva, k) for curva in (0, 1) for k in (0, ultimo)}
+        puntos = {(cual, k) for cual in (0, 1) for k in (0, ultimo)}
         puntos |= {(0, int(np.argmax(vals[idx]))), (1, int(np.argmin(otros[idx])))}
         vistos = set()
-        for curva, k in sorted(puntos):
-            g = idx[k]
-            v = float((vals, otros)[curva][g])
+        for cual, k in sorted(puntos):
+            pos = int(idx[k])
+            valor = float((vals, otros)[cual][pos])
             # La misma curva (un solo resultado) se rotula una vez; en una envolvente, cada
             # curva lleva los valores de su signo.
-            if abs(v) < 0.05 * maximo or (k, v) in vistos or (env and (v > 0) == bool(curva)):
+            if (
+                abs(valor) < 0.05 * maximo
+                or (k, valor) in vistos
+                or (env and (valor > 0) == bool(cual))
+            ):
                 continue
-            vistos.add((k, v))
-            escena.etiquetas.append(Etiqueta(eje[g] + direccion[g] * v * largo, v))
+            vistos.add((k, valor))
+            escena.etiquetas.append(Etiqueta(eje[pos] + direccion[pos] * valor * largo, valor))
 
 
-def ejes_portico(mf) -> dict[str, np.ndarray]:
+def ejes_portico(mf: ModeloFisico) -> dict[str, np.ndarray]:
     """Los pórticos que se pueden mirar de frente: uno por eje de proyecto, con su
     nombre y la normal horizontal unitaria de su plano."""
     salida = {}
@@ -882,7 +903,7 @@ def acimut_portico(normal: np.ndarray) -> float:
     return (a + 90.0) % 180.0 - 90.0
 
 
-def portico(escena: Escena, mc, mf, nombre: str) -> np.ndarray | None:
+def portico(escena: Escena, mc: ModeloCalculo, mf: ModeloFisico, nombre: str) -> np.ndarray | None:
     """Deja en ``escena`` solo el pórtico del eje ``nombre``: las barras con los dos
     extremos en el plano vertical del eje, sus nudos y apoyos, sus brazos rígidos y las
     piezas del edificio de las que salen. Devuelve la normal del plano, o ``None`` si
@@ -921,7 +942,7 @@ def portico(escena: Escena, mc, mf, nombre: str) -> np.ndarray | None:
     return normal
 
 
-def deformada_edificio(escena: Escena, mc, resultado) -> None:
+def deformada_edificio(escena: Escena, mc: ModeloCalculo, resultado: ResultadoCaso3D) -> None:
     """Agrega a ``escena`` la deformada amplificada de todas las barras del edificio
     (desplazamientos locales ``u, v, w`` de cada estación)."""
     escena.deformada = []
@@ -942,10 +963,10 @@ def deformada_edificio(escena: Escena, mc, resultado) -> None:
 
 
 def armar_edificio(
-    mc,
-    mf=None,
-    resultados=None,
-    resultado=None,
+    mc: ModeloCalculo,
+    mf: ModeloFisico | None = None,
+    resultados: Resultados3D | None = None,
+    resultado: ResultadoCaso3D | EnvolventeEdificio | None = None,
     clave: str = "M",
     mostrar: str = "ambos",
     valores: bool = True,

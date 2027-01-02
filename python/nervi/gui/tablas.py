@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 import numpy as np
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -151,18 +151,20 @@ class TablaModelo(QAbstractTableModel):
     def _filas(self) -> list[dict]:
         return self.sesion.modelo.get(self.lista, [])
 
-    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self._filas())
 
-    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.columnas)
 
-    def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
-        if rol == Qt.DisplayRole and orientacion == Qt.Horizontal:
+    def headerData(
+        self, seccion: int, orientacion: Qt.Orientation, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
+        if rol == Qt.ItemDataRole.DisplayRole and orientacion == Qt.Orientation.Horizontal:
             return self.columnas[seccion].titulo
         return None
 
-    def _valor(self, fila: dict, col: Columna):
+    def _valor(self, fila: dict, col: Columna) -> object:
         if self.lista == "cargas_barra" and col.clave in _COLUMNAS_CARGA:
             clave = _clave_carga(fila, col.clave)
             if clave is None or (clave == "b" and "b" not in fila):
@@ -176,42 +178,49 @@ class TablaModelo(QAbstractTableModel):
             return ", ".join(f"{k}={v:g}" for k, v in fila.get("factores", {}).items())
         return fila.get(col.clave, 0.0 if col.tipo == "num" else "")
 
-    def data(self, indice: QModelIndex, rol=Qt.DisplayRole):
+    def data(
+        self, indice: QModelIndex | QPersistentModelIndex, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
         if not indice.isValid():
             return None
         fila, col = self._filas()[indice.row()], self.columnas[indice.column()]
         valor = self._valor(fila, col)
         if col.tipo == "bool":
-            if rol == Qt.CheckStateRole:
-                return Qt.Checked if valor else Qt.Unchecked
+            if rol == Qt.ItemDataRole.CheckStateRole:
+                return Qt.CheckState.Checked if valor else Qt.CheckState.Unchecked
             return None
-        if rol in (Qt.DisplayRole, Qt.EditRole):
+        if rol in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
             if valor is None:
-                return "" if rol == Qt.DisplayRole else None
-            if col.tipo == "num" and rol == Qt.DisplayRole:
+                return "" if rol == Qt.ItemDataRole.DisplayRole else None
+            if col.tipo == "num" and rol == Qt.ItemDataRole.DisplayRole:
                 return f"{valor:.6g}"
             return valor
-        if rol == Qt.TextAlignmentRole and col.tipo in ("num", "id"):
-            return int(Qt.AlignRight | Qt.AlignVCenter)
-        if rol == Qt.ForegroundRole and valor is None:
+        if rol == Qt.ItemDataRole.TextAlignmentRole and col.tipo in ("num", "id"):
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == Qt.ItemDataRole.ForegroundRole and valor is None:
             return QColor(estilo.TEXTO_3)
         return None
 
-    def flags(self, indice: QModelIndex):
-        base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+    def flags(self, indice: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
+        base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         col = self.columnas[indice.column()]
         fila = self._filas()[indice.row()]
         if col.tipo == "bool":
-            return base | Qt.ItemIsUserCheckable
+            return base | Qt.ItemFlag.ItemIsUserCheckable
         if (
             self.lista == "cargas_barra"
             and col.clave in _COLUMNAS_CARGA
             and _clave_carga(fila, col.clave) is None
         ):
             return base
-        return base | Qt.ItemIsEditable
+        return base | Qt.ItemFlag.ItemIsEditable
 
-    def setData(self, indice: QModelIndex, valor, rol=Qt.EditRole) -> bool:
+    def setData(
+        self,
+        indice: QModelIndex | QPersistentModelIndex,
+        valor: object,
+        rol: int = Qt.ItemDataRole.EditRole,
+    ) -> bool:
         if not indice.isValid():
             return False
         col = self.columnas[indice.column()]
@@ -233,6 +242,8 @@ class TablaModelo(QAbstractTableModel):
         if clave_carga is not None:
             fila[clave_carga] = convertido
         elif self.lista == "cargas_barra" and col.clave == "tipo":
+            if not isinstance(convertido, str):
+                raise TypeError("el tipo de carga tiene que ser un texto")
             _cambiar_tipo_carga(fila, convertido)
         elif col.tipo == "lib":
             if convertido == _LIB[""]:
@@ -245,9 +256,13 @@ class TablaModelo(QAbstractTableModel):
         return True
 
     @staticmethod
-    def _convertir(col: Columna, valor, rol):
+    def _convertir(col: Columna, valor: object, rol: int) -> object:
         if col.tipo == "bool":
-            return (valor == Qt.Checked.value) or (valor == Qt.Checked) or valor is True
+            return (
+                (valor == Qt.CheckState.Checked.value)
+                or (valor == Qt.CheckState.Checked)
+                or valor is True
+            )
         if col.tipo == "id":
             v = int(str(valor).strip())
             if v < 1:
@@ -337,8 +352,8 @@ class EditorLista(QWidget):
         self.tabla = QTableView()
         self.tabla.setModel(self.modelo)
         self.tabla.verticalHeader().hide()
-        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tabla.setSelectionBehavior(QTableView.SelectRows)
+        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabla.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.tabla.setAlternatingRowColors(False)
         self.tabla.clicked.connect(self._fila_elegida)
         agregar, eliminar = QPushButton("Agregar"), QPushButton("Eliminar")
@@ -418,14 +433,16 @@ class TablaResultados(QAbstractTableModel):
                         self._filas.append((f"N{n['id']}", datos[k]))
         self.endResetModel()
 
-    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self._filas)
 
-    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else 1 + len(self.TIPOS[self.tipo][1])
 
-    def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
-        if rol != Qt.DisplayRole or orientacion != Qt.Horizontal:
+    def headerData(
+        self, seccion: int, orientacion: Qt.Orientation, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
+        if rol != Qt.ItemDataRole.DisplayRole or orientacion != Qt.Orientation.Horizontal:
             return None
         cab, cols = self.TIPOS[self.tipo]
         if seccion == 0:
@@ -433,20 +450,22 @@ class TablaResultados(QAbstractTableModel):
         u = self.sesion.modelo["unidades"]
         return cols[seccion - 1].format(f=u["fuerza"], l=u["longitud"])
 
-    def data(self, indice: QModelIndex, rol=Qt.DisplayRole):
+    def data(
+        self, indice: QModelIndex | QPersistentModelIndex, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
         if not indice.isValid():
             return None
         nombre, valores = self._filas[indice.row()]
         c = indice.column()
-        if rol == Qt.DisplayRole:
+        if rol == Qt.ItemDataRole.DisplayRole:
             if c == 0:
                 return nombre
             v = float(valores[c - 1])
             texto = f"{v:.6g}" if self.tipo == "desplazamientos" else f"{v:.2f}"
             return texto.replace("-", "−")
-        if rol == Qt.TextAlignmentRole and c > 0:
-            return int(Qt.AlignRight | Qt.AlignVCenter)
-        if rol == Qt.ForegroundRole and c > 0:
+        if rol == Qt.ItemDataRole.TextAlignmentRole and c > 0:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == Qt.ItemDataRole.ForegroundRole and c > 0:
             v = float(valores[c - 1])
             if abs(v) < 1e-12:
                 return QColor(estilo.TEXTO_3)
@@ -458,6 +477,6 @@ def vista_tabla(modelo: QAbstractTableModel) -> QTableView:
     t = QTableView()
     t.setModel(modelo)
     t.verticalHeader().hide()
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-    t.setSelectionBehavior(QTableView.SelectRows)
+    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    t.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
     return t

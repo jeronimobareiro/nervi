@@ -31,9 +31,10 @@ axil, desnivel y altura de apoyo, la sección libre dibujada y los otros materia
 from __future__ import annotations
 
 import copy
+from functools import partial
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -244,7 +245,7 @@ class SelectorFijo(QWidget):
         super().__init__()
         self.fijo = "centro"
         self.setFixedSize(self.LADO, self.LADO)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Clic en un punto de la sección: centro, centro de una cara o esquina")
 
     def poner(self, fijo: str) -> None:
@@ -256,9 +257,9 @@ class SelectorFijo(QWidget):
         m, s = 18.0, self.LADO - 36.0
         return {k: QPointF(m + s / 2 * (1 + u), m + s / 2 * (1 - v)) for k, (u, v) in FIJOS.items()}
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         m, s = 18.0, self.LADO - 36.0
         p.setPen(QPen(QColor(estilo.ESTRUCTURA), 1.6))
         p.setBrush(QColor(estilo.FONDO))
@@ -268,7 +269,7 @@ class SelectorFijo(QWidget):
                 p.setPen(QPen(QColor(estilo.ACENTO), 1.5))
                 p.setBrush(QColor(estilo.ACENTO_SUAVE))
                 p.drawEllipse(q, 8, 8)
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(estilo.ACENTO))
                 p.drawEllipse(q, 4, 4)
             else:
@@ -276,7 +277,7 @@ class SelectorFijo(QWidget):
                 p.setBrush(QColor(estilo.PANEL))
                 p.drawEllipse(q, 4, 4)
 
-    def mousePressEvent(self, evento) -> None:
+    def mousePressEvent(self, evento: QMouseEvent) -> None:
         pos = evento.position()
         k, q = min(
             self._puntos().items(),
@@ -299,10 +300,10 @@ class Alzado(QWidget):
         self.elegido: int | None = None
         self.setMinimumSize(240, 380)
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         d = self.datos
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(estilo.PANEL))
         pisos = {q["id"]: q for q in d.pisos}
         orden = [d.columna["desde"], *d.entrepisos()]
@@ -325,13 +326,15 @@ class Alzado(QWidget):
         # Niveles: línea de trazos de lado a lado con nombre y cota.
         for q, z in zip(orden, niveles, strict=True):
             y = y_de(z)
-            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DashLine))
+            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(12, y), QPointF(self.width() - 12, y))
             p.setPen(QColor(estilo.TEXTO_2))
             r = QRectF(self.width() - 150, y - 16, 138, 14)
-            p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, pisos[q]["nombre"])
+            p.drawText(
+                r, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, pisos[q]["nombre"]
+            )
             r = QRectF(self.width() - 150, y + 1, 138, 14)
-            p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, _nivel(z))
+            p.drawText(r, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, _nivel(z))
         # Tramos: rectángulo con ancho proporcional y la sección escrita vertical.
         for k, q in enumerate(d.entrepisos()):
             f = d.formas[q]
@@ -352,7 +355,7 @@ class Alzado(QWidget):
                 if f["forma"] == "circular"
                 else f"{_medida(f['x'])}×{_medida(f['y'])}"
             )
-            p.drawText(QRectF(-60, -8, 120, 16), Qt.AlignCenter, texto)
+            p.drawText(QRectF(-60, -8, 120, 16), Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
             # Altura del entrepiso, a la izquierda.
             p.setPen(QPen(QColor(estilo.TEXTO_3), 1))
@@ -363,7 +366,7 @@ class Alzado(QWidget):
             p.rotate(-90)
             p.setPen(QColor(estilo.TEXTO_2))
             h = niveles[k + 1] - niveles[k]
-            p.drawText(QRectF(-40, -8, 80, 16), Qt.AlignCenter, f"{h:.2f}")
+            p.drawText(QRectF(-40, -8, 80, 16), Qt.AlignmentFlag.AlignCenter, f"{h:.2f}")
             p.restore()
         self._apoyo(p, cx, y_de(z0))
         # Articulaciones (U5): rótula hueca dentro de la columna, junto al extremo.
@@ -383,7 +386,7 @@ class Alzado(QWidget):
             return
         tipo = d.columna.get("apoyo", "empotrado")
         p.setPen(QPen(QColor(estilo.ESTRUCTURA), 1.4))
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         if tipo == "articulado":
             p.drawPolygon(
                 QPolygonF([QPointF(cx, y), QPointF(cx - 9, y + 12), QPointF(cx + 9, y + 12)])
@@ -406,9 +409,11 @@ class Alzado(QWidget):
         angulo = d.columna.get("angulo") or 0.0
         p.setPen(QColor(estilo.TEXTO_3))
         texto = f"PLANTA · ÁNGULO {angulo:g}°"
-        p.drawText(QRectF(r.left(), r.top(), r.width() * 0.55, 18), Qt.AlignLeft, texto)
+        p.drawText(
+            QRectF(r.left(), r.top(), r.width() * 0.55, 18), Qt.AlignmentFlag.AlignLeft, texto
+        )
         centro = QPointF(r.left() + r.width() * 0.72, r.center().y())
-        p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DashDotLine))
+        p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.PenStyle.DashDotLine))
         p.drawLine(QPointF(centro.x() - 32, centro.y()), QPointF(centro.x() + 32, centro.y()))
         p.drawLine(QPointF(centro.x(), centro.y() - 32), QPointF(centro.x(), centro.y() + 32))
         f = d.formas[self.elegido] if self.elegido in d.formas else d.formas[d.entrepisos()[-1]]
@@ -464,7 +469,7 @@ class DialogoColumna(QDialog):
         self.alzado = Alzado(self.datos)
         der = QVBoxLayout()
         der.setSpacing(6)
-        der.addWidget(QLabel("ALZADO", objectName="seccion"))
+        der.addWidget(estilo.nombrado(QLabel("ALZADO"), "seccion"))
         der.addWidget(self.alzado, 1)
         cuerpo.addLayout(der, 3)
         raiz.addLayout(cuerpo, 1)
@@ -474,21 +479,21 @@ class DialogoColumna(QDialog):
 
     # -- armado -------------------------------------------------------------------
     def _cabecera(self) -> QWidget:
-        cab = QWidget(objectName="barra")
-        cab.setAttribute(Qt.WA_StyledBackground)
+        cab = estilo.nombrado(QWidget(), "barra")
+        cab.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cab)
         c.setContentsMargins(16, 10, 16, 10)
         icono = QLabel()
         icono.setPixmap(iconos.pixmap("columnas", estilo.ACENTO, 20, self.devicePixelRatioF()))
         c.addWidget(icono)
-        c.addWidget(QLabel("Columna", objectName="titulo"))
+        c.addWidget(estilo.nombrado(QLabel("Columna"), "titulo"))
         self.nombre = QLineEdit(self.datos.columna.get("nombre", ""))
         self.nombre.setPlaceholderText(f"C{self.datos.id}")
         self.nombre.setMaximumWidth(120)
         self.nombre.textChanged.connect(self._nombre)
         c.addWidget(self.nombre)
         x, y = self.datos.columna["punto"]
-        lugar = QLabel(f"x {x:g} · y {y:g} {self.datos.mf.longitud}", objectName="etiqueta")
+        lugar = estilo.nombrado(QLabel(f"x {x:g} · y {y:g} {self.datos.mf.longitud}"), "etiqueta")
         c.addWidget(lugar)
         c.addStretch()
         return cab
@@ -537,21 +542,22 @@ class DialogoColumna(QDialog):
         self._form_ubicacion = f
         capa.addWidget(_caja("Ubicación", f))
 
-        f = QVBoxLayout()
-        f.setSpacing(8)
-        grupo = QWidget(objectName="grupo")
+        capa_vinculo = QVBoxLayout()
+        capa_vinculo.setSpacing(8)
+        grupo = estilo.nombrado(QWidget(), "grupo")
         g = QHBoxLayout(grupo)
         g.setContentsMargins(2, 2, 2, 2)
         g.setSpacing(2)
         self.vinculos: dict[str, QPushButton] = {}
         for valor, nombre, icono in VINCULOS:
-            b = QPushButton(nombre, objectName="segmento", checkable=True)
+            b = estilo.nombrado(QPushButton(nombre), "segmento")
+            b.setCheckable(True)
             b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
             b.setAutoExclusive(True)
             b.clicked.connect(lambda _=False, v=valor: self._vinculo(v))
             g.addWidget(b)
             self.vinculos[valor] = b
-        f.addWidget(grupo)
+        capa_vinculo.addWidget(grupo)
         self.resortes_caja = QWidget()
         rg = QGridLayout(self.resortes_caja)
         rg.setContentsMargins(0, 0, 0, 0)
@@ -565,11 +571,11 @@ class DialogoColumna(QDialog):
             rg.addWidget(QLabel(nombre), k // 2, (k % 2) * 2)
             rg.addWidget(s, k // 2, (k % 2) * 2 + 1)
             self.resortes.append(s)
-        f.addWidget(self.resortes_caja)
-        self.lbl_vinculo = QLabel(objectName="tenue")
+        capa_vinculo.addWidget(self.resortes_caja)
+        self.lbl_vinculo = estilo.nombrado(QLabel(), "tenue")
         self.lbl_vinculo.setWordWrap(True)
-        f.addWidget(self.lbl_vinculo)
-        capa.addWidget(_caja("Vínculo en la base", f))
+        capa_vinculo.addWidget(self.lbl_vinculo)
+        capa.addWidget(_caja("Vínculo en la base", capa_vinculo))
 
         # Extremos (U5): continuo o articulado en la base y en la cabeza.
         f = QFormLayout()
@@ -577,7 +583,7 @@ class DialogoColumna(QDialog):
         f.setVerticalSpacing(8)
         self.extremos: dict[str, dict[bool, QPushButton]] = {}
         for clave, nombre, iconos_ in EXTREMOS_COLUMNA:
-            grupo = QWidget(objectName="grupo")
+            grupo = estilo.nombrado(QWidget(), "grupo")
             g = QHBoxLayout(grupo)
             g.setContentsMargins(2, 2, 2, 2)
             g.setSpacing(2)
@@ -586,7 +592,8 @@ class DialogoColumna(QDialog):
                 (False, "Continua", iconos_[0]),
                 (True, "Articulada", iconos_[1]),
             ):
-                b = QPushButton(texto, objectName="segmento", checkable=True)
+                b = estilo.nombrado(QPushButton(texto), "segmento")
+                b.setCheckable(True)
                 b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
                 b.setAutoExclusive(True)
                 b.clicked.connect(lambda _=False, c=clave, a=articulada: self._extremo(c, a))
@@ -624,10 +631,12 @@ class DialogoColumna(QDialog):
                 self.material.addItem(f"{m['nombre']} · f'c {m['fc']:g} MPa", m["id"])
         self.material.currentIndexChanged.connect(self._material)
         f.addRow("Hormigón", self.material)
-        nota = QLabel(
-            "Los valores en gris vienen de los datos generales de la obra. Al escribir "
-            "uno, queda propio de esta columna.",
-            objectName="tenue",
+        nota = estilo.nombrado(
+            QLabel(
+                "Los valores en gris vienen de los datos generales de la obra. Al escribir "
+                "uno, queda propio de esta columna."
+            ),
+            "tenue",
         )
         nota.setWordWrap(True)
         f.addRow(nota)
@@ -643,11 +652,13 @@ class DialogoColumna(QDialog):
         self.tabla = QTableWidget(0, 2)
         self.tabla.setHorizontalHeaderLabels(["Tramo", "Sección"])
         self.tabla.verticalHeader().hide()
-        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.tabla.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tabla.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabla.itemSelectionChanged.connect(self._tramo_elegido)
         caja.addWidget(self.tabla)
         self.igual = QPushButton("Igual en todos")
@@ -663,7 +674,7 @@ class DialogoColumna(QDialog):
         f = QFormLayout()
         f.setHorizontalSpacing(14)
         f.setVerticalSpacing(8)
-        grupo = QWidget(objectName="grupo")
+        grupo = estilo.nombrado(QWidget(), "grupo")
         g = QHBoxLayout(grupo)
         g.setContentsMargins(2, 2, 2, 2)
         g.setSpacing(2)
@@ -672,7 +683,8 @@ class DialogoColumna(QDialog):
             ("rectangular", "Rectangular", "seccion_rectangular"),
             ("circular", "Circular", "seccion_circular"),
         ):
-            b = QPushButton(nombre, objectName="segmento", checkable=True)
+            b = estilo.nombrado(QPushButton(nombre), "segmento")
+            b.setCheckable(True)
             b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
             b.setAutoExclusive(True)
             b.clicked.connect(lambda _=False, v=valor: self._forma(v))
@@ -692,8 +704,8 @@ class DialogoColumna(QDialog):
         return capa
 
     def _pie(self, mf: ModeloFisico) -> QWidget:
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         p = QHBoxLayout(pie)
         p.setContentsMargins(16, 10, 16, 10)
         self.copiar = QPushButton("Copiar de…")
@@ -707,21 +719,21 @@ class DialogoColumna(QDialog):
                 f"{c.get('nombre') or 'C' + str(c['id'])} · "
                 f"{nombres[c['desde']]} → {nombres[c['hasta']]}"
             )
-            menu.addAction(texto, lambda i=c["id"]: self.copiar_de(i))
+            menu.addAction(texto, partial(self.copiar_de, c["id"]))
         self.copiar.setMenu(menu)
         self.copiar.setEnabled(not menu.isEmpty())
         p.addWidget(self.copiar)
         p.addWidget(
-            QLabel(
-                "Enter acepta · Esc cancela · Ctrl+Z deshace la columna entera", objectName="tenue"
+            estilo.nombrado(
+                QLabel("Enter acepta · Esc cancela · Ctrl+Z deshace la columna entera"), "tenue"
             )
         )
         p.addStretch()
-        self.lbl_error = QLabel(objectName="aviso")
+        self.lbl_error = estilo.nombrado(QLabel(), "aviso")
         self.lbl_error.hide()
         p.addWidget(self.lbl_error)
-        cancelar = QPushButton("Cancelar", objectName="fantasma")
-        self.aceptar = QPushButton("Aceptar", objectName="primario")
+        cancelar = estilo.nombrado(QPushButton("Cancelar"), "fantasma")
+        self.aceptar = estilo.nombrado(QPushButton("Aceptar"), "primario")
         self.aceptar.setDefault(True)
         cancelar.clicked.connect(self.reject)
         self.aceptar.clicked.connect(self.aplicar)
@@ -772,7 +784,7 @@ class DialogoColumna(QDialog):
             tramo = QTableWidgetItem(
                 f"{q['nombre']}\n{_nivel(abajo[piso]['nivel'])} → {_nivel(q['nivel'])}"
             )
-            tramo.setData(Qt.UserRole, piso)
+            tramo.setData(Qt.ItemDataRole.UserRole, piso)
             self.tabla.setItem(k, 0, tramo)
             f = self.datos.formas[piso]
             sec = QTableWidgetItem(texto_forma(f))
@@ -791,7 +803,7 @@ class DialogoColumna(QDialog):
         filas = self.tabla.selectionModel().selectedRows() if self.tabla.rowCount() else []
         if not filas:
             return None
-        return self.tabla.item(filas[0].row(), 0).data(Qt.UserRole)
+        return estilo.celda(self.tabla, filas[0].row(), 0).data(Qt.ItemDataRole.UserRole)
 
     def _vinculo_visible(self) -> None:
         en_base = self.datos.columna["desde"] == self.datos.pisos[0]["id"]
@@ -915,7 +927,10 @@ class DialogoColumna(QDialog):
         if piso is None:
             return
         nombre = next(q["nombre"] for q in self.datos.pisos if q["id"] == piso)
-        self.caja_tramo.findChild(QLabel, "seccion").setText(f"TRAMO ELEGIDO · {nombre.upper()}")
+        titulo = self.caja_tramo.findChild(QLabel, "seccion")
+        if titulo is None:
+            raise LookupError("la caja del tramo no tiene título")
+        titulo.setText(f"TRAMO ELEGIDO · {nombre.upper()}")
         f = self.datos.formas[piso]
         self._llenando = True
         self.formas[f["forma"]].setChecked(True)
@@ -952,11 +967,11 @@ class DialogoColumna(QDialog):
 
     def _actualizar_fila(self, piso: int) -> None:
         for k in range(self.tabla.rowCount()):
-            if self.tabla.item(k, 0).data(Qt.UserRole) == piso:
+            if estilo.celda(self.tabla, k, 0).data(Qt.ItemDataRole.UserRole) == piso:
                 f = self.datos.formas[piso]
-                self.tabla.item(k, 1).setText(texto_forma(f))
+                estilo.celda(self.tabla, k, 1).setText(texto_forma(f))
                 clave = "seccion_circular" if f["forma"] == "circular" else "seccion_rectangular"
-                self.tabla.item(k, 1).setIcon(
+                estilo.celda(self.tabla, k, 1).setIcon(
                     iconos.qicon(clave, estilo.actual, 16, self.devicePixelRatioF())
                 )
         self.alzado.update()
@@ -996,7 +1011,7 @@ class DialogoColumna(QDialog):
 
 def abrir(estado: EstadoEdificio, id: int, parent: QWidget | None = None) -> bool:
     """Abre la ventana *Columna* de la columna ``id``; ``True`` si se aceptó."""
-    return DialogoColumna(estado, id, parent).exec() == QDialog.Accepted
+    return DialogoColumna(estado, id, parent).exec() == QDialog.DialogCode.Accepted
 
 
 __all__ = ["DatosColumna", "DialogoColumna", "abrir"]

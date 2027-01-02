@@ -26,10 +26,12 @@ Ver ``docs/diseno-interfaz.md`` §Barra de título.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QToolButton, QWidget
 
 from . import ajustes, estilo, iconos
@@ -59,7 +61,8 @@ class BotonesVentana(QWidget):
     """*Minimizar*, *Maximizar* (o *Restaurar*) y *Cerrar*, con el estilo del tema."""
 
     def __init__(self, ventana: QMainWindow) -> None:
-        super().__init__(objectName="botones_ventana")
+        super().__init__()
+        self.setObjectName("botones_ventana")
         self.ventana = ventana
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 0, 0, 0)
@@ -72,13 +75,15 @@ class BotonesVentana(QWidget):
         ventana.installEventFilter(self)
         self.actualizar_iconos()
 
-    def _boton(self, ayuda: str, funcion, nombre: str = "boton_ventana") -> QToolButton:
-        b = QToolButton(objectName=nombre)
+    def _boton(
+        self, ayuda: str, funcion: Callable[[], object], nombre: str = "boton_ventana"
+    ) -> QToolButton:
+        b = estilo.nombrado(QToolButton(), nombre)
         b.setToolTip(ayuda)
         b.setAccessibleName(ayuda)
         b.setFixedSize(ANCHO_BOTON, ALTO_BARRA)
         b.setIconSize(QSize(LADO_ICONO, LADO_ICONO))
-        b.setFocusPolicy(Qt.NoFocus)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         b.setAutoRaise(True)
         b.clicked.connect(funcion)
         return b
@@ -101,7 +106,7 @@ class BotonesVentana(QWidget):
         # Cerrar: con el cursor encima va en blanco sobre el rojo de cerrar.
         cerrar = iconos.qicon("cerrar", t, LADO_ICONO, escala)
         blanco = iconos.pixmap("cerrar", t.sobre_cerrar_ventana, LADO_ICONO, escala)
-        cerrar.addPixmap(blanco, QIcon.Active, QIcon.Off)
+        cerrar.addPixmap(blanco, QIcon.Mode.Active, QIcon.State.Off)
         self.b_cerrar.setIcon(cerrar)
 
     def marcar_encima(self, boton: QToolButton | None) -> None:
@@ -115,14 +120,14 @@ class BotonesVentana(QWidget):
                 b.style().polish(b)
 
     def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
-        if objeto is self.ventana and evento.type() == QEvent.WindowStateChange:
+        if objeto is self.ventana and evento.type() == QEvent.Type.WindowStateChange:
             self.actualizar_iconos()
         return False
 
 
 def separador() -> QFrame:
     """Línea vertical que separa Calcular de los botones de la ventana."""
-    linea = QFrame(objectName="separador_ventana")
+    linea = estilo.nombrado(QFrame(), "separador_ventana")
     linea.setFixedSize(1, 20)
     return linea
 
@@ -142,9 +147,10 @@ class Marco(QObject):
         #: Las de la ventana, mientras otra barra ocupa su lugar.
         self._propias = (self.arrastre, self.botones)
         self._presion: QPoint | None = None
-        ventana.setWindowFlag(Qt.FramelessWindowHint, True)
+        ventana.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         for w in self.arrastre:
             w.installEventFilter(self)
+        self._nativo: _Windows | None
         if WINDOWS:
             self._nativo = _Windows(self)
         else:
@@ -192,13 +198,13 @@ class Marco(QObject):
             return Qt.Edge(0)
         bordes = Qt.Edge(0)
         if local.x() < BORDE:
-            bordes |= Qt.LeftEdge
+            bordes |= Qt.Edge.LeftEdge
         elif local.x() >= v.width() - BORDE:
-            bordes |= Qt.RightEdge
+            bordes |= Qt.Edge.RightEdge
         if local.y() < BORDE:
-            bordes |= Qt.TopEdge
+            bordes |= Qt.Edge.TopEdge
         elif local.y() >= v.height() - BORDE:
-            bordes |= Qt.BottomEdge
+            bordes |= Qt.Edge.BottomEdge
         return bordes
 
     # --- Linux (y Windows para el doble clic) ------------------------------------------
@@ -208,39 +214,52 @@ class Marco(QObject):
 
     def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
         tipo = evento.type()
-        if objeto is self.ventana:
-            if tipo == QEvent.WindowStateChange:
+        if not isinstance(evento, QMouseEvent):
+            # De lo que no es del mouse solo importa el cambio de estado de la ventana.
+            if objeto is self.ventana and tipo == QEvent.Type.WindowStateChange:
                 self._margenes()
-            elif tipo == QEvent.MouseMove and not evento.buttons():
-                self.ventana.setCursor(_CURSORES.get(self._clave(evento), Qt.ArrowCursor))
-            elif tipo == QEvent.MouseButtonPress and evento.button() == Qt.LeftButton:
+            return False
+        if objeto is self.ventana:
+            if tipo == QEvent.Type.MouseMove and not evento.buttons():
+                self.ventana.setCursor(
+                    _CURSORES.get(self._clave(evento), Qt.CursorShape.ArrowCursor)
+                )
+            elif (
+                tipo == QEvent.Type.MouseButtonPress
+                and evento.button() == Qt.MouseButton.LeftButton
+            ):
                 bordes = self.borde(evento.position().toPoint())
                 if bordes and self.ventana.windowHandle().startSystemResize(bordes):
                     return True
             return False
         if objeto in self.arrastre:
-            if tipo == QEvent.MouseButtonDblClick and evento.button() == Qt.LeftButton:
+            if (
+                tipo == QEvent.Type.MouseButtonDblClick
+                and evento.button() == Qt.MouseButton.LeftButton
+            ):
                 self.botones.alternar_maximizada()
                 return True
             if self._nativo is not None:
                 # En Windows el arrastre lo hace el sistema (la barra es HTCAPTION).
                 return False
-            if tipo == QEvent.MouseButtonPress and evento.button() == Qt.LeftButton:
+            if (
+                tipo == QEvent.Type.MouseButtonPress
+                and evento.button() == Qt.MouseButton.LeftButton
+            ):
                 self._presion = evento.globalPosition().toPoint()
                 return True
-            if tipo == QEvent.MouseMove and self._presion is not None:
+            if tipo == QEvent.Type.MouseMove and self._presion is not None:
                 distancia = (evento.globalPosition().toPoint() - self._presion).manhattanLength()
                 if distancia >= QApplication.startDragDistance():
                     self._presion = None
                     self.ventana.windowHandle().startSystemMove()
                 return True
-            if tipo == QEvent.MouseButtonRelease:
+            if tipo == QEvent.Type.MouseButtonRelease:
                 self._presion = None
         return False
 
-    def _clave(self, evento) -> int:
-        b = self.borde(evento.position().toPoint())
-        return int(b.value) if hasattr(b, "value") else int(b)
+    def _clave(self, evento: QMouseEvent) -> int:
+        return int(self.borde(evento.position().toPoint()).value)
 
     def pintar_borde(self, ventana: QWidget) -> None:
         """Línea de 1 px alrededor de la ventana sin marco (en Windows la pone el
@@ -252,7 +271,9 @@ class Marco(QObject):
         p.drawRect(QRect(0, 0, ventana.width() - 1, ventana.height() - 1))
         p.end()
 
-    def evento_nativo(self, tipo, mensaje) -> tuple[bool, int] | None:
+    def evento_nativo(
+        self, tipo: QByteArray | bytes | bytearray | memoryview, mensaje: int
+    ) -> tuple[bool, int] | None:
         """Mensajes de Windows; ``None`` deja que Qt los atienda como siempre."""
         if self._nativo is None:
             return None
@@ -260,19 +281,19 @@ class Marco(QObject):
 
 
 def _cursores() -> dict[int, Qt.CursorShape]:
-    def k(b) -> int:
-        return int(b.value) if hasattr(b, "value") else int(b)
+    def k(b: Qt.Edge) -> int:
+        return int(b.value)
 
-    L, R, T, B = Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge
+    L, R, T, B = Qt.Edge.LeftEdge, Qt.Edge.RightEdge, Qt.Edge.TopEdge, Qt.Edge.BottomEdge
     return {
-        k(L): Qt.SizeHorCursor,
-        k(R): Qt.SizeHorCursor,
-        k(T): Qt.SizeVerCursor,
-        k(B): Qt.SizeVerCursor,
-        k(L | T): Qt.SizeFDiagCursor,
-        k(R | B): Qt.SizeFDiagCursor,
-        k(R | T): Qt.SizeBDiagCursor,
-        k(L | B): Qt.SizeBDiagCursor,
+        k(L): Qt.CursorShape.SizeHorCursor,
+        k(R): Qt.CursorShape.SizeHorCursor,
+        k(T): Qt.CursorShape.SizeVerCursor,
+        k(B): Qt.CursorShape.SizeVerCursor,
+        k(L | T): Qt.CursorShape.SizeFDiagCursor,
+        k(R | B): Qt.CursorShape.SizeFDiagCursor,
+        k(R | T): Qt.CursorShape.SizeBDiagCursor,
+        k(L | B): Qt.CursorShape.SizeBDiagCursor,
     }
 
 
@@ -303,7 +324,17 @@ class _Windows:
     marco: la ventana mantiene ``WS_CAPTION | WS_THICKFRAME``, pero su área de cliente
     ocupa toda la ventana y el sistema pregunta a Nervi qué es barra y qué es borde."""
 
+    marco: Marco
+    ct: ModuleType
+    wt: ModuleType
+    #: Bibliotecas de Windows (``ctypes.WinDLL``, que solo existe en Windows).
+    user32: Any
+    dwm: Any
+    _hwnd: int
+
     def __init__(self, marco: Marco) -> None:
+        if sys.platform != "win32":
+            raise OSError("la barra propia de Windows solo funciona en Windows")
         import ctypes
         from ctypes import wintypes
 
@@ -330,7 +361,7 @@ class _Windows:
             estilo_ |= WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
             u.SetWindowLongPtrW(self.wt.HWND(hwnd), GWL_STYLE, estilo_)
 
-            ctypes = self.ct
+            import ctypes
 
             class MARGINS(ctypes.Structure):
                 _fields_ = (
@@ -355,7 +386,7 @@ class _Windows:
             )
         return hwnd
 
-    def _marco_sistema(self, hwnd) -> int:
+    def _marco_sistema(self, hwnd: int) -> int:
         """Ancho del marco que Windows deja fuera de la pantalla al maximizar."""
         u = self.user32
         try:
@@ -365,8 +396,11 @@ class _Windows:
         except AttributeError:  # Windows anterior a 10 (1607)
             return u.GetSystemMetrics(SM_CXSIZEFRAME) + u.GetSystemMetrics(SM_CXPADDEDBORDER)
 
-    def evento(self, tipo, mensaje) -> tuple[bool, int] | None:
-        if bytes(tipo) != b"windows_generic_MSG":
+    def evento(
+        self, tipo: QByteArray | bytes | bytearray | memoryview, mensaje: int
+    ) -> tuple[bool, int] | None:
+        nombre = tipo.data() if isinstance(tipo, QByteArray) else bytes(tipo)
+        if nombre != b"windows_generic_MSG":
             return None
         msg = self.wt.MSG.from_address(int(mensaje))
         m = msg.message
@@ -423,17 +457,17 @@ class _Windows:
         return HTCLIENT
 
 
-def _k(b) -> int:
-    return int(b.value) if hasattr(b, "value") else int(b)
+def _k(b: Qt.Edge) -> int:
+    return int(b.value)
 
 
 _ZONAS_BORDE = {
-    _k(Qt.LeftEdge): HTLEFT,
-    _k(Qt.RightEdge): HTRIGHT,
-    _k(Qt.TopEdge): HTTOP,
-    _k(Qt.BottomEdge): HTBOTTOM,
-    _k(Qt.LeftEdge | Qt.TopEdge): HTTOPLEFT,
-    _k(Qt.RightEdge | Qt.TopEdge): HTTOPRIGHT,
-    _k(Qt.LeftEdge | Qt.BottomEdge): HTBOTTOMLEFT,
-    _k(Qt.RightEdge | Qt.BottomEdge): HTBOTTOMRIGHT,
+    _k(Qt.Edge.LeftEdge): HTLEFT,
+    _k(Qt.Edge.RightEdge): HTRIGHT,
+    _k(Qt.Edge.TopEdge): HTTOP,
+    _k(Qt.Edge.BottomEdge): HTBOTTOM,
+    _k(Qt.Edge.LeftEdge | Qt.Edge.TopEdge): HTTOPLEFT,
+    _k(Qt.Edge.RightEdge | Qt.Edge.TopEdge): HTTOPRIGHT,
+    _k(Qt.Edge.LeftEdge | Qt.Edge.BottomEdge): HTBOTTOMLEFT,
+    _k(Qt.Edge.RightEdge | Qt.Edge.BottomEdge): HTBOTTOMRIGHT,
 }
