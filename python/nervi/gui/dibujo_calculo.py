@@ -23,6 +23,8 @@ from __future__ import annotations
 import copy
 import math
 from collections import Counter
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QPainter, QPen, QPolygonF
@@ -42,7 +44,12 @@ from ..formato import modelo as formato_modelo
 from ..formato.errores import FormatoError
 from . import estilo
 from .avisos import IconoAyuda
-from .dibujo import Dibujo, OpcionesDibujo
+from .dibujo import Dibujo, OpcionesDibujo, Punto
+from .navegacion import Transformacion
+
+if TYPE_CHECKING:
+    from .sesion import Seleccion, Sesion
+    from .vista2d import Vista2D
 
 #: Herramientas de la vista 2D, con su ícono del catálogo y su nombre.
 HERRAMIENTAS_CALCULO = {
@@ -77,7 +84,7 @@ class DibujoCalculo(Dibujo):
     #: Un cambio no se pudo hacer: el motivo, para la barra de estado.
     mensaje = Signal(str)
 
-    def __init__(self, vista, sesion) -> None:
+    def __init__(self, vista: Vista2D, sesion: Sesion) -> None:
         super().__init__(vista, OpcionesDibujo.leer("dibujo_calculo", ENGANCHES_CALCULO))
         self.vista = vista
         self.sesion = sesion
@@ -111,7 +118,7 @@ class DibujoCalculo(Dibujo):
         return ("N" if lista == "nudos" else "B") + str(id)
 
     # -- ediciones -------------------------------------------------------------------
-    def aplicar(self, cambio, descripcion: str) -> bool:
+    def aplicar(self, cambio: Callable[[dict], object], descripcion: str) -> bool:
         """Aplica ``cambio`` (que edita un ``dict``) a una copia del modelo y, si queda
         válido, lo guarda en la sesión (un Ctrl+Z). Si no, emite :attr:`mensaje`."""
         m = copy.deepcopy(self.sesion.modelo)
@@ -138,7 +145,7 @@ class DibujoCalculo(Dibujo):
     def _tol(self) -> float:
         return edicion.tolerancia(self.sesion.modelo["unidades"])
 
-    def fijar(self, p) -> None:
+    def fijar(self, p: Punto) -> None:
         h = self.herramienta
         if h == "nudo":
             if edicion.nudo_en(self.sesion.modelo, p) is not None:
@@ -160,7 +167,7 @@ class DibujoCalculo(Dibujo):
             self._carga_repartida(p)
         self.lienzo.update()
 
-    def _poner_apoyo(self, p) -> None:
+    def _poner_apoyo(self, p: Punto) -> None:
         tipo = self.apoyo
 
         def cambio(m: dict) -> None:
@@ -170,7 +177,7 @@ class DibujoCalculo(Dibujo):
 
         self.aplicar(cambio, "Poner apoyo")
 
-    def _barra_en(self, p) -> tuple[int, float] | None:
+    def _barra_en(self, p: Punto) -> tuple[int, float] | None:
         """La barra sobre la que está ``p`` y la distancia desde su nudo ``i``."""
         m = self.sesion.modelo
         xy = {n["id"]: (n["x"], n["y"]) for n in m["nudos"]}
@@ -191,7 +198,7 @@ class DibujoCalculo(Dibujo):
                 mejor = (d, b["id"], min(max(s, 0.0), largo))
         return None if mejor is None else mejor[1:]
 
-    def _carga_puntual(self, p) -> None:
+    def _carga_puntual(self, p: Punto) -> None:
         c, caso = self.carga, self.caso
         nudo = edicion.nudo_en(self.sesion.modelo, p)
         if nudo is not None:
@@ -213,7 +220,7 @@ class DibujoCalculo(Dibujo):
             f"Carga puntual en la barra B{barra}",
         )
 
-    def _carga_repartida(self, p) -> None:
+    def _carga_repartida(self, p: Punto) -> None:
         en = self._barra_en(p)
         if en is None:
             self.mensaje.emit("Clic en una barra")
@@ -226,7 +233,7 @@ class DibujoCalculo(Dibujo):
             f"Carga repartida en la barra B{barra}",
         )
 
-    def borrar(self, sel) -> bool:
+    def borrar(self, sel: Seleccion | None) -> bool:
         """Quita el nudo o la barra elegida (con lo que depende de ellos)."""
         if sel is None or sel.tipo not in ("nudo", "barra"):
             return False
@@ -238,12 +245,12 @@ class DibujoCalculo(Dibujo):
         return ok
 
     # -- dibujo ----------------------------------------------------------------------
-    def _pintar_debajo(self, p: QPainter, t) -> None:
+    def _pintar_debajo(self, p: QPainter, t: Transformacion) -> None:
         if self.herramienta in CARGAS:
             pintar_cargas(p, t, self.sesion.modelo, self.caso)
 
 
-def pintar_cargas(p: QPainter, t, m: dict, nombre_caso: str) -> None:
+def pintar_cargas(p: QPainter, t: Transformacion, m: dict, nombre_caso: str) -> None:
     """Flechas de las cargas del caso ``nombre_caso``: nodales, puntuales y uniformes,
     a tamaño fijo en pantalla (no a escala)."""
     caso = next((c["id"] for c in m.get("casos", []) if c["nombre"] == nombre_caso), None)
@@ -252,7 +259,7 @@ def pintar_cargas(p: QPainter, t, m: dict, nombre_caso: str) -> None:
     color = QColor(estilo.ACENTO)
     p.save()
     p.setPen(QPen(color, 1.4))
-    p.setBrush(Qt.NoBrush)
+    p.setBrush(Qt.BrushStyle.NoBrush)
     xy = {n["id"]: t.a_pantalla(n["x"], n["y"]) for n in m["nudos"]}
     for c in m.get("cargas_nodales", []):
         if c["caso"] == caso and c["nudo"] in xy:
@@ -271,7 +278,9 @@ def pintar_cargas(p: QPainter, t, m: dict, nombre_caso: str) -> None:
             continue
         ex = d / largo_p
 
-        def a_global(vx: float, vy: float, ex=ex, local=c["ejes"] == "local") -> tuple:
+        def a_global(
+            vx: float, vy: float, ex: QPointF = ex, local: bool = c["ejes"] == "local"
+        ) -> tuple[float, float]:
             # Dirección de la barra en el modelo (en pantalla y va hacia abajo); el eje
             # local y es la dirección girada 90° antihorario.
             if not local:
@@ -349,12 +358,13 @@ class PanelCalculo(QWidget):
     """Opciones de la herramienta de dibujo de la vista 2D, en el lugar de Propiedades."""
 
     def __init__(self, dibujo: DibujoCalculo) -> None:
-        super().__init__(objectName="panel")
+        super().__init__()
+        self.setObjectName("panel")
         self.dibujo = dibujo
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
-        self.lbl_tipo = QLabel(objectName="seccion")
+        self.lbl_tipo = estilo.nombrado(QLabel(), "seccion")
         # Título del panel con el ícono de ayuda: la ayuda de la herramienta se lee al
         # pasar el mouse, sin texto escrito (fila 8 de docs/interfaz.md §3.1).
         cabecera = QHBoxLayout()
@@ -372,7 +382,7 @@ class PanelCalculo(QWidget):
         for clave in ("E", "A", "I", "fx", "fy", "mz", "qx", "qy"):
             campo = QLineEdit()
             campo.setValidator(QDoubleValidator())
-            campo.setAlignment(Qt.AlignRight)
+            campo.setAlignment(Qt.AlignmentFlag.AlignRight)
             campo.editingFinished.connect(lambda c=clave: self._editar(c))
             self.campos[clave] = campo
         self.apoyo = QComboBox()
@@ -422,7 +432,7 @@ class PanelCalculo(QWidget):
         for clave, texto in self._etiquetas().items():
             campo = self.campos[clave]
             etiqueta = self.form.labelForField(campo)
-            if etiqueta is not None:
+            if isinstance(etiqueta, QLabel):
                 etiqueta.setText(texto)
             if not campo.hasFocus():
                 campo.setText(f"{valores[clave]:.6g}")

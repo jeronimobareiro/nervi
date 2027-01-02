@@ -25,7 +25,15 @@ from pathlib import Path
 from typing import TypeVar
 
 from PySide6.QtCore import QEvent, QObject
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QStyledItemDelegate
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
+)
 
 from . import iconos as _iconos
 
@@ -172,6 +180,26 @@ def nombrado(objeto: _O, nombre: str) -> _O:
     """``objeto`` con su nombre de objeto, que es el que eligen las reglas de la hoja de estilos."""
     objeto.setObjectName(nombre)
     return objeto
+
+
+def opcion(combo: QComboBox, indice: int) -> QStandardItem:
+    """La opción ``indice`` de una lista desplegable, para deshabilitarla o darle ayuda.
+    ``TypeError`` si la lista no usa el modelo de Qt por defecto."""
+    modelo = combo.model()
+    if not isinstance(modelo, QStandardItemModel):
+        raise TypeError("la lista desplegable no usa un QStandardItemModel")
+    item = modelo.item(indice)
+    if item is None:
+        raise IndexError(f"la lista desplegable no tiene la opción {indice}")
+    return item
+
+
+def celda(tabla: QTableWidget, fila: int, columna: int) -> QTableWidgetItem:
+    """La celda ``(fila, columna)`` de ``tabla``. ``LookupError`` si está vacía."""
+    item = tabla.item(fila, columna)
+    if item is None:
+        raise LookupError(f"la tabla no tiene la celda ({fila}, {columna})")
+    return item
 
 
 def color_material(tipo: str) -> str:

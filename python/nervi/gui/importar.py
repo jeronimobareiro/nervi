@@ -56,8 +56,8 @@ def _etiqueta(texto: str, nombre: str | None = None, ajustar: bool = False) -> Q
 
 def _caja(titulo: str, capa: QVBoxLayout) -> QFormLayout:
     capa.addWidget(_etiqueta(titulo.upper(), "seccion"))
-    caja = QWidget(objectName="caja_ajustes")
-    caja.setAttribute(Qt.WA_StyledBackground)
+    caja = estilo.nombrado(QWidget(), "caja_ajustes")
+    caja.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     form = QFormLayout(caja)
     form.setContentsMargins(14, 10, 14, 10)
     form.setHorizontalSpacing(16)
@@ -84,8 +84,8 @@ class DialogoImportarDXF(QDialog):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        cabecera = QWidget(objectName="barra")
-        cabecera.setAttribute(Qt.WA_StyledBackground)
+        cabecera = estilo.nombrado(QWidget(), "barra")
+        cabecera.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cabecera)
         c.setContentsMargins(16, 10, 16, 10)
         c.addWidget(_etiqueta("Importar DXF", "titulo"))
@@ -106,15 +106,15 @@ class DialogoImportarDXF(QDialog):
         raiz.addLayout(medio, 1)
 
         # --- Opciones -------------------------------------------------------------
-        izquierda = QWidget(objectName="pagina_ajustes")
-        izquierda.setAttribute(Qt.WA_StyledBackground)
+        izquierda = estilo.nombrado(QWidget(), "pagina_ajustes")
+        izquierda.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         opciones = QVBoxLayout(izquierda)
         opciones.setContentsMargins(0, 0, 0, 0)
         opciones.setSpacing(8)
         desplazable = QScrollArea()
         desplazable.setWidgetResizable(True)
-        desplazable.setFrameShape(QScrollArea.NoFrame)
-        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        desplazable.setFrameShape(QScrollArea.Shape.NoFrame)
+        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         desplazable.setWidget(izquierda)
         desplazable.setFixedWidth(330)
         medio.addWidget(desplazable)
@@ -178,7 +178,7 @@ class DialogoImportarDXF(QDialog):
         from .vista2d import Vista2D
 
         class Previa(Vista2D):
-            def _leyenda(self, *_args) -> None:  # sin resultados ni diagramas que explicar
+            def _leyenda(self, *_args: object) -> None:  # sin resultados ni diagramas que explicar
                 pass
 
         derecha = QVBoxLayout()
@@ -189,18 +189,18 @@ class DialogoImportarDXF(QDialog):
         self.vista = Previa(self.previa, self)
         derecha.addWidget(self.vista, 1)
         self.lbl_avisos = _etiqueta("", "tenue", True)
-        self.lbl_avisos.setTextFormat(Qt.PlainText)
+        self.lbl_avisos.setTextFormat(Qt.TextFormat.PlainText)
         derecha.addWidget(self.lbl_avisos)
         medio.addLayout(derecha, 1)
 
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         p = QHBoxLayout(pie)
         p.setContentsMargins(16, 10, 16, 10)
         p.addStretch()
         cancelar = QPushButton("Cancelar")
         cancelar.clicked.connect(self.reject)
-        self.b_importar = QPushButton("Importar", objectName="primario")
+        self.b_importar = estilo.nombrado(QPushButton("Importar"), "primario")
         self.b_importar.setDefault(True)
         self.b_importar.clicked.connect(self.importar)
         p.addWidget(cancelar)
@@ -212,7 +212,7 @@ class DialogoImportarDXF(QDialog):
     def capas(self) -> list[str]:
         return [n for n, c in self.casillas.items() if c.isChecked()]
 
-    def actualizar(self, *_args) -> None:
+    def actualizar(self, *_args: object) -> None:
         """Vuelve a armar el modelo con las opciones elegidas y lo muestra."""
         try:
             self.resultado = dxf.importar(
@@ -305,8 +305,8 @@ class DialogoCalcoDXF(QDialog):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        cabecera = QWidget(objectName="barra")
-        cabecera.setAttribute(Qt.WA_StyledBackground)
+        cabecera = estilo.nombrado(QWidget(), "barra")
+        cabecera.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cabecera)
         c.setContentsMargins(16, 10, 16, 10)
         c.addWidget(_etiqueta("Importar DXF", "titulo"))
@@ -328,15 +328,15 @@ class DialogoCalcoDXF(QDialog):
         medio.setSpacing(16)
         raiz.addLayout(medio, 1)
 
-        izquierda = QWidget(objectName="pagina_ajustes")
-        izquierda.setAttribute(Qt.WA_StyledBackground)
+        izquierda = estilo.nombrado(QWidget(), "pagina_ajustes")
+        izquierda.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         opciones = QVBoxLayout(izquierda)
         opciones.setContentsMargins(0, 0, 0, 0)
         opciones.setSpacing(8)
         desplazable = QScrollArea()
         desplazable.setWidgetResizable(True)
-        desplazable.setFrameShape(QScrollArea.NoFrame)
-        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        desplazable.setFrameShape(QScrollArea.Shape.NoFrame)
+        desplazable.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         desplazable.setWidget(izquierda)
         desplazable.setFixedWidth(380)
         medio.addWidget(desplazable)
@@ -417,25 +417,25 @@ class DialogoCalcoDXF(QDialog):
         # aviso, con el ícono de aviso, sin texto suelto ni ventanas.
         self.lbl_avisos = _etiqueta("", "seccion")
         derecha.addWidget(self.lbl_avisos)
-        self.caja_avisos = QWidget(objectName="caja_ajustes")
-        self.caja_avisos.setAttribute(Qt.WA_StyledBackground)
+        self.caja_avisos = estilo.nombrado(QWidget(), "caja_ajustes")
+        self.caja_avisos.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.lista_avisos = QVBoxLayout(self.caja_avisos)
         self.lista_avisos.setContentsMargins(10, 6, 10, 6)
         derecha.addWidget(self.caja_avisos)
         medio.addLayout(derecha, 1)
 
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
-        p = QHBoxLayout(pie)
-        p.setContentsMargins(16, 10, 16, 10)
-        p.addStretch()
-        cancelar = QPushButton("Cancelar", objectName="fantasma")
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        capa_pie = QHBoxLayout(pie)
+        capa_pie.setContentsMargins(16, 10, 16, 10)
+        capa_pie.addStretch()
+        cancelar = estilo.nombrado(QPushButton("Cancelar"), "fantasma")
         cancelar.clicked.connect(self.reject)
-        self.b_importar = QPushButton("Importar", objectName="primario")
+        self.b_importar = estilo.nombrado(QPushButton("Importar"), "primario")
         self.b_importar.setDefault(True)
         self.b_importar.clicked.connect(self.importar)
-        p.addWidget(cancelar)
-        p.addWidget(self.b_importar)
+        capa_pie.addWidget(cancelar)
+        capa_pie.addWidget(self.b_importar)
         raiz.addWidget(pie)
         self.actualizar()
 
@@ -443,11 +443,10 @@ class DialogoCalcoDXF(QDialog):
         combo = QComboBox()
         combo.setIconSize(QSize(16, 16))
         combo.setFixedWidth(130)
-        modelo = combo.model()
         for clave, nombre in dxf.ROLES.items():
             combo.addItem(iconos.qicon(ICONOS_ROL[clave], estilo.actual, 16), nombre, clave)
             if clave not in dxf.ROLES_DISPONIBLES:
-                item = modelo.item(combo.count() - 1)
+                item = estilo.opcion(combo, combo.count() - 1)
                 item.setEnabled(False)
                 item.setToolTip(EN_ESPERA)
         combo.setCurrentIndex(combo.findData(rol))
@@ -459,7 +458,10 @@ class DialogoCalcoDXF(QDialog):
 
     def _avisos(self, textos: list[str]) -> None:
         while self.lista_avisos.count():
-            w = self.lista_avisos.takeAt(0).widget()
+            item = self.lista_avisos.takeAt(0)
+            if item is None:  # no pasa: count() > 0 asegura un elemento
+                break
+            w = item.widget()
             if w is not None:
                 w.deleteLater()
         for texto in textos:
@@ -475,7 +477,7 @@ class DialogoCalcoDXF(QDialog):
         self.lbl_avisos.setVisible(bool(textos))
         self.caja_avisos.setVisible(bool(textos))
 
-    def actualizar(self, *_args) -> None:
+    def actualizar(self, *_args: object) -> None:
         """Vuelve a armar el calco con las opciones elegidas y lo muestra en la planta."""
         piso = self.piso.currentData()
         no_usado = dxf.no_usado(self.dibujo)

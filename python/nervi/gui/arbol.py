@@ -18,8 +18,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtCore import (
+    QByteArray,
+    QModelIndex,
+    QPersistentModelIndex,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -28,6 +37,7 @@ from PySide6.QtWidgets import (
     QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
+    QWidget,
 )
 
 from . import estilo, iconos
@@ -112,7 +122,7 @@ ABIERTAS = frozenset({"barras", "cargas", "combinaciones", "ok"})
 _ALTO_GRUPO = 34
 _ALTO_FILA = 26
 _ANCHO_DATO = 300  # px desde los que entra el dato de la derecha
-_ROL_FILA = Qt.UserRole + 1
+_ROL_FILA = Qt.ItemDataRole.UserRole + 1
 
 
 @dataclass(frozen=True)
@@ -152,7 +162,7 @@ def _icono(cuerpo: str, color: str, escala: float, ancho: float = 1.4) -> QPixma
     if clave not in _cache:
         lado = round(16 * escala)
         pix = QPixmap(lado, lado)
-        pix.fill(Qt.transparent)
+        pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
         QSvgRenderer(QByteArray(_svg(cuerpo, color, ancho))).render(p)
         p.end()
@@ -244,30 +254,53 @@ def filas(modelo: dict, elementos: list | None = None) -> list[Fila]:
 class _Delegado(QStyledItemDelegate):
     """Dibuja los grupos y las filas con los tokens del tema."""
 
-    def sizeHint(self, opcion: QStyleOptionViewItem, indice) -> QSize:
+    def _arbol(self) -> ArbolModelo:
+        """El árbol que dibuja (su padre)."""
+        arbol = self.parent()
+        if not isinstance(arbol, ArbolModelo):
+            raise TypeError("el delegado del árbol tiene que ser hijo de un ArbolModelo")
+        return arbol
+
+    def sizeHint(
+        self, opcion: QStyleOptionViewItem, indice: QModelIndex | QPersistentModelIndex
+    ) -> QSize:
         fila: Fila = indice.data(_ROL_FILA)
         alto = _ALTO_GRUPO if fila is not None and fila.grupo else _ALTO_FILA
         return QSize(opcion.rect.width(), round(alto * estilo.actual.tamano / 9.5))
 
-    def paint(self, p: QPainter, opcion: QStyleOptionViewItem, indice) -> None:
+    def paint(
+        self,
+        p: QPainter,
+        opcion: QStyleOptionViewItem,
+        indice: QModelIndex | QPersistentModelIndex,
+    ) -> None:
         fila: Fila = indice.data(_ROL_FILA)
         if fila is None:
             return
         p.save()
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = opcion.rect
         escala = p.device().devicePixelRatioF() if p.device() else 1.0
-        hover = bool(opcion.state & QStyle.State_MouseOver)
-        elegido = bool(opcion.state & QStyle.State_Selected)
+        hover = bool(opcion.state & QStyle.StateFlag.State_MouseOver)
+        elegido = bool(opcion.state & QStyle.StateFlag.State_Selected)
         base = QFont(opcion.font)
         if fila.grupo:
             self._grupo(p, r, fila, indice, base, escala, hover)
         else:
-            activo = (fila.clave, fila.nombre) == self.parent().activo
+            activo = (fila.clave, fila.nombre) == self._arbol().activo
             self._fila(p, r, fila, base, hover, elegido, activo)
         p.restore()
 
-    def _grupo(self, p, r: QRect, fila: Fila, indice, base: QFont, escala, hover) -> None:
+    def _grupo(
+        self,
+        p: QPainter,
+        r: QRect,
+        fila: Fila,
+        indice: QModelIndex | QPersistentModelIndex,
+        base: QFont,
+        escala: float,
+        hover: bool,
+    ) -> None:
         if indice.row() > 0:
             p.setPen(QPen(QColor(estilo.BORDE), 1))
             p.drawLine(r.left(), r.top(), r.right(), r.top())
@@ -280,42 +313,53 @@ class _Delegado(QStyledItemDelegate):
             iconos.pixmap(ICONO_SECCION.get(fila.clave, fila.clave), estilo.TEXTO_2, 16, escala),
         )
         f = QFont(base)
-        f.setWeight(QFont.DemiBold)
+        f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(QColor(estilo.TEXTO))
         x = r.left() + 34
         caja = QRect(x, r.top(), r.width() - 64, r.height())
-        p.drawText(caja, Qt.AlignVCenter | Qt.AlignLeft, fila.codigo)
+        p.drawText(caja, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, fila.codigo)
         if fila.cantidad is not None:
             x += p.fontMetrics().horizontalAdvance(fila.codigo) + 6
             p.setFont(base)
             p.setPen(QColor(estilo.TEXTO_3))
             p.drawText(
                 QRect(x, r.top(), 60, r.height()),
-                Qt.AlignVCenter | Qt.AlignLeft,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                 str(fila.cantidad),
             )
-        abierto = indice.model().hasChildren(indice) and self.parent().isExpanded(indice)
+        abierto = indice.model().hasChildren(indice) and self._arbol().isExpanded(indice)
         chevron = _CHEVRON["abierto" if abierto else "cerrado"]
         p.drawPixmap(r.right() - 24, y, _icono(chevron, estilo.TEXTO_3, escala, 1.6))
 
-    def _fila(self, p, r: QRect, fila: Fila, base: QFont, hover, elegido, activo) -> None:
+    def _fila(
+        self,
+        p: QPainter,
+        r: QRect,
+        fila: Fila,
+        base: QFont,
+        hover: bool,
+        elegido: bool,
+        activo: bool,
+    ) -> None:
         # Guía vertical de la sección, a la altura del ícono del grupo.
         p.setPen(QPen(QColor(estilo.BORDE), 1))
         p.drawLine(r.left() + 18, r.top(), r.left() + 18, r.bottom())
         fondo = r.adjusted(28, 1, -8, -1)
         if elegido or hover:
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(estilo.ACENTO_SUAVE if elegido else estilo.HOVER))
             p.drawRoundedRect(QRectF(fondo), 4, 4)
         x = fondo.left() + 8
         ancho = fondo.width() - 16
         f = QFont(base)
-        f.setWeight(QFont.DemiBold if elegido or activo else QFont.Medium)
+        f.setWeight(QFont.Weight.DemiBold if elegido or activo else QFont.Weight.Medium)
         p.setFont(f)
         p.setPen(QColor(estilo.ACENTO if elegido or activo else estilo.TEXTO))
         p.drawText(
-            QRect(x, r.top(), ancho, r.height()), Qt.AlignVCenter | Qt.AlignLeft, fila.codigo
+            QRect(x, r.top(), ancho, r.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            fila.codigo,
         )
         avance = p.fontMetrics().horizontalAdvance(fila.codigo)
         p.setFont(base)
@@ -334,13 +378,15 @@ class _Delegado(QStyledItemDelegate):
             else:
                 p.setPen(QColor(estilo.ACENTO if activo or elegido else estilo.TEXTO_3))
                 p.drawText(
-                    QRect(x, r.top(), ancho, r.height()), Qt.AlignVCenter | Qt.AlignRight, dato
+                    QRect(x, r.top(), ancho, r.height()),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                    dato,
                 )
         if fila.detalle:
             p.setPen(QColor(estilo.ACENTO if elegido else estilo.TEXTO_2))
             caja = QRect(x2, r.top(), x + ancho - derecha - x2, r.height())
-            texto = fm.elidedText(fila.detalle, Qt.ElideRight, caja.width())
-            p.drawText(caja, Qt.AlignVCenter | Qt.AlignLeft, texto)
+            texto = fm.elidedText(fila.detalle, Qt.TextElideMode.ElideRight, caja.width())
+            p.drawText(caja, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, texto)
 
 
 class ArbolModelo(QTreeWidget):
@@ -353,7 +399,7 @@ class ArbolModelo(QTreeWidget):
 
     elegido = Signal(str, object)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("arbol_modelo")
         self.setHeaderHidden(True)
@@ -362,8 +408,8 @@ class ArbolModelo(QTreeWidget):
         self.setItemsExpandable(False)
         self.setExpandsOnDoubleClick(False)
         self.setMouseTracking(True)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setItemDelegate(_Delegado(self))
         self.abiertas: set[str] = set(ABIERTAS)
         self._items: dict[tuple[str, str], QTreeWidgetItem] = {}
@@ -385,17 +431,26 @@ class ArbolModelo(QTreeWidget):
         actual: QTreeWidgetItem | None = None
         for fila in lista_filas:
             if fila.grupo:
-                actual = QTreeWidgetItem(self, [fila.codigo])
-                actual.setFlags(Qt.ItemIsEnabled)
+                nodo = QTreeWidgetItem(self, [fila.codigo])
+                nodo.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                actual = nodo
             else:
-                item = QTreeWidgetItem(actual, [f"{fila.codigo} {fila.detalle}".strip()])
-                self._items[(fila.clave, fila.nombre)] = item
-            (actual if fila.grupo else item).setData(0, _ROL_FILA, fila)
-            (actual if fila.grupo else item).setToolTip(0, self._ayuda(fila))
+                texto = [f"{fila.codigo} {fila.detalle}".strip()]
+                nodo = QTreeWidgetItem(texto) if actual is None else QTreeWidgetItem(actual, texto)
+                self._items[(fila.clave, fila.nombre)] = nodo
+            nodo.setData(0, _ROL_FILA, fila)
+            nodo.setToolTip(0, self._ayuda(fila))
         for i in range(self.topLevelItemCount()):
-            g = self.topLevelItem(i)
+            g = self._grupo_en(i)
             g.setExpanded(g.data(0, _ROL_FILA).clave in self.abiertas)
         self.blockSignals(False)
+
+    def _grupo_en(self, i: int) -> QTreeWidgetItem:
+        """El grupo ``i`` del primer nivel del árbol."""
+        g = self.topLevelItem(i)
+        if g is None:
+            raise IndexError(f"el árbol no tiene el grupo {i}")
+        return g
 
     @staticmethod
     def _ayuda(fila: Fila) -> str:
@@ -435,13 +490,13 @@ class ArbolModelo(QTreeWidget):
     def alternar(self, clave: str) -> None:
         """Abre o pliega una sección."""
         for i in range(self.topLevelItemCount()):
-            g = self.topLevelItem(i)
+            g = self._grupo_en(i)
             if g.data(0, _ROL_FILA).clave == clave:
                 abrir = not g.isExpanded()
                 g.setExpanded(abrir)
                 (self.abiertas.add if abrir else self.abiertas.discard)(clave)
 
-    def mousePressEvent(self, evento) -> None:
+    def mousePressEvent(self, evento: QMouseEvent) -> None:
         self._x_clic = evento.position().x()
         super().mousePressEvent(evento)
 
