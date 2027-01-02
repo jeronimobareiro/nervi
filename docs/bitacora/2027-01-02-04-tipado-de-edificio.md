@@ -43,3 +43,7 @@ Cuarto PR del tipado pedido en [2026-12-29-02](2026-12-29-02-tipado-del-motor-y-
 ## Pendiente y problemas conocidos
 
 - Queda `gui/ventana` en las dos listas. Va en su propio PR (bitácora 2027-01-02-05).
+
+## Para quien siga
+
+- Los errores que quedan en `ventana` son del mismo tipo que los de este PR (enumerados, `objectName=`, `None` de Qt y variables reusadas).
