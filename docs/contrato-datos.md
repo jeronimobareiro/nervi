@@ -285,6 +285,21 @@ Todas estas funciones calculan con ACI 318-19 (`nervi_core::diseno::norma::Aci31
 
 Errores: `ValueError` con el motivo (dimensiones o datos no positivos, `U > 1`, alma más esbelta que F13.2 sin rigidizadores; en el lote, con el número de barra).
 
+### Zapatas aisladas
+
+`nervi.design.zapatas` llama a `nervi_core::diseno::fundacion` (issue #88, entrada 2027-01-02-03). Geometría de la base en m, cargas en kN y kN·m, tensiones del suelo en kPa; hormigón y armaduras en MPa y mm. Todas reciben `norma` (`"ACI 318-19"` o `"CIRSOC 201-2005"`).
+
+- reacciones `(m, 5)` float64: `[Rx, Ry, Rz, Mx, My]`, la reacción del análisis en el pie de la columna (la fuerza que el apoyo ejerce sobre la estructura, Z hacia arriba, [`convenciones.md`](convenciones.md) §Reacciones), sobre la cara superior de la base;
+- `zapata`: `(bx, by, h, cx, cy, x_col, y_col)`, lados de la base, altura, lados de la columna y centro de la columna respecto del de la base;
+- `criterios`: `(q_adm, gamma_hormigon, q_sobre, recubrimiento, d_agregado, separacion_practica, sin_tamano)`; `diametros`: lista de diámetros en mm.
+
+| Función | Entrada propia | Salida |
+|---|---|---|
+| `zapata_disenar(version, zapata, fc, fy, lam, criterios, diametros, servicio, mayoradas, norma)` | reacciones de servicio (suelo) y mayoradas (hormigón) | diccionario del diseño |
+| `zapata_dimensionar(version, cx, cy, fc, fy, lam, criterios, diametros, relacion, paso, h_min, servicio, mayoradas, norma)` | relación `by/bx`, paso de las medidas y altura mínima, m | el mismo diccionario, con la base que encontró |
+
+El diccionario tiene `zapata` (la tupla de arriba), `suelo` (por combinación de servicio `(combinacion, N, ex, ey, q_max, q_min, fraccion)`), `razon_suelo`, `armadura_x` y `armadura_y` (`None` si no hay armadura simple que entre, o un diccionario con `direccion`, `inferior`, `diametro`, `n`, `separacion`, `area`, `as_req`, `as_min`, `d`, `mu`, `phi_mn`, `anclaje` = `(tipo, disponible, ld, ldh)` con `tipo` `"recto"`, `"gancho"` o `"insuficiente"`, y `banda` = `(gamma_s, ancho, n_banda, s_banda, s_fuera)` o `None`), `cortante_x` y `cortante_y` (`(vu, phi_vc, combinacion)`), `punzonado` (`(vu kN, vu_max MPa, phi_vc MPa, b0 mm, d mm, alfa_s, combinacion)` o `None` si el perímetro crítico cubre la base) y `fallas`, una lista de `(tipo, detalle, combinacion)` con `tipo` `suelo`, `contacto_servicio`, `contacto_mayorada` (el detalle dice si no comprime o vuelca), `altura_util`, `punzonado`, `cortante`, `flexion` o `anclaje` (el detalle es la dirección). Errores: `ValueError` con el motivo (medidas, materiales o criterios no válidos, columna fuera de la base, o ninguna base que cumpla dentro de los tamaños que se prueban).
+
 ### Historial de versiones (diseño)
 
 | Versión | Cambio |
@@ -296,6 +311,7 @@ Errores: `ValueError` con el motivo (dimensiones o datos no positivos, `U > 1`, 
 | 2 (ampliación compatible) | `columnas_tramos`: lote de tramos de columna del edificio (entrada 2026-12-14-05). |
 | 2 (ampliación compatible) | `armado_verificar` y `armado_optimizar`: armado de vigas barra por barra (Idea 12, entrada 2026-12-22-04). |
 | 5 (ampliación compatible) | `acero_perfil_i`, `acero_resistencias` y `acero_verificar_barras`: barras de acero según AISC 360-22 (#84, entrada 2026-12-28-05). |
+| 5 (ampliación compatible) | `zapata_disenar` y `zapata_dimensionar`: zapatas aisladas con ACI 318-19 y CIRSOC 201-2005 (#88, entrada 2027-01-02-03). |
 
 # Reparto de losas (`repartir_losas`)
 

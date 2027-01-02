@@ -53,6 +53,7 @@ Ainda não foi revisado por um engenheiro estrutural: não use em projetos reais
 ### Barras de aço segundo a AISC 360-22 (experimental)
 
 - Perfis I laminados ou soldados com propriedades calculadas a partir das dimensões, e verificação de tração, compressão com flambagem por flexão e torção e elementos esbeltos, flexão com flambagem lateral com torção e local, cisalhamento e interação de força normal e flexão, em LRFD ou ASD (`nervi.design.aisc360`, cálculo em Rust). Reproduz os exemplos de projeto da AISC com menos de 0,5 % de diferença. Ainda não está na interface nem foi revisado por um engenheiro estrutural.
+- Sapatas isoladas pela ACI 318-19 ou pela CIRSOC 201-2005 (`nervi.design.zapatas`, cálculo em Rust): tensões no solo com excentricidade nas duas direções e descolamento, punção com transferência de momento, cisalhamento, flexão e armadura nas duas direções, ancoragem das barras e dimensionamento da base e da altura, a partir das reações do edifício. Ainda não está na interface nem foi revisado por um engenheiro estrutural.
 
 ### Interface de desktop e documentos
 

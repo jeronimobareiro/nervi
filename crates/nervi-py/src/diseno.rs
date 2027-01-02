@@ -14,6 +14,10 @@ use nervi_core::diseno::cortante::{
     armadura_cortante, elegir_estribos, separacion_maxima, ErrorCortante, MaterialCortante,
     ResultadoCortante,
 };
+use nervi_core::diseno::fundacion::zapata::{
+    dimensionar_zapata, disenar_zapata, ArmaduraZapata, CriteriosZapata, Direccion, DisenoZapata,
+    ErrorZapata, Falla, MaterialZapata, OpcionesDimensionado, Reaccion, TipoAnclaje, Zapata,
+};
 use nervi_core::diseno::norma::{Aci318_19, Cirsoc201_2005, NormaHormigon};
 use nervi_core::diseno::viga::Disposicion;
 use nervi_core::diseno::viga::{
@@ -909,4 +913,219 @@ pub fn vigas_continuas<'py>(
         salida.append((apoyos, inferior, cortante))?;
     }
     Ok(salida)
+}
+
+// --- Zapatas aisladas (`nervi_core::diseno::fundacion`) -------------------------
+
+/// Reacciones `(n, 5)` con columnas `[Rx, Ry, Rz, Mx, My]` (kN, kN·m).
+fn reacciones(nombre: &str, a: &PyReadonlyArray2<'_, f64>) -> PyResult<Vec<Reaccion>> {
+    let a = a.as_array();
+    verificar_forma(nombre, a.shape(), &[a.nrows(), 5])?;
+    Ok(a.rows()
+        .into_iter()
+        .map(|f| Reaccion {
+            fx: f[0],
+            fy: f[1],
+            fz: f[2],
+            mx: f[3],
+            my: f[4],
+        })
+        .collect())
+}
+
+fn nombre_direccion(d: Direccion) -> &'static str {
+    match d {
+        Direccion::X => "x",
+        Direccion::Y => "y",
+    }
+}
+
+fn dict_armadura<'py>(py: Python<'py>, a: &ArmaduraZapata) -> PyResult<Bound<'py, PyDict>> {
+    let out = PyDict::new(py);
+    out.set_item("direccion", nombre_direccion(a.direccion))?;
+    out.set_item("inferior", a.inferior)?;
+    out.set_item("diametro", a.diametro)?;
+    out.set_item("n", a.n)?;
+    out.set_item("separacion", a.separacion)?;
+    out.set_item("area", a.area)?;
+    out.set_item("as_req", a.as_req)?;
+    out.set_item("as_min", a.as_min)?;
+    out.set_item("d", a.d)?;
+    out.set_item("mu", a.mu)?;
+    out.set_item("phi_mn", a.phi_mn)?;
+    let tipo = match a.anclaje.tipo {
+        TipoAnclaje::Recto => "recto",
+        TipoAnclaje::Gancho => "gancho",
+        TipoAnclaje::Insuficiente => "insuficiente",
+    };
+    out.set_item(
+        "anclaje",
+        (tipo, a.anclaje.disponible, a.anclaje.ld, a.anclaje.ldh),
+    )?;
+    out.set_item(
+        "banda",
+        a.banda
+            .map(|b| (b.gamma_s, b.ancho, b.n_banda, b.s_banda, b.s_fuera)),
+    )?;
+    Ok(out)
+}
+
+/// El diseño como diccionario; lo lee `nervi.design.zapatas`.
+fn dict_zapata<'py>(py: Python<'py>, r: &DisenoZapata) -> PyResult<Bound<'py, PyDict>> {
+    let z = &r.zapata;
+    let out = PyDict::new(py);
+    out.set_item("zapata", (z.bx, z.by, z.h, z.cx, z.cy, z.x_col, z.y_col))?;
+    let suelo: Vec<_> = r
+        .suelo
+        .iter()
+        .map(|s| (s.combinacion, s.n, s.ex, s.ey, s.q_max, s.q_min, s.fraccion))
+        .collect();
+    out.set_item("suelo", suelo)?;
+    out.set_item("razon_suelo", r.razon_suelo)?;
+    for (clave, a) in [("armadura_x", &r.armadura_x), ("armadura_y", &r.armadura_y)] {
+        match a {
+            Some(a) => out.set_item(clave, dict_armadura(py, a)?)?,
+            None => out.set_item(clave, py.None())?,
+        }
+    }
+    for (clave, v) in [("cortante_x", &r.cortante_x), ("cortante_y", &r.cortante_y)] {
+        out.set_item(clave, v.map(|v| (v.vu, v.phi_vc, v.combinacion)))?;
+    }
+    out.set_item(
+        "punzonado",
+        r.punzonado
+            .map(|p| (p.vu, p.vu_max, p.phi_vc, p.b0, p.d, p.alfa_s, p.combinacion)),
+    )?;
+    let fallas: Vec<(String, String, usize)> = r
+        .fallas
+        .iter()
+        .map(|f| match f {
+            Falla::Suelo { combinacion } => ("suelo".into(), String::new(), *combinacion),
+            Falla::Contacto {
+                combinacion,
+                mayorada,
+                error,
+            } => (
+                if *mayorada {
+                    "contacto_mayorada".into()
+                } else {
+                    "contacto_servicio".into()
+                },
+                error.to_string(),
+                *combinacion,
+            ),
+            Falla::AlturaUtil => ("altura_util".into(), String::new(), 0),
+            Falla::Punzonado => ("punzonado".into(), String::new(), 0),
+            Falla::Cortante(d) => ("cortante".into(), nombre_direccion(*d).into(), 0),
+            Falla::Flexion(d) => ("flexion".into(), nombre_direccion(*d).into(), 0),
+            Falla::Anclaje(d) => ("anclaje".into(), nombre_direccion(*d).into(), 0),
+        })
+        .collect();
+    out.set_item("fallas", fallas)?;
+    Ok(out)
+}
+
+/// `(q_adm, γ_hormigón, q_sobre, recubrimiento, d_agregado, separación práctica,
+/// sin efecto de tamaño)`.
+type TuplaCriterios = (f64, f64, f64, f64, f64, f64, bool);
+
+fn criterios_zapata(c: TuplaCriterios, diametros: &[f64]) -> CriteriosZapata<'_> {
+    CriteriosZapata {
+        q_adm: c.0,
+        gamma_hormigon: c.1,
+        q_sobre: c.2,
+        recubrimiento: c.3,
+        diametros,
+        d_agregado: c.4,
+        separacion_practica: c.5,
+        sin_tamano: c.6,
+    }
+}
+
+fn error_zapata(e: ErrorZapata) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+/// Verifica y arma una zapata aislada `(bx, by, h, cx, cy, x_col, y_col)` (m) con
+/// las reacciones de servicio (suelo) y mayoradas (hormigón).
+#[pyfunction]
+#[pyo3(signature = (version, zapata, fc, fy, lam, criterios, diametros, servicio, mayoradas, norma=NORMA_POR_DEFECTO))]
+#[allow(clippy::too_many_arguments)]
+pub fn zapata_disenar<'py>(
+    py: Python<'py>,
+    version: u32,
+    zapata: (f64, f64, f64, f64, f64, f64, f64),
+    fc: f64,
+    fy: f64,
+    lam: f64,
+    criterios: TuplaCriterios,
+    diametros: Vec<f64>,
+    servicio: PyReadonlyArray2<'py, f64>,
+    mayoradas: PyReadonlyArray2<'py, f64>,
+    norma: &str,
+) -> PyResult<Bound<'py, PyDict>> {
+    verificar_version(version)?;
+    let (bx, by, h, cx, cy, x_col, y_col) = zapata;
+    let z = Zapata {
+        bx,
+        by,
+        h,
+        cx,
+        cy,
+        x_col,
+        y_col,
+    };
+    let c = criterios_zapata(criterios, &diametros);
+    let (s, m) = (
+        reacciones("servicio", &servicio)?,
+        reacciones("mayoradas", &mayoradas)?,
+    );
+    let r = con_norma!(norma, n => {
+        let mat = MaterialZapata { fc, fy, lam, norma: n };
+        disenar_zapata(&z, &mat, &c, &s, &m)
+    })
+    .map_err(error_zapata)?;
+    dict_zapata(py, &r)
+}
+
+/// Dimensiona una zapata centrada bajo una columna `cx` × `cy` (m): la menor base
+/// con la relación `by/bx` y el paso dados que verifica el suelo y la menor altura
+/// que cumple el hormigón.
+#[pyfunction]
+#[pyo3(signature = (version, cx, cy, fc, fy, lam, criterios, diametros, relacion, paso, h_min, servicio, mayoradas, norma=NORMA_POR_DEFECTO))]
+#[allow(clippy::too_many_arguments)]
+pub fn zapata_dimensionar<'py>(
+    py: Python<'py>,
+    version: u32,
+    cx: f64,
+    cy: f64,
+    fc: f64,
+    fy: f64,
+    lam: f64,
+    criterios: TuplaCriterios,
+    diametros: Vec<f64>,
+    relacion: f64,
+    paso: f64,
+    h_min: f64,
+    servicio: PyReadonlyArray2<'py, f64>,
+    mayoradas: PyReadonlyArray2<'py, f64>,
+    norma: &str,
+) -> PyResult<Bound<'py, PyDict>> {
+    verificar_version(version)?;
+    let c = criterios_zapata(criterios, &diametros);
+    let o = OpcionesDimensionado {
+        relacion,
+        paso,
+        h_min,
+    };
+    let (s, m) = (
+        reacciones("servicio", &servicio)?,
+        reacciones("mayoradas", &mayoradas)?,
+    );
+    let r = con_norma!(norma, n => {
+        let mat = MaterialZapata { fc, fy, lam, norma: n };
+        dimensionar_zapata(cx, cy, &mat, &c, &o, &s, &m)
+    })
+    .map_err(error_zapata)?;
+    dict_zapata(py, &r)
 }
