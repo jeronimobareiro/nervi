@@ -25,6 +25,9 @@ from . import CondicionamientoError, InestabilidadError, MecanismoError, formato
 from .modelo import ResultadoCaso, Resultados
 from .rotulos import RotuloCombinacion
 
+#: El sismo de diseño en las combinaciones del edificio (``edificio.json``, versión 4).
+CASO_SISMO = formato.edificio.CASO_SISMO
+
 if TYPE_CHECKING:
     from .design.armado import VigaArmable
     from .design.edificio import DisenoEdificio
@@ -810,16 +813,30 @@ class Proyecto:
         dimensionamiento (:meth:`disenar_edificio`), y las de :meth:`envolventes_edificio`,
         que se muestran. Con :attr:`segundo_orden` las combinaciones son P-Δ y las
         lineales quedan en ``resultados_edificio.primer_orden``, de la misma llamada.
-        Lanza ``ValueError``, ``MecanismoError``, ``InestabilidadError`` o
-        ``CondicionamientoError``."""
+        Con :attr:`sismo` y combinaciones con ``E``, antes resuelve el modal
+        (:meth:`calcular_modal_edificio`) y el sismo de diseño
+        (:meth:`nervi.idealizacion.ModeloCalculo.sismo`), que entra en las
+        combinaciones; no va con P-Δ. Lanza ``ValueError``, ``MecanismoError``,
+        ``InestabilidadError`` o ``CondicionamientoError``."""
         mc = self.modelo_calculo()
         combinaciones = self.combinaciones_edificio()
+        sismo = None
+        datos = self.sismo
+        if datos is not None and any(CASO_SISMO in f for f in combinaciones.values()):
+            if self.segundo_orden:
+                raise ValueError(
+                    "el sismo espectral todavía no va con segundo orden P-Δ: apagá P-Δ "
+                    "(el diseño amplifica con δs, ACI 318-19 §6.6.4.6)"
+                )
+            # El sismo sale de los modos del mismo modelo (Idea C11, #81).
+            sismo = mc.sismo(datos, self.calcular_modal_edificio())
         try:
             self.resultados_edificio = mc.resolver(
                 combinaciones,
                 envolvente=bool(combinaciones),
                 grupos=self.envolventes_edificio(),
                 segundo_orden=self.segundo_orden,
+                sismo=sismo,
             )
         except InestabilidadError as e:
             self.avisos = [Aviso("error", self._texto_inestabilidad(e, list(combinaciones)))]
@@ -977,8 +994,17 @@ class Proyecto:
         texto = "Prender" if activo else "Apagar"
         self.editar_edificio(nuevo or None, f"{texto} el segundo orden P-Δ")
 
+    @property
+    def sismo(self) -> dict | None:
+        """Datos del sismo de diseño del edificio (``edificio.json`` → ``sismo``,
+        ``docs/formato-nrv.md`` §4g), o ``None`` si no tiene."""
+        return formato.edificio.sismo(self.edificio)
+
     def _poner_edificio(self, nuevo: dict | None) -> None:
         if formato.edificio.segundo_orden(nuevo or {}) != self.segundo_orden:
+            self.edificio_al_dia = False
+        # El sismo sale del cálculo: si cambian sus datos, los resultados vencen.
+        if formato.edificio.sismo(nuevo or {}) != self.sismo:
             self.edificio_al_dia = False
         self.doc.edificio = nuevo
         self.modificado = True
@@ -1083,11 +1109,17 @@ class Proyecto:
         (las de resistencia y de servicio, en su orden) o, si no, las generadas con la
         norma de cargas del proyecto (``diseno.json`` → ``normas.cargas``) para los
         casos que tiene el edificio (:meth:`casos_edificio`; ver
-        :func:`nervi.idealizacion.combinaciones`)."""
+        :func:`nervi.idealizacion.combinaciones`). Con :attr:`sismo`, cada una con el
+        caso ``E`` queda en sus dos estados, ``(+E)`` y ``(-E)``
+        (:func:`nervi.idealizacion.expandir_sismo`)."""
         propias = self.edificio.get("combinaciones")
         if propias is not None:
-            return {c["nombre"]: dict(c["factores"]) for c in propias}
-        return self.combinaciones_norma_edificio()
+            definidas = {c["nombre"]: dict(c["factores"]) for c in propias}
+        else:
+            definidas = self.combinaciones_norma_edificio()
+        from .idealizacion import expandir_sismo
+
+        return expandir_sismo(definidas) if self.sismo is not None else definidas
 
     def rotulos_combinacion(self) -> dict[str, RotuloCombinacion]:
         """Rótulo corto de cada combinación del edificio, por su nombre."""
@@ -1126,7 +1158,14 @@ class Proyecto:
         from . import normas
         from .idealizacion import combinaciones
 
-        return combinaciones(normas.activas(self.diseno)["cargas"].id, self.casos_edificio())
+        casos = self.casos_edificio()
+        datos = self.sismo
+        # Con sismo, las combinaciones sísmicas de la norma, con su Ev y su redundancia.
+        return combinaciones(
+            normas.activas(self.diseno)["cargas"].id,
+            [*casos, CASO_SISMO] if datos is not None else casos,
+            sismo=datos,
+        )
 
     def masa_edificio(self) -> dict[str, float]:
         """Factores de los casos que dan la masa del análisis modal del edificio: los
@@ -1172,7 +1211,8 @@ class Proyecto:
             # La resuelta en Rust junto con el modelo, si sigue siendo la misma.
             if nombre in res.combinaciones and res.factores(nombre) == combinaciones[nombre]:
                 return res[nombre]
-            if res.segundo_orden:
+            if res.segundo_orden or CASO_SISMO in combinaciones[nombre]:
+                # Con sismo tampoco: es una suma de valores absolutos.
                 # En segundo orden no vale la superposición: hay que calcular de nuevo.
                 return None
             if nombre not in self._combinadas:
@@ -1196,8 +1236,15 @@ class Proyecto:
         if nombre not in res.grupos or not self._mismas_combinaciones(res):
             # Las combinaciones cambiaron después de calcular (la norma de cargas o las
             # propias): el modelo es el mismo y solo falta su envolvente.
+            sismo = res.sismo[1] if res.sismo is not None else None
+            if sismo is None and any(CASO_SISMO in f for f in combinaciones.values()):
+                return None
             res = mc.resolver(
-                combinaciones, envolvente=True, grupos=grupos, segundo_orden=res.segundo_orden
+                combinaciones,
+                envolvente=True,
+                grupos=grupos,
+                segundo_orden=res.segundo_orden,
+                sismo=sismo,
             )
         env = EnvolventeEdificio(nombre, mc, res, grupos[nombre])
         self._envolvente = ((clave, combinaciones), env)

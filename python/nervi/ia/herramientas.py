@@ -1422,7 +1422,7 @@ class Herramientas:
     def reemplazar_datos(self, parte: str, datos: dict, descripcion: str) -> dict:
         """Reemplaza una parte completa del proyecto (leela antes con leer_datos y
         cambiá solo lo pedido): "modelo", "fisico", "diseno" (norma, acero y
-        criterios de diseño), "edificio" (combinaciones y modal del edificio) o
+        criterios de diseño), "edificio" (combinaciones, modal, P-Δ y sismo del edificio) o
         "dinamica". Nervi la valida. Con el proyecto propio se aplica (y se puede
         deshacer); con la ventana queda como propuesta."""
         if parte not in PARTES_PROPONIBLES:

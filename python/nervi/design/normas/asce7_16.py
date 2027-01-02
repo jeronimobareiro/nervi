@@ -4,7 +4,8 @@
 Fuentes:
 
 - Resistencia: ASCE/SEI 7-16 §2.3.1, combinaciones (1) a (5), y §2.3.6,
-  combinaciones (6) y (7) con el efecto sísmico (sin la componente vertical ``Ev``).
+  combinaciones (6) y (7) con el efecto sísmico ``E = rho·QE ± 0.2 SDS D`` de §12.4.2
+  (con las opciones ``sismo_vertical`` y ``redundancia``; sin ellas, ``1.0 E``).
   Son las mismas que ACI 318-19 §5.3.1a a g: (1) = a, (2) = b, (3) = c, (4) = d,
   (6) = e, (5) = f y (7) = g. El factor 0.5 de ``L`` en (3), (4) y (6) que la norma
   permite en algunos destinos es la opción ``reducir_sobrecarga``.
@@ -52,7 +53,7 @@ FACTORES_MASA = {"D": 1.0}
 #: ``L``: sobrecargas de uso (§4.3); ``Lr``: sobrecarga de techo (§4.8, donde se
 #: define ``Lr`` a partir de la mínima de §4.3); ``S``: nieve sobre cubierta plana
 #: (§7.3); ``W``: viento sobre el sistema principal resistente (capítulos 26 y 27);
-#: ``H``: empuje lateral del suelo (§3.2).
+#: ``H``: empuje lateral del suelo (§3.2); ``E``: efecto sísmico (§12.4.2).
 CITAS_CASOS = {
     "D": "§3.1",
     "L": "§4.3",
@@ -60,6 +61,7 @@ CITAS_CASOS = {
     "S": "§7.3",
     "W": "Cap. 26 y 27",
     "H": "§3.2",
+    "E": "§12.4.2",
     "combinaciones": "§2.3.1",
 }
 

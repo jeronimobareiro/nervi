@@ -136,12 +136,14 @@ def activas(diseno: dict | None) -> dict[str, Norma]:
 
 def cita_caso(id: str, tipo: str) -> str:
     """Dónde define la norma de cargas ``id`` el tipo de carga ``tipo`` (``"D"``,
-    ``"L"``, ``"Lr"``, ``"S"``, ``"W"``, ``"H"`` o ``"combinaciones"``), sin el
-    nombre de la norma; ``""`` si su módulo no lo dice o no está implementada.
+    ``"L"``, ``"Lr"``, ``"S"``, ``"W"``, ``"H"``, ``"E"`` o ``"combinaciones"``), sin
+    el nombre de la norma; ``""`` si su módulo no lo dice o no está implementada.
 
     >>> cita_caso("ASCE 7-16", "Lr")
     '§4.8'
     >>> cita_caso("ASCE 7-16", "E")
+    '§12.4.2'
+    >>> cita_caso("ASCE 7-16", "R")
     ''
     """
     norma = obtener("cargas", id)

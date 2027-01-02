@@ -122,6 +122,14 @@ def edificio_2_a_3(datos: Datos) -> Datos:
     return dict(datos)
 
 
+def edificio_3_a_4(datos: Datos) -> Datos:
+    """``edificio`` 3 → 4: la versión 4 solo suma la clave opcional ``sismo`` (el sismo
+    de diseño, C11, #81) y, con ella, el caso ``E`` en las combinaciones. Sin ella no
+    hay sismo, como en la versión 3, así que un ``edificio.json`` 3 ya es válido como 4
+    y no cambia."""
+    return dict(datos)
+
+
 def historial_1_a_2(datos: Datos) -> Datos:
     """``historial`` 1 → 2: la versión 2 solo admite dos partes más en cada cambio
     (``fisico`` y ``edificio``), así que un ``historial.json`` 1 ya es válido como 2
@@ -153,7 +161,7 @@ MIGRACIONES: dict[str, dict[int, Migracion]] = {
         7: fisico_7_a_8,
         8: fisico_8_a_9,
     },
-    "edificio": {1: edificio_1_a_2, 2: edificio_2_a_3},
+    "edificio": {1: edificio_1_a_2, 2: edificio_2_a_3, 3: edificio_3_a_4},
     "calco": {},
     "armados": {},
 }

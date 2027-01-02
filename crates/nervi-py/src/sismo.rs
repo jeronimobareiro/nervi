@@ -234,6 +234,39 @@ pub(crate) fn espectro_3d<'py>(
     Ok(out)
 }
 
+/// El sismo de las combinaciones: `sismo` (el diccionario de [`sismo_desde_dict`]) y
+/// `factores_sismo (n_combinaciones,)`, opcionales y juntos.
+pub(crate) fn sismo_con_factores(
+    py: Python<'_>,
+    modelo: &Modelo3d,
+    sismo: Option<Bound<'_, PyDict>>,
+    factores_sismo: Option<PyReadonlyArray1<'_, f64>>,
+    n_combinaciones: usize,
+) -> PyResult<Option<(Sismo3d, Vec<f64>)>> {
+    match (sismo, factores_sismo) {
+        (None, None) => Ok(None),
+        (Some(d), Some(f)) => {
+            let f = f.as_array().to_vec();
+            if f.len() != n_combinaciones {
+                return Err(PyValueError::new_err(format!(
+                    "'factores_sismo' debe tener un factor por combinación ({n_combinaciones}), \
+                     tiene {}",
+                    f.len()
+                )));
+            }
+            if f.iter().any(|v| !v.is_finite()) {
+                return Err(PyValueError::new_err(
+                    "'factores_sismo' tiene valores que no son finitos",
+                ));
+            }
+            Ok(Some((sismo_desde_dict(py, modelo, &d)?, f)))
+        }
+        _ => Err(PyValueError::new_err(
+            "'sismo' y 'factores_sismo' se dan juntos",
+        )),
+    }
+}
+
 /// Arma el sismo de diseño de un diccionario: `omegas`, `modos`, `inercias`
 /// (los modos del modelo), `espectro`, `direcciones (k, 3)`,
 /// `factores_fuerzas (k,)`, `factores_desplazamientos (k,)`,

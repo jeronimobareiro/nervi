@@ -107,7 +107,7 @@ def test_cada_caso_cita_su_articulo_de_la_norma_de_cargas():
         "H": "§3.2",
     }
     assert normas.cita_caso("ASCE 7-16", "combinaciones") == "§2.3.1"
-    assert normas.cita_caso("ASCE 7-16", "E") == ""
+    assert normas.cita_caso("ASCE 7-16", "E") == "§12.4.2"
     with pytest.raises(ValueError):
         normas.cita_caso("NB 1225", "D")
 

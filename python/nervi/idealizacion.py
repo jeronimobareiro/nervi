@@ -38,13 +38,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from . import _core
+from .formato import edificio as _edificio_fmt
 from .formato import fisico as _fisico_fmt
 from .modelo3d import Modelo3D, ResultadoCaso3D, Resultados3D
 from .reparto import A_METROS, PESO_HORMIGON, TOL_RELATIVA
 from .secciones import circular, rectangular
 
 if TYPE_CHECKING:
-    from .dinamica import ResultadosModal3D
+    from .dinamica import ResultadoSismo3D, ResultadosModal3D
     from .fisico import ModeloFisico
 
 #: Casos que puede tener el modelo generado y de qué casos del reparto de las losas
@@ -58,8 +59,21 @@ CASOS: dict[str, tuple[str, ...]] = {
     "Wx": (),
     "Wy": (),
 }
+#: El sismo de diseño en las combinaciones (C11, #81). No es un caso del modelo (no
+#: tiene cargas): es la respuesta modal espectral de :meth:`ModeloCalculo.sismo`, que
+#: entra en :meth:`ModeloCalculo.resolver` con ``sismo=``.
+CASO_SISMO = _edificio_fmt.CASO_SISMO
 #: Tipo de carga de cada caso (:data:`nervi.design.combinaciones.TIPOS_CARGA`).
-TIPOS_CASO = {"D": "D", "L": "L", "Lr": "Lr", "S": "S", "H": "H", "Wx": "W", "Wy": "W"}
+TIPOS_CASO = {
+    "D": "D",
+    "L": "L",
+    "Lr": "Lr",
+    "S": "S",
+    "H": "H",
+    "Wx": "W",
+    "Wy": "W",
+    CASO_SISMO: "E",
+}
 #: Casos que el modelo generado tiene siempre, aunque no tengan cargas.
 CASOS_BASE = ("D", "L")
 #: Peso específico del acero estructural, kN/m³ (EN 1991-1-1, Anexo A, Tabla A.4).
@@ -109,7 +123,9 @@ def casos_de(mf: ModeloFisico | dict) -> list[str]:
 
 
 def combinaciones(
-    norma: str = "ASCE 7-16", casos: list[str] | tuple[str, ...] = CASOS_BASE
+    norma: str = "ASCE 7-16",
+    casos: list[str] | tuple[str, ...] = CASOS_BASE,
+    sismo: Mapping[str, object] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Combinaciones de resistencia con que se calcula el edificio, generadas con la
     norma de cargas ``norma`` (:mod:`nervi.normas`) para sus ``casos`` (por omisión
@@ -118,6 +134,12 @@ def combinaciones(
     cubierta, ``Wx`` y ``Wy`` viento (cada uno en los dos sentidos) y ``H`` empuje de
     suelo, con su factor cuando suma y cuando se opone
     (:func:`nervi.design.combinaciones.generar`).
+
+    Con el caso ``E`` (:data:`CASO_SISMO`) entran las combinaciones sísmicas (con
+    ASCE 7-16, §2.3.6 (6) y (7)), una sola vez cada una: el sismo espectral no tiene
+    signo y :meth:`ModeloCalculo.resolver` resuelve cada una con ``+E`` y ``-E``.
+    ``sismo`` (los datos de ``edificio.json`` → ``sismo``) da ``Ev = 0.2 SDS D`` (si
+    ``vertical`` no es falso) y la redundancia (``redundancia``) de §12.4.2.
 
     >>> combinaciones()
     {'2.3.1(1): 1.4·D': {'D': 1.4}, '2.3.1(2): 1.2·D + 1.6·L': {'D': 1.2, 'L': 1.6}}
@@ -129,12 +151,51 @@ def combinaciones(
     from .design import combinaciones as _comb
 
     for c in casos:
-        if c not in CASOS:
-            raise ValueError(f"caso {c!r} desconocido; válidos {tuple(CASOS)}")
+        if c not in CASOS and c != CASO_SISMO:
+            raise ValueError(f"caso {c!r} desconocido; válidos {(*CASOS, CASO_SISMO)}")
+    ev, rho = 0.0, 1.0
+    if sismo is not None:
+        if sismo.get("vertical", True):
+            ev = 0.2 * _numero(sismo, "SDS")
+        rho = _numero(sismo, "redundancia", 1.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", _comb.ModuloExperimentalWarning)
-        combs = _comb.generar({c: TIPOS_CASO[c] for c in casos}, norma=norma)
-    return _comb.como_diccionario(combs)
+        combs = _comb.generar(
+            {c: TIPOS_CASO[c] for c in casos}, norma=norma, sismo_vertical=ev, redundancia=rho
+        )
+    salida = _comb.como_diccionario(combs)
+    # El sismo espectral es un valor absoluto: la variante con -E es la misma.
+    return {k: f for k, f in salida.items() if f.get(CASO_SISMO, 0.0) >= 0.0}
+
+
+def expandir_sismo(
+    combinaciones: Mapping[str, Mapping[str, float]],
+) -> dict[str, dict[str, float]]:
+    """Cada combinación con el caso ``E`` (:data:`CASO_SISMO`) en sus dos estados,
+    ``"{nombre} (+E)"`` y ``"{nombre} (-E)"``, con ``+|fE|`` y ``-|fE|``: el sismo
+    espectral es un valor absoluto y la norma lo combina con los dos signos. Las
+    demás quedan igual. ``ValueError`` si un nombre nuevo choca con otro."""
+    salida: dict[str, dict[str, float]] = {}
+    for nombre, f in combinaciones.items():
+        fe = float(f.get(CASO_SISMO, 0.0))
+        if fe == 0.0:
+            salida[nombre] = dict(f)
+            continue
+        for signo, rotulo in ((1.0, "+"), (-1.0, "-")):
+            n = f"{nombre} ({rotulo}{CASO_SISMO})"
+            if n in combinaciones or n in salida:
+                raise ValueError(f"la combinación {n!r} ya existe")
+            salida[n] = {**f, CASO_SISMO: signo * abs(fe)}
+    return salida
+
+
+def _numero(datos: Mapping[str, object], clave: str, defecto: float | None = None) -> float:
+    """El número ``datos[clave]`` (o ``defecto`` si falta). ``ValueError`` si no es un
+    número."""
+    v = datos.get(clave, defecto)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"el sismo necesita {clave!r} numérico")
+    return float(v)
 
 
 def masa_por_defecto(norma: str = "ASCE 7-16") -> dict[str, float]:
@@ -273,6 +334,7 @@ class ModeloCalculo:
         envolvente: bool = False,
         grupos: Mapping[str, Sequence[str]] | None = None,
         segundo_orden: bool = False,
+        sismo: ResultadoSismo3D | None = None,
     ) -> Resultados3D:
         """Resuelve los casos (:attr:`casos`) y las ``combinaciones`` (``{nombre:
         {caso: factor}}``; por omisión las de :func:`combinaciones` con los casos del
@@ -283,7 +345,12 @@ class ModeloCalculo:
         :meth:`envolvente`; ``grupos`` agrega la de cada grupo de combinaciones
         (:meth:`nervi.Modelo3D.resolver`). Con ``segundo_orden=True`` las
         combinaciones se resuelven con P-Δ y las lineales quedan en
-        ``primer_orden``, de la misma llamada; sin combinaciones no hay segundo orden."""
+        ``primer_orden``, de la misma llamada; sin combinaciones no hay segundo orden.
+
+        Con ``sismo`` (:meth:`sismo`) las combinaciones pueden llevar el caso ``E``
+        (:data:`CASO_SISMO`) con su factor con signo: cada una es el estado ``Σ f·caso
+        + fE·|E|`` tal cual, así que las de la norma (``±E``) llegan ya como dos
+        estados (:func:`expandir_sismo`). No va con segundo orden."""
         if combinaciones is None:
             combinaciones = globals()["combinaciones"](casos=self.casos)
         return self.modelo.resolver(
@@ -292,6 +359,70 @@ class ModeloCalculo:
             envolvente=envolvente,
             grupos=grupos,
             segundo_orden=segundo_orden and bool(combinaciones),
+            sismo=None if sismo is None else {CASO_SISMO: sismo},
+            expandir_sismo=False,
+        )
+
+    def sismo(
+        self,
+        datos: Mapping[str, object],
+        modal: ResultadosModal3D,
+        n_estaciones: int = 11,
+    ) -> ResultadoSismo3D:
+        """Sismo de diseño del edificio por análisis modal espectral (C11, #81), con
+        los datos de ``edificio.json`` → ``sismo`` (``docs/formato-nrv.md`` §4g) y los
+        modos ``modal`` de :meth:`modal`: el espectro de ASCE 7-16 (§11.4.6, dividido
+        por ``R/Ie``), las ``direcciones`` con su ``regla`` y, con ``escalado``, las
+        fuerzas escaladas al cortante basal ``V = Cs W`` (§12.9.1.4) con ``W`` el peso
+        de la masa del modal en cada dirección (``masa_total · g``, §12.7.2). Los
+        resultados quedan en kN y en las unidades del modelo; ``n_estaciones`` tiene
+        que ser el de :meth:`resolver`."""
+        from .dinamica import EscaladoASCE7_16, EspectroASCE7_16
+
+        if datos.get("norma", "ASCE 7-16") != "ASCE 7-16":
+            raise ValueError(f"el sismo de la norma {datos.get('norma')!r} no está en Nervi")
+        g = GRAVEDAD / A_METROS[self.longitud]
+        espectro = EspectroASCE7_16(
+            SDS=_numero(datos, "SDS"),
+            SD1=_numero(datos, "SD1"),
+            TL=_numero(datos, "TL"),
+            R=_numero(datos, "R"),
+            Cd=_numero(datos, "Cd"),
+            Ie=_numero(datos, "Ie", 1.0),
+            g=g,
+        )
+        crudas = datos.get("direcciones", ("X", "Y"))
+        if not isinstance(crudas, (list, tuple)):
+            raise ValueError("las direcciones del sismo son una lista, p. ej. ['X', 'Y']")
+        direcciones = [str(d) for d in crudas]
+        escalado = None
+        crudo = datos.get("escalado")
+        if crudo is not None:
+            if not isinstance(crudo, Mapping):
+                raise ValueError("el escalado del sismo es un diccionario con S1 y periodo")
+            periodo = crudo.get("periodo")
+            if isinstance(periodo, Mapping):
+                periodo = {str(d): float(t) for d, t in periodo.items()}
+            elif isinstance(periodo, (int, float)) and not isinstance(periodo, bool):
+                periodo = float(periodo)
+            else:
+                raise ValueError("el escalado del sismo necesita el periodo de cada dirección")
+            eje = {"X": 0, "Y": 1}
+            escalado = EscaladoASCE7_16(
+                peso={d: float(modal.masa_total[eje[d]]) * g for d in direcciones if d in eje},
+                S1=_numero(crudo, "S1"),
+                periodo=periodo,
+            )
+        regla = datos.get("regla", "100-30")
+        return modal.sismo(
+            espectro,
+            direcciones=direcciones,
+            regla=regla if isinstance(regla, str) else _numero(datos, "regla"),
+            escalado=escalado,
+            amortiguamiento=_numero(datos, "amortiguamiento", 0.05),
+            combinacion=str(datos.get("combinacion", "CQC")),
+            n_estaciones=n_estaciones,
+            nombre=CASO_SISMO,
         )
 
     def modal(
