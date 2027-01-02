@@ -13,6 +13,7 @@ pub mod acero;
 pub mod armado;
 pub mod columna;
 pub mod cortante;
+pub mod fundacion;
 pub mod norma;
 pub mod viga;
 pub mod viga_continua;

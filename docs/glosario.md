@@ -260,6 +260,14 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | cumple / no cumple (`cumple`) | passes / fails | atende / não atende | выполняется / не выполняется |
 | sección equivalente (`seccion_equivalente`) | equivalent rectangular section | seção equivalente | эквивалентное сечение |
 | huella del modelo (`modelo_sha256`) | model fingerprint (hash) | impressão digital do modelo | отпечаток модели |
+| zapata aislada (`Zapata`, `nervi.design.zapatas`), base | isolated (spread) footing | sapata isolada | отдельный фундамент (столбчатый) |
+| tensión admisible del suelo (`q_adm`), tensión de contacto | allowable soil (bearing) pressure, contact pressure | tensão admissível do solo, tensão de contato | допускаемое давление на грунт, контактное давление |
+| despegue (`fraccion` de contacto) | uplift (partial contact), tensionless soil | descolamento (contato parcial) | отрыв подошвы (частичный контакт) |
+| núcleo central | kern | núcleo central | ядро сечения |
+| punzonado (`Punzonado`), perímetro crítico (`b0`) | punching (two-way) shear, critical perimeter | punção, perímetro crítico | продавливание, расчётный периметр |
+| cortante en una dirección | one-way (beam) shear | cisalhamento unidirecional | поперечная сила (одностороннее действие) |
+| banda central (`Banda`, `γs`) | central band (short-direction reinforcement) | faixa central | центральная полоса армирования |
+| largo de anclaje recto / con gancho (`ld`, `ldh`) | development length, straight / hooked | comprimento de ancoragem reto / com gancho | длина анкеровки прямая / с крюком |
 
 ## Verbos y palabras frecuentes en el código · Common words in the code
 

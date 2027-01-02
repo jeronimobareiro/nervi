@@ -53,6 +53,7 @@ It has not yet been reviewed by a structural engineer: do not use it for real pr
 ### Steel members per AISC 360-22 (experimental)
 
 - Rolled or welded I-shapes with properties computed from their dimensions, and checks for tension, compression with flexural and torsional buckling and slender elements, flexure with lateral-torsional and local buckling, shear and axial-flexure interaction, in LRFD or ASD (`nervi.design.aisc360`, computed in Rust). Reproduces the AISC design examples within 0.5 %. Not yet in the interface and not yet reviewed by a structural engineer.
+- Isolated footings to ACI 318-19 or CIRSOC 201-2005 (`nervi.design.zapatas`, computed in Rust): soil pressures with biaxial eccentricity and uplift, punching shear with moment transfer, one-way shear, flexure and reinforcement in both directions, bar development and sizing of the footing plan and depth, from the building's support reactions. Not yet in the interface and not yet reviewed by a structural engineer.
 
 ### Desktop interface and documents
 

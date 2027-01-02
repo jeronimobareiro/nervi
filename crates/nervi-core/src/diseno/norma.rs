@@ -84,6 +84,49 @@ pub trait NormaHormigon: Copy + Send + Sync {
 
     /// Separación máxima de estribos verticales, mm, con `vs` en N.
     fn separacion_maxima_estribos(&self, vs: f64, rf: f64, b: f64, d: f64) -> f64;
+
+    // --- Fundaciones (ver [`super::fundacion`]) --------------------------------
+
+    /// `Vc` a cortante en una dirección de una base sin armadura de corte, N, con la
+    /// cuantía `rho_w` de la armadura de flexión de esa dirección; `sin_tamano`
+    /// desprecia el efecto de tamaño donde la norma lo permite.
+    fn vc_fundacion(&self, lam: f64, rf: f64, rho_w: f64, b: f64, d: f64, sin_tamano: bool) -> f64;
+
+    /// Tensión `vc` de punzonado, MPa, con `beta` (lado largo / lado corto de la
+    /// columna), `alfa_s` (40, 30 o 20 según los lados del perímetro crítico), `b0`
+    /// y `d` en mm.
+    #[allow(clippy::too_many_arguments)] // una expresión de la norma con sus datos
+    fn vc_punzonado(
+        &self,
+        lam: f64,
+        rf: f64,
+        beta: f64,
+        alfa_s: f64,
+        b0: f64,
+        d: f64,
+        sin_tamano: bool,
+    ) -> f64;
+
+    /// Cuantía mínima de flexión de una base de altura constante, sobre la sección
+    /// bruta `b h`.
+    fn cuantia_minima_fundacion(&self, fy: f64) -> f64;
+
+    /// Separación máxima entre barras de flexión de una base de altura `h`, mm.
+    fn separacion_maxima_fundacion(&self, h: f64, d_b: f64) -> f64;
+
+    /// Altura útil mínima de una base sobre el suelo, mm.
+    fn altura_util_minima_fundacion(&self) -> f64;
+
+    /// Largo de anclaje recto de una barra inferior traccionada sin epoxi ni
+    /// armadura transversal (`Ktr = 0`), mm; `cb` es la menor distancia del centro
+    /// de la barra a la superficie o la mitad de la separación entre centros.
+    fn largo_anclaje_recto(&self, fy: f64, fc: f64, lam: f64, d_b: f64, cb: f64) -> f64;
+
+    /// Largo de anclaje con gancho normal a 90° de una barra traccionada sin epoxi
+    /// ni armadura de confinamiento, medido hasta el exterior del gancho, mm;
+    /// `recubrimiento` es el lateral, normal al plano del gancho, mm.
+    fn largo_anclaje_gancho(&self, fy: f64, fc: f64, lam: f64, d_b: f64, recubrimiento: f64)
+        -> f64;
 }
 
 /// ACI 318-19, *Building Code Requirements for Structural Concrete*.
@@ -225,6 +268,102 @@ impl NormaHormigon for Aci318_19 {
         } else {
             (d / 4.0).min(300.0)
         }
+    }
+
+    /// §13.2.6.2 permite despreciar `λs` en bases; sin estribos vale la opción c
+    /// de la tabla §22.5.5.1, `0.66 λs λ ρw^(1/3) √f'c b d ≤ 0.42 λ √f'c b d`.
+    #[inline(always)]
+    fn vc_fundacion(&self, lam: f64, rf: f64, rho_w: f64, b: f64, d: f64, sin_tamano: bool) -> f64 {
+        if sin_tamano {
+            let vc = 0.66 * lam * rho_w.powf(1.0 / 3.0) * rf * b * d;
+            vc.min(0.42 * lam * rf * b * d)
+        } else {
+            self.vc_sin_estribos(lam, rf, rho_w, b, d)
+        }
+    }
+
+    /// Tabla §22.6.5.2: el menor de `0.33`, `0.17 (1 + 2/β)` y
+    /// `0.083 (2 + αs d/b0)`, por `λs λ √f'c`; `λs` de §22.6.5.2 salvo que se
+    /// desprecie (§13.2.6.2).
+    #[inline(always)]
+    fn vc_punzonado(
+        &self,
+        lam: f64,
+        rf: f64,
+        beta: f64,
+        alfa_s: f64,
+        b0: f64,
+        d: f64,
+        sin_tamano: bool,
+    ) -> f64 {
+        let ls = if sin_tamano {
+            1.0
+        } else {
+            factor_tamano_aci318_19(d)
+        };
+        let k = 0.33_f64
+            .min(0.17 * (1.0 + 2.0 / beta))
+            .min(0.083 * (2.0 + alfa_s * d / b0));
+        k * ls * lam * rf
+    }
+
+    /// §8.6.1.1, como losa en dos direcciones: `0.0018 Ag`.
+    #[inline(always)]
+    fn cuantia_minima_fundacion(&self, _fy: f64) -> f64 {
+        0.0018
+    }
+
+    /// §8.7.2.2, como losa en dos direcciones: `min(2 h, 450 mm)` en las secciones
+    /// críticas (del lado seguro frente a `min(3 h, 450 mm)` de §7.7.2.3).
+    #[inline(always)]
+    fn separacion_maxima_fundacion(&self, h: f64, _d_b: f64) -> f64 {
+        (2.0 * h).min(450.0)
+    }
+
+    /// §13.3.1.2.
+    #[inline(always)]
+    fn altura_util_minima_fundacion(&self) -> f64 {
+        150.0
+    }
+
+    /// §25.4.2.4: `fy ψt ψe ψs ψg / (1.1 λ √f'c (cb + Ktr)/db) db ≥ 300 mm`, con
+    /// `(cb + Ktr)/db ≤ 2.5`, `√f'c ≤ 8.3 MPa` (§25.4.1.4), `ψt = ψe = 1`, `ψs`
+    /// 0.8 hasta 20 mm y `ψg` por el grado (§25.4.2.5).
+    #[inline(always)]
+    fn largo_anclaje_recto(&self, fy: f64, fc: f64, lam: f64, d_b: f64, cb: f64) -> f64 {
+        let ps = if d_b <= 20.0 { 0.8 } else { 1.0 };
+        let pg = if fy <= 420.0 {
+            1.0
+        } else if fy <= 550.0 {
+            1.15
+        } else {
+            1.3
+        };
+        let conf = (cb / d_b).min(2.5);
+        let ld = fy * ps * pg / (1.1 * lam * fc.sqrt().min(8.3) * conf) * d_b;
+        ld.max(300.0)
+    }
+
+    /// §25.4.3.1: `fy ψe ψr ψo ψc / (23 λ √f'c) db^1.5 ≥ max(8 db, 150 mm)`, con
+    /// `ψr = 1.6` (sin confinamiento), `ψo = 1.0` si el recubrimiento lateral es al
+    /// menos `6 db` y 1.25 si no, y `ψc = f'c/105 + 0.6` bajo 40 MPa (§25.4.3.2).
+    #[inline(always)]
+    fn largo_anclaje_gancho(
+        &self,
+        fy: f64,
+        fc: f64,
+        lam: f64,
+        d_b: f64,
+        recubrimiento: f64,
+    ) -> f64 {
+        let po = if recubrimiento >= 6.0 * d_b {
+            1.0
+        } else {
+            1.25
+        };
+        let pc = if fc < 40.0 { fc / 105.0 + 0.6 } else { 1.0 };
+        let ldh = fy * 1.6 * po * pc / (23.0 * lam * fc.sqrt().min(8.3)) * d_b.powf(1.5);
+        ldh.max(8.0 * d_b).max(150.0)
     }
 }
 
@@ -389,6 +528,85 @@ impl NormaHormigon for Cirsoc201_2005 {
         } else {
             (d / 4.0).min(200.0)
         }
+    }
+
+    /// §15.5.2 remite al capítulo 11: `(1/6) λ √f'c b d` (§11.3.1.1), sin efecto
+    /// de tamaño.
+    #[inline(always)]
+    fn vc_fundacion(&self, lam: f64, rf: f64, _rho_w: f64, b: f64, d: f64, _sin: bool) -> f64 {
+        self.vc_con_estribos(lam, rf, b, d)
+    }
+
+    /// §11.12.2.1: el menor de `(1 + 2/β)/6`, `(αs d/b0 + 2)/12` y `1/3`, por
+    /// `λ √f'c`.
+    #[inline(always)]
+    fn vc_punzonado(
+        &self,
+        lam: f64,
+        rf: f64,
+        beta: f64,
+        alfa_s: f64,
+        b0: f64,
+        d: f64,
+        _sin_tamano: bool,
+    ) -> f64 {
+        let k = ((1.0 + 2.0 / beta) / 6.0)
+            .min((alfa_s * d / b0 + 2.0) / 12.0)
+            .min(1.0 / 3.0);
+        k * lam * rf
+    }
+
+    /// §10.5.4 remite a §7.12.2.1: 0.0020 con `fy` bajo 420 MPa, 0.0018 con 420 y
+    /// `0.0018 · 420 / fy ≥ 0.0014` por encima.
+    #[inline(always)]
+    fn cuantia_minima_fundacion(&self, fy: f64) -> f64 {
+        if fy < 420.0 {
+            0.0020
+        } else {
+            (0.0018 * 420.0 / fy).max(0.0014)
+        }
+    }
+
+    /// §10.5.4 y §7.12.2.2, como los aplican los *Ejemplos de aplicación* de
+    /// INTI-CIRSOC (capítulo 7, bases): `min(2.5 h, 25 db, 300 mm)`.
+    #[inline(always)]
+    fn separacion_maxima_fundacion(&self, h: f64, d_b: f64) -> f64 {
+        (2.5 * h).min(25.0 * d_b).min(300.0)
+    }
+
+    /// §15.7.
+    #[inline(always)]
+    fn altura_util_minima_fundacion(&self) -> f64 {
+        150.0
+    }
+
+    /// §12.2.3: `(9/10) fy ψt ψe ψs λ / (√f'c (cb + Ktr)/db) db ≥ 300 mm`, con
+    /// `(cb + Ktr)/db ≤ 2.5`, `√f'c ≤ 8.3 MPa` (§12.1.2), `ψt = ψe = 1`, `ψs` 0.8
+    /// hasta 16 mm y `λ = 1.3` en hormigón liviano (§12.2.4).
+    #[inline(always)]
+    fn largo_anclaje_recto(&self, fy: f64, fc: f64, lam: f64, d_b: f64, cb: f64) -> f64 {
+        let ps = if d_b <= 16.0 { 0.8 } else { 1.0 };
+        let l = if lam < 1.0 { 1.3 } else { 1.0 };
+        let conf = (cb / d_b).min(2.5);
+        let ld = 9.0 / 10.0 * fy * ps * l / (fc.sqrt().min(8.3) * conf) * d_b;
+        ld.max(300.0)
+    }
+
+    /// §12.5.2: `0.24 ψe λ fy / √f'c db ≥ max(8 db, 150 mm)`, por 0.7 con
+    /// recubrimiento lateral de al menos 60 mm (§12.5.3.1).
+    #[inline(always)]
+    fn largo_anclaje_gancho(
+        &self,
+        fy: f64,
+        fc: f64,
+        lam: f64,
+        d_b: f64,
+        recubrimiento: f64,
+    ) -> f64 {
+        let l = if lam < 1.0 { 1.3 } else { 1.0 };
+        let f = if recubrimiento >= 60.0 { 0.7 } else { 1.0 };
+        let ldh = 0.24 * l * fy / fc.sqrt().min(8.3) * d_b * f;
+        ldh.max(8.0 * d_b).max(150.0)
     }
 }
 

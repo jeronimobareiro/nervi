@@ -1076,6 +1076,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_CONTRATO_DISENO", diseno::VERSION_CONTRATO_DISENO)?;
     m.add("NORMAS_HORMIGON", diseno::NORMAS_HORMIGON.to_vec())?;
     m.add_function(wrap_pyfunction!(diseno::columna_seccion_en, m)?)?;
+    m.add_function(wrap_pyfunction!(diseno::zapata_disenar, m)?)?;
+    m.add_function(wrap_pyfunction!(diseno::zapata_dimensionar, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_armadura_cortante, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_elegir_estribos, m)?)?;
     m.add_function(wrap_pyfunction!(diseno::viga_separacion_maxima, m)?)?;
