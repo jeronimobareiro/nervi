@@ -5,9 +5,8 @@
 //! NumPy contiguos con forma fija; se validan aquí antes de llamar al núcleo.
 
 use nervi_core::espacial::{
-    analizar_3d, analizar_espectro_3d, analizar_modal_3d, Barra3d, CargaBarra3d, CasoCarga3d,
-    CombinacionModal, Espectro, Masas3d, MetodoModal, Modelo3d, PuntoEnvolvente3d,
-    ResultadosCaso3d, ResultadosModal3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
+    analizar_3d, analizar_modal_3d, Barra3d, CargaBarra3d, CasoCarga3d, Masas3d, MetodoModal,
+    Modelo3d, PuntoEnvolvente3d, ResultadosCaso3d, Seccion3d, TipoCargaBarra3d, TipoMasa,
 };
 use nervi_core::numeros::piso_usize;
 use nervi_core::{
@@ -30,15 +29,16 @@ mod losas;
 mod predimensionado;
 mod resumen;
 mod segundo_orden;
+mod sismo;
 
 /// Versión del contrato de datos del pórtico plano que entiende este módulo.
 const VERSION_CONTRATO: u32 = 2;
 /// Versión del contrato de datos del pórtico espacial (`resolver_portico_3d`).
 /// Se versiona aparte para no cambiar el contrato plano.
-pub(crate) const VERSION_CONTRATO_3D: u32 = 3;
+pub(crate) const VERSION_CONTRATO_3D: u32 = 4;
 /// Versión del contrato de datos de la dinámica del pórtico espacial
 /// (`resolver_modal_3d` y `espectro_3d`).
-const VERSION_CONTRATO_DINAMICA: u32 = 2;
+const VERSION_CONTRATO_DINAMICA: u32 = 3;
 
 create_exception!(
     _core,
@@ -569,12 +569,18 @@ fn construir_modelo_3d(
 /// una combinación se evalúan exactos en sus propias estaciones
 /// (`Resultados3d::diagrama_combinado`). `grupos` (opcional) son listas de índices de
 /// combinaciones; agrega `envolventes_grupo`, una envolvente por grupo.
+///
+/// Desde la versión 4, `sismo` (opcional, el diccionario de `sismo_3d`) con
+/// `factores_sismo (n_combinaciones,)` suma a cada combinación `k` el estado
+/// `factores_sismo[k]·E`, con `E` el sismo combinado (valores absolutos): sus
+/// nudos, extremos, diagramas y envolventes. Una combinación de la norma con
+/// `±E` llega como dos filas, una con cada signo.
 #[pyfunction]
 #[pyo3(signature = (
     version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes,
     cargas_nodales, cargas_barra, despl_impuestos, n_estaciones = 11, brazos = None,
     diafragmas = None, maestros = None, combinaciones = None, envolvente = false,
-    grupos = None
+    grupos = None, sismo = None, factores_sismo = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn resolver_portico_3d<'py>(
@@ -597,6 +603,8 @@ fn resolver_portico_3d<'py>(
     combinaciones: Option<PyReadonlyArray2<'py, f64>>,
     envolvente: bool,
     grupos: Option<Vec<Vec<usize>>>,
+    sismo: Option<Bound<'py, PyDict>>,
+    factores_sismo: Option<PyReadonlyArray1<'py, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     if version != VERSION_CONTRATO_3D {
         return Err(PyValueError::new_err(format!(
@@ -651,33 +659,78 @@ fn resolver_portico_3d<'py>(
             "cada grupo de 'grupos' lleva índices de las combinaciones",
         ));
     }
+    let sismo = match (sismo, factores_sismo) {
+        (None, None) => None,
+        (Some(d), Some(f)) => {
+            let f = f.as_array().to_vec();
+            if f.len() != factores.len() {
+                return Err(PyValueError::new_err(format!(
+                    "'factores_sismo' debe tener un factor por combinación ({}), tiene {}",
+                    factores.len(),
+                    f.len()
+                )));
+            }
+            Some((sismo::sismo_desde_dict(py, &modelo, &d)?, f))
+        }
+        _ => {
+            return Err(PyValueError::new_err(
+                "'sismo' y 'factores_sismo' se dan juntos",
+            ))
+        }
+    };
     let (res, combinadas, diagramas_todos, envolventes, por_grupo) = py
         .detach(|| -> Result<_, ErrorNervi> {
             let res = analizar_3d(&modelo)?;
             let combinadas: Vec<ResultadosCaso3d> = if nc == 0 {
                 Vec::new()
             } else {
-                factores.iter().map(|f| res.combinar_extremos(f)).collect()
+                match &sismo {
+                    None => factores.iter().map(|f| res.combinar_extremos(f)).collect(),
+                    Some((s, fs)) => factores
+                        .iter()
+                        .zip(fs)
+                        .map(|(f, &e)| res.combinar_extremos_sismo(f, e, s))
+                        .collect(),
+                }
             };
             let mut diagramas: Vec<Vec<Vec<Seccion3d>>> = (0..nc)
                 .map(|c| res.diagramas_caso(c, n_estaciones))
                 .collect();
             if nc > 0 {
-                diagramas.extend(
-                    factores
-                        .iter()
-                        .map(|f| res.diagramas_combinados(f, n_estaciones)),
-                );
+                match &sismo {
+                    None => diagramas.extend(
+                        factores
+                            .iter()
+                            .map(|f| res.diagramas_combinados(f, n_estaciones)),
+                    ),
+                    Some((s, fs)) => diagramas.extend(
+                        factores
+                            .iter()
+                            .zip(fs)
+                            .map(|(f, &e)| res.diagramas_combinados_sismo(f, e, s, n_estaciones)),
+                    ),
+                }
             }
-            let envolventes = if envolvente && nc > 0 {
-                Some(res.envolventes(&factores, n_estaciones))
-            } else {
-                None
+            let envolventes = match (&sismo, envolvente && nc > 0) {
+                (_, false) => None,
+                (None, true) => Some(res.envolventes(&factores, n_estaciones)),
+                (Some((s, fs)), true) => {
+                    Some(res.envolventes_sismo(&factores, fs, s, n_estaciones)?)
+                }
             };
-            let por_grupo: Vec<_> = grupos
-                .iter()
-                .filter_map(|g| res.envolventes_de(&factores, g, n_estaciones))
-                .collect();
+            let por_grupo: Vec<_> = match &sismo {
+                None => grupos
+                    .iter()
+                    .filter_map(|g| res.envolventes_de(&factores, g, n_estaciones))
+                    .collect(),
+                Some((s, fs)) => grupos
+                    .iter()
+                    .map(|g| res.envolventes_sismo_de(&factores, fs, s, g, n_estaciones))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+            };
             Ok((res, combinadas, diagramas, envolventes, por_grupo))
         })
         .map_err(|e| error_a_python(py, e))?;
@@ -809,7 +862,7 @@ pub(crate) fn envolvente_a_python<'py>(
     Ok(dic)
 }
 
-fn verificar_version_dinamica(version: u32) -> PyResult<()> {
+pub(crate) fn verificar_version_dinamica(version: u32) -> PyResult<()> {
     if version != VERSION_CONTRATO_DINAMICA {
         return Err(PyValueError::new_err(format!(
             "versión de contrato de dinámica {version} no soportada \
@@ -864,7 +917,7 @@ pub(crate) fn por_nudo(filas: &[Vec<[f64; 6]>], n: usize) -> Array3<f64> {
     out
 }
 
-fn filas3(v: &[[f64; 3]]) -> Array2<f64> {
+pub(crate) fn filas3(v: &[[f64; 3]]) -> Array2<f64> {
     Array2::from_shape_fn((v.len(), 3), |(i, d)| v[i][d])
 }
 
@@ -990,165 +1043,6 @@ fn resolver_modal_3d<'py>(
     Ok(out)
 }
 
-/// Respuesta por espectro en una dirección (contrato de dinámica, versión 1).
-///
-/// Toma los modos de `resolver_modal_3d` (`omegas (n_modos,)`, `modos` e
-/// `inercias (n_modos, n_nudos, 6)`) y el espectro `periodos_espectro`,
-/// `aceleraciones_espectro` (mismo largo, periodos crecientes). `combinacion`
-/// 0 = SRSS, 1 = CQC. Devuelve las magnitudes combinadas (valores absolutos)
-/// `desplazamientos, reacciones (n_nudos, 6)`, `fuerzas_extremo (n_barras,
-/// 12)`, `cortante_basal (3,)`, `diagramas` (como un caso de
-/// `resolver_portico_3d`, en estaciones equidistantes), y por modo
-/// `aceleraciones`, `factores`, `cortante_basal_modal (n_modos, 3)` y
-/// `correlacion (n_modos, n_modos)`.
-#[pyfunction]
-#[pyo3(signature = (
-    version, modelo, omegas, modos, inercias, periodos_espectro, aceleraciones_espectro,
-    direccion, amortiguamiento, combinacion, n_estaciones = 11
-))]
-#[allow(clippy::too_many_arguments)]
-fn espectro_3d<'py>(
-    py: Python<'py>,
-    version: u32,
-    modelo: &Bound<'py, PyDict>,
-    omegas: PyReadonlyArray1<'py, f64>,
-    modos: PyReadonlyArray3<'py, f64>,
-    inercias: PyReadonlyArray3<'py, f64>,
-    periodos_espectro: PyReadonlyArray1<'py, f64>,
-    aceleraciones_espectro: PyReadonlyArray1<'py, f64>,
-    direccion: PyReadonlyArray1<'py, f64>,
-    amortiguamiento: f64,
-    combinacion: u8,
-    n_estaciones: usize,
-) -> PyResult<Bound<'py, PyDict>> {
-    verificar_version_dinamica(version)?;
-    let modelo = modelo_desde_dict(modelo)?;
-    let (n, m) = (modelo.nudos.len(), modelo.barras.len());
-    let omegas = omegas.as_array();
-    let modos = modos.as_array();
-    let inercias = inercias.as_array();
-    let direccion = direccion.as_array();
-    let nm = omegas.len();
-    verificar_forma("modos", modos.shape(), &[nm, n, 6])?;
-    verificar_forma("inercias", inercias.shape(), &[nm, n, 6])?;
-    verificar_forma("direccion", direccion.shape(), &[3])?;
-    let leer = |a: &numpy::ndarray::ArrayView3<'_, f64>| -> Vec<Vec<[f64; 6]>> {
-        (0..nm)
-            .map(|k| {
-                (0..n)
-                    .map(|i| std::array::from_fn(|d| a[[k, i, d]]))
-                    .collect()
-            })
-            .collect()
-    };
-    let modal = ResultadosModal3d {
-        omegas: omegas.to_vec(),
-        periodos: omegas
-            .iter()
-            .map(|w| 2.0 * std::f64::consts::PI / w)
-            .collect(),
-        frecuencias: omegas
-            .iter()
-            .map(|w| w / (2.0 * std::f64::consts::PI))
-            .collect(),
-        modos: leer(&modos),
-        inercias: leer(&inercias),
-        factores_participacion: Vec::new(),
-        masas_efectivas: Vec::new(),
-        masa_total: [0.0; 3],
-        gdl_sin_rigidez: Vec::new(),
-        n_gdl_masa: 0,
-        metodo: MetodoModal::Automatico,
-        diafragmas: Vec::new(),
-        // El espectro no la usa: los modos vienen ya calculados.
-        condicion: f64::NAN,
-    };
-    let espectro = Espectro::new(
-        periodos_espectro.as_array().to_vec(),
-        aceleraciones_espectro.as_array().to_vec(),
-    )
-    .map_err(|e| error_a_python(py, e))?;
-    let combinacion = match combinacion {
-        0 => CombinacionModal::Srss,
-        1 => CombinacionModal::Cqc,
-        t => {
-            return Err(PyValueError::new_err(format!(
-                "combinación {t} desconocida (0 = SRSS, 1 = CQC)"
-            )))
-        }
-    };
-    let dir = [direccion[0], direccion[1], direccion[2]];
-    let r = py
-        .detach(|| {
-            analizar_espectro_3d(
-                &modelo,
-                &modal,
-                &espectro,
-                dir,
-                amortiguamiento,
-                combinacion,
-            )
-        })
-        .map_err(|e| error_a_python(py, e))?;
-
-    let out = PyDict::new(py);
-    out.set_item(
-        "desplazamientos",
-        Array2::from_shape_fn((n, 6), |(i, d)| r.desplazamientos[i][d]).into_pyarray(py),
-    )?;
-    out.set_item(
-        "reacciones",
-        Array2::from_shape_fn((n, 6), |(i, d)| r.reacciones[i][d]).into_pyarray(py),
-    )?;
-    out.set_item(
-        "fuerzas_extremo",
-        Array2::from_shape_fn((m, 12), |(i, d)| r.fuerzas_extremo[i][d]).into_pyarray(py),
-    )?;
-    out.set_item(
-        "cortante_basal",
-        Array1::from(r.cortante_basal.to_vec()).into_pyarray(py),
-    )?;
-    out.set_item(
-        "cortante_basal_modal",
-        filas3(&r.cortante_basal_modal).into_pyarray(py),
-    )?;
-    out.set_item(
-        "aceleraciones",
-        Array1::from(r.aceleraciones.clone()).into_pyarray(py),
-    )?;
-    out.set_item(
-        "factores",
-        Array1::from(r.factores.clone()).into_pyarray(py),
-    )?;
-    out.set_item(
-        "correlacion",
-        Array2::from_shape_fn((nm, nm), |(i, j)| r.correlacion[i][j]).into_pyarray(py),
-    )?;
-    let mut cols: [Vec<f64>; 11] = Default::default();
-    let mut barra_col: Vec<i64> = Vec::new();
-    for k in 0..m {
-        for s in r.diagrama(k, n_estaciones) {
-            barra_col.push(indice_i64(k)?);
-            for (col, val) in cols
-                .iter_mut()
-                .zip([s.x, s.n, s.vy, s.vz, s.t, s.my, s.mz, s.u, s.v, s.w, s.rx])
-            {
-                col.push(val);
-            }
-        }
-    }
-    let dic = PyDict::new(py);
-    dic.set_item("barra", barra_col.into_pyarray(py))?;
-    for (nombre, col) in ["x", "N", "Vy", "Vz", "T", "My", "Mz", "u", "v", "w", "rx"]
-        .iter()
-        .zip(cols)
-    {
-        dic.set_item(*nombre, col.into_pyarray(py))?;
-    }
-    out.set_item("diagramas", dic)?;
-    Ok(out)
-}
-
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("VERSION_CONTRATO", VERSION_CONTRATO)?;
@@ -1162,7 +1056,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resolver_portico_3d, m)?)?;
     m.add("VERSION_CONTRATO_DINAMICA", VERSION_CONTRATO_DINAMICA)?;
     m.add_function(wrap_pyfunction!(resolver_modal_3d, m)?)?;
-    m.add_function(wrap_pyfunction!(espectro_3d, m)?)?;
+    sismo::registrar(m)?;
     m.add_function(wrap_pyfunction!(deformada::deformada_3d, m)?)?;
     m.add(
         "InestabilidadError",

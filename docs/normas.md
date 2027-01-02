@@ -8,7 +8,7 @@ Cada proyecto elige una norma por **familia**. Se guardan en `diseno.json` → `
 
 | Familia | Qué decide | Por defecto | Estado |
 |---|---|---|---|
-| `cargas` | Tipos de carga y combinaciones (más adelante viento y espectro) | ASCE 7-16 | Implementadas: combinaciones de resistencia de ASCE/SEI 7-16 §2.3.1 y §2.3.6 (los mismos factores que ACI 318-19 §5.3.1), citadas como ASCE 7-16, y CIRSOC 101-2005 con las combinaciones de CIRSOC 201-2005 §9.2.1 (experimental) |
+| `cargas` | Tipos de carga y combinaciones, espectro sísmico (más adelante viento) | ASCE 7-16 | Implementadas: combinaciones de resistencia de ASCE/SEI 7-16 §2.3.1 y §2.3.6 (los mismos factores que ACI 318-19 §5.3.1), citadas como ASCE 7-16, y CIRSOC 101-2005 con las combinaciones de CIRSOC 201-2005 §9.2.1 (experimental). Espectro de diseño, `Cs` y escalado de ASCE 7-16 en el motor del pórtico espacial (`nervi_core::espacial::sismo`, entrada 2027-01-02-02, experimental), todavía sin el registro de normas ni el edificio |
 | `hormigon` | Materiales, `φ`, bloque de tensiones, armaduras mínimas, separaciones, verificaciones | ACI 318-19 | ACI 318-19 y CIRSOC 201-2005 implementadas (experimentales): vigas y columnas del pórtico y del edificio; ACI 318-25 registrada, en preparación |
 | `acero` | Perfiles, pandeo, uniones (Fase 9) | AISC 360-22 | Verificación de barras I en el motor (`nervi.design.aisc360`, experimental); falta el diseño de los elementos del proyecto, así que sigue *en preparación* en la interfaz |
 
@@ -43,6 +43,7 @@ No se transcriben textos, tablas ni figuras de las normas: se implementa el mét
 
 ## Pendientes
 
+- Sismo normativo (C11): el espectro, `Cs`, el escalado y las direcciones de ASCE 7-16 ya están en el motor del pórtico espacial (entrada 2027-01-02-02); faltan pasarlo por el registro de normas (que el espectro salga de la norma de cargas del proyecto), la excentricidad accidental, `ρ` y `Ev`, y el sismo en el modelo físico. INPRES-CIRSOC 103 sigue sin estudiar.
 - Sismo en el modelo físico (los casos de techo, nieve, empuje y viento llegaron con el issue #150; las fuerzas de viento las da quien proyecta hasta que llegue el cálculo de viento, #80, y el empuje hasta el #151).
 - Implementar ACI 318-25 (ya registrada, sin diseño; C7 de la hoja de ruta).
 - CIRSOC 201-2005: losas, armado barra por barra con los anclajes de §12, servicio (flechas y fisuración), y la revisión de un ingeniero estructural. CIRSOC 301 (acero), 102 (viento), 104 (nieve) e INPRES-CIRSOC 103 (sismo) siguen sin estudiar. ABNT NBR (Idea 7) también.

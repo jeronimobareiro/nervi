@@ -40,12 +40,14 @@ pub mod modelo;
 pub(crate) mod restricciones;
 pub mod resumen;
 pub mod segundo_orden;
+pub mod sismo;
 
 pub use analisis::{analizar_3d, PuntoEnvolvente3d, Resultados3d, ResultadosCaso3d, Seccion3d};
 pub use deformada::{deformada_3d, Deformada3d};
 pub use dinamica::{
     analizar_espectro_3d, analizar_modal_3d, coeficiente_cqc, CombinacionModal, Espectro,
-    MasaDiafragma, Masas3d, MetodoModal, ResultadosEspectro3d, ResultadosModal3d, TipoMasa,
+    EspectroDiseno, MasaDiafragma, Masas3d, MetodoModal, ResultadosEspectro3d, ResultadosModal3d,
+    TipoMasa,
 };
 pub use elemento::{
     ejes_locales, geometrica_consistente_local, geometrica_pdelta_local, CargaLocal3d,
@@ -54,4 +56,8 @@ pub use modelo::{Barra3d, CargaBarra3d, CasoCarga3d, Diafragma, Modelo3d, TipoCa
 pub use segundo_orden::{
     analizar_pandeo_3d, analizar_pdelta_3d, caso_combinado, estabilidad_pisos, fuerza_corte_piso,
     EstabilidadPisos, MatrizGeometrica, Piso, ResultadosPDelta3d, ResultadosPandeo3d,
+};
+pub use sismo::{
+    coeficiente_sismico_asce7_16, escalado_asce7_16, CoeficienteSismico, CombinacionDireccional,
+    ComponenteSismo, EcuacionCs, EscaladoCortante, EspectroAsce7_16, Sismo3d,
 };

@@ -19,6 +19,7 @@ use crate::espacial::elemento::{
 };
 use crate::espacial::modelo::Modelo3d;
 use crate::espacial::restricciones::Restricciones;
+use crate::espacial::sismo::Sismo3d;
 use crate::solucion::resolver_sistema;
 
 /// Resultados de un caso de carga del pórtico espacial.
@@ -672,6 +673,70 @@ impl Resultados3d {
         barra: usize,
         n_estaciones: usize,
     ) -> Vec<PuntoEnvolvente3d> {
+        self.envolvente_barra_con(combinaciones, None, barra, n_estaciones)
+    }
+
+    /// Envolvente de una barra con combinaciones que llevan sismo: la
+    /// combinación `k` es el estado `Σ combinaciones[k][c]·caso c +
+    /// factores_sismo[k]·E`, con `E` la respuesta del `sismo` (valores absolutos,
+    /// [`Sismo3d`]): con `fE > 0` cada magnitud suma `|E|` y con `fE < 0` lo
+    /// resta. Por eso una combinación de la norma con `±E` entra como dos
+    /// combinaciones, una con cada signo. Las estaciones son las de
+    /// [`Self::envolvente_barra`]; la respuesta espectral no tiene cargas en el
+    /// tramo. Una combinación con `fE = 0` da los mismos números que
+    /// [`Self::envolvente_barra`], bit a bit.
+    ///
+    /// Error si `factores_sismo` no tiene un factor por combinación o si el sismo
+    /// no es del mismo modelo.
+    pub fn envolvente_barra_sismo(
+        &self,
+        combinaciones: &[Vec<f64>],
+        factores_sismo: &[f64],
+        sismo: &Sismo3d,
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Resultado<Vec<PuntoEnvolvente3d>> {
+        self.validar_sismo(combinaciones.len(), factores_sismo, sismo)?;
+        Ok(self.envolvente_barra_con(
+            combinaciones,
+            Some((factores_sismo, sismo)),
+            barra,
+            n_estaciones,
+        ))
+    }
+
+    fn validar_sismo(
+        &self,
+        n_combinaciones: usize,
+        factores_sismo: &[f64],
+        sismo: &Sismo3d,
+    ) -> Resultado<()> {
+        if factores_sismo.len() != n_combinaciones {
+            return Err(ErrorNervi::ModeloInvalido(format!(
+                "hay {n_combinaciones} combinaciones y {} factores del sismo",
+                factores_sismo.len()
+            )));
+        }
+        if factores_sismo.iter().any(|f| !f.is_finite()) {
+            return Err(ErrorNervi::ModeloInvalido(
+                "los factores del sismo deben ser finitos".into(),
+            ));
+        }
+        if sismo.n_barras() != self.barras.len() {
+            return Err(ErrorNervi::ModeloInvalido(
+                "el sismo no es del mismo modelo que los casos".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn envolvente_barra_con(
+        &self,
+        combinaciones: &[Vec<f64>],
+        sismo: Option<(&[f64], &Sismo3d)>,
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Vec<PuntoEnvolvente3d> {
         if combinaciones.is_empty() {
             return Vec::new();
         }
@@ -703,6 +768,12 @@ impl Resultados3d {
                         }
                     })
                     .collect();
+                // El sismo se evalúa una vez por estación, solo si alguna combinación lo usa.
+                let e = sismo.and_then(|(fs, sm)| {
+                    fs.iter()
+                        .any(|f| *f != 0.0)
+                        .then(|| (fs, sm.seccion(barra, x)))
+                });
                 let mut p = PuntoEnvolvente3d {
                     x,
                     lado_derecho: der,
@@ -713,14 +784,24 @@ impl Resultados3d {
                 };
                 for (k, f) in combinaciones.iter().enumerate() {
                     let s = self.superponer(f, x, |c| por_caso[c]);
-                    for (e, v) in [s.n, s.vy, s.vz, s.t, s.my, s.mz].into_iter().enumerate() {
-                        if v > p.max[e] {
-                            p.max[e] = v;
-                            p.comb_max[e] = k;
+                    let valores = [s.n, s.vy, s.vz, s.t, s.my, s.mz];
+                    // Sin sismo en la combinación, los mismos valores (sin sumar un cero).
+                    let valores: [f64; 6] = match &e {
+                        Some((fs, se)) if fs[k] != 0.0 => {
+                            let a = fs[k];
+                            let de = [se.n, se.vy, se.vz, se.t, se.my, se.mz];
+                            std::array::from_fn(|i| valores[i] + a * de[i])
                         }
-                        if v < p.min[e] {
-                            p.min[e] = v;
-                            p.comb_min[e] = k;
+                        _ => valores,
+                    };
+                    for (i, v) in valores.into_iter().enumerate() {
+                        if v > p.max[i] {
+                            p.max[i] = v;
+                            p.comb_max[i] = k;
+                        }
+                        if v < p.min[i] {
+                            p.min[i] = v;
+                            p.comb_min[i] = k;
                         }
                     }
                 }
@@ -763,6 +844,148 @@ impl Resultados3d {
             p.comb_min = p.comb_min.map(|k| grupo[k]);
         }
         Some(env)
+    }
+
+    /// Envolventes de todas las barras con sismo
+    /// ([`Self::envolvente_barra_sismo`]), en paralelo por barra y en el orden de
+    /// las barras.
+    pub fn envolventes_sismo(
+        &self,
+        combinaciones: &[Vec<f64>],
+        factores_sismo: &[f64],
+        sismo: &Sismo3d,
+        n_estaciones: usize,
+    ) -> Resultado<Vec<Vec<PuntoEnvolvente3d>>> {
+        use rayon::prelude::*;
+        self.validar_sismo(combinaciones.len(), factores_sismo, sismo)?;
+        Ok((0..self.barras.len())
+            .into_par_iter()
+            .map(|k| {
+                self.envolvente_barra_con(
+                    combinaciones,
+                    Some((factores_sismo, sismo)),
+                    k,
+                    n_estaciones,
+                )
+            })
+            .collect())
+    }
+
+    /// Envolventes con sismo de un `grupo` de las combinaciones, como
+    /// [`Self::envolventes_de`]. `Ok(None)` si el grupo nombra una combinación
+    /// que no está.
+    pub fn envolventes_sismo_de(
+        &self,
+        combinaciones: &[Vec<f64>],
+        factores_sismo: &[f64],
+        sismo: &Sismo3d,
+        grupo: &[usize],
+        n_estaciones: usize,
+    ) -> Resultado<Option<Vec<Vec<PuntoEnvolvente3d>>>> {
+        self.validar_sismo(combinaciones.len(), factores_sismo, sismo)?;
+        let Some(propias) = grupo
+            .iter()
+            .map(|&k| combinaciones.get(k).cloned())
+            .collect::<Option<Vec<Vec<f64>>>>()
+        else {
+            return Ok(None);
+        };
+        let fs: Vec<f64> = grupo.iter().map(|&k| factores_sismo[k]).collect();
+        let mut env = self.envolventes_sismo(&propias, &fs, sismo, n_estaciones)?;
+        for p in env.iter_mut().flatten() {
+            p.comb_max = p.comb_max.map(|k| grupo[k]);
+            p.comb_min = p.comb_min.map(|k| grupo[k]);
+        }
+        Ok(Some(env))
+    }
+
+    /// Diagrama de la combinación `Σ factores[c]·caso c + factor_sismo·E` en las
+    /// estaciones de [`Self::diagrama_combinado`]: cada magnitud, esfuerzo o
+    /// desplazamiento, suma el valor absoluto del sismo por `factor_sismo` (con
+    /// su signo). Con `factor_sismo = 0` es [`Self::diagrama_combinado`].
+    pub fn diagrama_combinado_sismo(
+        &self,
+        factores: &[f64],
+        factor_sismo: f64,
+        sismo: &Sismo3d,
+        barra: usize,
+        n_estaciones: usize,
+    ) -> Vec<Seccion3d> {
+        let a = factor_sismo;
+        self.estaciones_combinadas(factores, barra, n_estaciones)
+            .into_iter()
+            .map(|(x, der)| {
+                let s = self.seccion_combinada(factores, barra, x, der);
+                if a == 0.0 {
+                    return s;
+                }
+                let e = sismo.seccion(barra, x);
+                Seccion3d {
+                    x,
+                    n: s.n + a * e.n,
+                    vy: s.vy + a * e.vy,
+                    vz: s.vz + a * e.vz,
+                    t: s.t + a * e.t,
+                    my: s.my + a * e.my,
+                    mz: s.mz + a * e.mz,
+                    u: s.u + a * e.u,
+                    v: s.v + a * e.v,
+                    w: s.w + a * e.w,
+                    rx: s.rx + a * e.rx,
+                }
+            })
+            .collect()
+    }
+
+    /// Diagramas de todas las barras de [`Self::diagrama_combinado_sismo`], en
+    /// paralelo por barra y en el orden de las barras.
+    pub fn diagramas_combinados_sismo(
+        &self,
+        factores: &[f64],
+        factor_sismo: f64,
+        sismo: &Sismo3d,
+        n_estaciones: usize,
+    ) -> Vec<Vec<Seccion3d>> {
+        use rayon::prelude::*;
+        (0..self.barras.len())
+            .into_par_iter()
+            .map(|k| self.diagrama_combinado_sismo(factores, factor_sismo, sismo, k, n_estaciones))
+            .collect()
+    }
+
+    /// Nudos y extremos de la combinación con sismo
+    /// `Σ factores[c]·caso c + factor_sismo·E` ([`Self::combinar_extremos`]
+    /// más el sismo en desplazamientos, reacciones y fuerzas de extremo). Los
+    /// desplazamientos de extremo quedan los de la parte estática: el sismo no
+    /// los da, y no se usan para los diagramas, que se evalúan con
+    /// [`Self::diagrama_combinado_sismo`].
+    pub fn combinar_extremos_sismo(
+        &self,
+        factores: &[f64],
+        factor_sismo: f64,
+        sismo: &Sismo3d,
+    ) -> ResultadosCaso3d {
+        let mut rc = self.combinar_extremos(factores);
+        let a = factor_sismo;
+        if a == 0.0 {
+            return rc;
+        }
+        for (o, v) in rc.desplazamientos.iter_mut().zip(&sismo.desplazamientos) {
+            for k in 0..6 {
+                o[k] += a * v[k];
+            }
+        }
+        for (o, v) in rc.reacciones.iter_mut().zip(&sismo.reacciones) {
+            for k in 0..6 {
+                o[k] += a * v[k];
+            }
+        }
+        for (o, v) in rc.fuerzas_extremo.iter_mut().zip(&sismo.fuerzas_extremo) {
+            for k in 0..12 {
+                o[k] += a * v[k];
+            }
+        }
+        rc
     }
 
     /// Envolventes de las `barras` con los casos `laterales` amplificados: en la

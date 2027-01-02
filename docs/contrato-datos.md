@@ -66,11 +66,11 @@ Diccionario:
 | `gdl` | `"ux"`, `"uy"`, `"rz"` o `None` | GDL de ese nudo (una traslación, salvo que el modo solo tenga giros) |
 | `modos` | lista de listas de `(nudo, gdl, valor)` | modos de mecanismo (hasta 6), cada uno normalizado para que el GDL principal valga 1; solo las componentes con valor absoluto de al menos 1e-6. Vacía para la carga sin rigidez |
 
-# Contrato de datos del pórtico espacial (versión 3D 3)
+# Contrato de datos del pórtico espacial (versión 3D 4)
 
 Función: `nervi._core.resolver_portico_3d(version, coords, conectividad, props, referencias, liberaciones, restricciones, resortes, cargas_nodales, cargas_barra, despl_impuestos, n_estaciones=11, brazos=None, diafragmas=None, maestros=None)` (issues #12, #13 y #14).
 
-Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 3), para que agregar el pórtico espacial no cambie el contrato plano: `resolver_portico_2d` y `VERSION_CONTRATO = 2` siguen iguales. Mismas reglas que arriba: NumPy con forma y tipo fijos, `ValueError` con el nombre del arreglo si una forma no coincide, GIL liberado durante el cálculo y `n_casos` deducido de `cargas_nodales`. Ejes y signos en [`convenciones.md`](convenciones.md) §Pórtico espacial.
+Se versiona aparte con `nervi._core.VERSION_CONTRATO_3D` (hoy 4), para que agregar el pórtico espacial no cambie el contrato plano: `resolver_portico_2d` y `VERSION_CONTRATO = 2` siguen iguales. Mismas reglas que arriba: NumPy con forma y tipo fijos, `ValueError` con el nombre del arreglo si una forma no coincide, GIL liberado durante el cálculo y `n_casos` deducido de `cargas_nodales`. Ejes y signos en [`convenciones.md`](convenciones.md) §Pórtico espacial.
 
 ## Entrada
 
@@ -136,12 +136,13 @@ Cada punto es la elástica exacta del elemento: Hermite de los desplazamientos d
 | 1 | Versión inicial (issues #11 y #12): cargas uniformes, puntuales y trapezoidales. |
 | 2 | Brazos rígidos (`brazos`, #13) y diafragmas rígidos (`diafragmas`, `maestros`, #14), opcionales: un modelo sin ellos da lo mismo que en la versión 1. Con brazos, `L`, las cargas en el tramo, los diagramas y las fuerzas de extremo se refieren a la parte flexible, entre las caras. |
 | 3 | Combinaciones resueltas junto con el modelo (`combinaciones`, opcional; tarea C4, #21 en 3D). Sin ellas, la salida es la de la versión 2, bit a bit. |
+| 4 | Sismo en las combinaciones (C11, #81): `sismo` (el diccionario de `sismo_3d`, ver el contrato de dinámica) y `factores_sismo (n_combinaciones,)`, opcionales y juntos. La combinación `k` es el estado `Σ f·caso + factores_sismo[k]·E`, con `E` el sismo combinado en valores absolutos: cada magnitud (desplazamientos, reacciones, fuerzas de extremo, diagramas en las estaciones de la combinación y envolventes, también por grupo) suma `factores_sismo[k]·|E|`. Una combinación de la norma con `±E` llega como dos filas, una con cada signo (`Modelo3D.resolver` las arma). Los desplazamientos de extremo de esas combinaciones son los de la parte estática. Sin sismo, o con factor 0, la salida es la de la versión 3, bit a bit. |
 
-# Contrato de datos de la dinámica del pórtico espacial (versión 2)
+# Contrato de datos de la dinámica del pórtico espacial (versión 3)
 
-Funciones: `nervi._core.resolver_modal_3d(version, modelo, masas_nodales, masas_lineales, masas_casos, gravedad, tipo_masa, n_modos, metodo=0)` y `nervi._core.espectro_3d(version, modelo, omegas, modos, inercias, periodos_espectro, aceleraciones_espectro, direccion, amortiguamiento, combinacion, n_estaciones=11)` (issues #16, #17 y #18).
+Funciones: `nervi._core.resolver_modal_3d(version, modelo, masas_nodales, masas_lineales, masas_casos, gravedad, tipo_masa, n_modos, metodo=0)`, `nervi._core.espectro_3d(version, modelo, omegas, modos, inercias, espectro, direccion, amortiguamiento, combinacion, n_estaciones=11)` (issues #16, #17 y #18) y, desde la versión 3 (C11, #81), `sismo_3d(version, modelo, sismo, n_estaciones=11)`, más las funciones de la norma `espectro_asce7_16_sa(parametros, periodos)`, `coeficiente_sismico_asce7_16(parametros, periodo, s1)` y `escalado_asce7_16(parametros, periodo, s1, peso, v_modal)`, que no llevan versión.
 
-Se versiona aparte con `nervi._core.VERSION_CONTRATO_DINAMICA` (hoy 2). `modelo` es un diccionario con los arreglos de entrada del contrato 3D (las claves de la tabla de arriba, lo que devuelve `Modelo3D.arreglos()`; `brazos`, `diafragmas` y `maestros` pueden faltar); los dos contratos anteriores no cambian. Convenciones en [`convenciones.md`](convenciones.md) §Dinámica.
+Se versiona aparte con `nervi._core.VERSION_CONTRATO_DINAMICA` (hoy 3). `modelo` es un diccionario con los arreglos de entrada del contrato 3D (las claves de la tabla de arriba, lo que devuelve `Modelo3D.arreglos()`; `brazos`, `diafragmas` y `maestros` pueden faltar); los dos contratos anteriores no cambian. Convenciones en [`convenciones.md`](convenciones.md) §Dinámica.
 
 ## Entrada de `resolver_modal_3d`
 
@@ -173,19 +174,28 @@ Se versiona aparte con `nervi._core.VERSION_CONTRATO_DINAMICA` (hoy 2). `modelo`
 
 ## Entrada y salida de `espectro_3d`
 
-`omegas (n_modos,)`, `modos` e `inercias (n_modos, n_nudos, 6)` son los de `resolver_modal_3d` con el mismo modelo. `periodos_espectro` y `aceleraciones_espectro` (float64, mismo largo, periodos estrictamente crecientes y aceleraciones no negativas), `direccion` (float64 `(3,)`), `amortiguamiento` en `[0, 1)` y `combinacion` 0 = SRSS, 1 = CQC.
+`omegas (n_modos,)`, `modos` e `inercias (n_modos, n_nudos, 6)` son los de `resolver_modal_3d` con el mismo modelo. `espectro` es un diccionario: `{"tipo": "puntos", "periodos", "aceleraciones"}` (float64, mismo largo, periodos estrictamente crecientes y aceleraciones no negativas) o `{"tipo": "ASCE 7-16", "SDS", "SD1", "TL", "R", "Cd", "Ie", "g"}` (todos positivos; `SDS` y `SD1` en `g`, `g` en las unidades del modelo). `direccion` (float64 `(3,)`), `amortiguamiento` en `[0, 1)` y `combinacion` 0 = SRSS, 1 = CQC.
 
 | Clave | Forma | Contenido |
 |---|---|---|
 | `desplazamientos`, `reacciones` | `(n_nudos, 6)` | combinados, valores absolutos |
 | `fuerzas_extremo` | `(n_barras, 12)` | combinadas, valores absolutos |
 | `cortante_basal` | `(3,)` | combinación de los cortantes basales de cada modo |
+| `cortante_basal_direccion` | float | combinación de la proyección del cortante de cada modo sobre la dirección unitaria de la excitación (el `Vt` de ASCE 7-16 §12.9.1.4) |
 | `cortante_basal_modal` | `(n_modos, 3)` | suma de reacciones de cada modo, con signo |
 | `aceleraciones`, `factores` | `(n_modos,)` | `Sa(Tₙ)` y `Γₙ` en la dirección de excitación |
 | `correlacion` | `(n_modos, n_modos)` | coeficientes `ρᵢⱼ` (identidad en SRSS) |
 | `diagramas` | diccionario | como un caso de `resolver_portico_3d`, combinado, en `n_estaciones` estaciones equidistantes por barra |
 
-Errores: `ValueError` por datos inválidos (masas negativas, modelo sin masa, espectro mal definido) y `MecanismoError` si la estructura es inestable o hay masa en un GDL sin rigidez.
+## Sismo de diseño: `sismo_3d` y las funciones de la norma
+
+`sismo` es un diccionario con `omegas`, `modos` e `inercias` (los modos), `espectro` (como en `espectro_3d`), `direcciones (k, 3)`, `factores_fuerzas (k,)` y `factores_desplazamientos (k,)` (positivos: escalan esfuerzos, fuerzas y reacciones, y desplazamientos y giros de cada dirección), `amortiguamiento`, `combinacion` (0 = SRSS, 1 = CQC entre modos), `regla` (0 = SRSS entre direcciones, 1 = porcentaje) y `porcentaje` en `[0, 1]` (0,3 para el 100 % + 30 %). Devuelve `desplazamientos, reacciones (n_nudos, 6)`, `fuerzas_extremo (n_barras, 12)` y `diagramas` (en `n_estaciones` equidistantes) combinados entre direcciones, en valores absolutos, y `cortante_basal (k, 3)`, el de cada dirección ya escalado. El mismo diccionario va en `resolver_portico_3d(..., sismo=, factores_sismo=)` (contrato 3D 4).
+
+- `espectro_asce7_16_sa(parametros, periodos (n,))`: `sa (n,)` (`Sa·g·Ie/R`) y `sa_elastica (n,)` (en `g`), `T0` y `TS`. `parametros` es el diccionario del espectro de ASCE 7-16.
+- `coeficiente_sismico_asce7_16(parametros, periodo, s1)`: `Cs`, `ecuacion` (`"12.8-2"` a `"12.8-6"`) y `Cs_campo_cercano`.
+- `escalado_asce7_16(parametros, periodo, s1, peso, v_modal)`: lo anterior más `V`, `Vt`, `factor_fuerzas`, `factor_derivas` y `factor_desplazamientos`.
+
+Errores: `ValueError` por datos inválidos (masas negativas, modelo sin masa, espectro mal definido, parámetros de la norma no positivos, peso o cortante modal nulos) y `MecanismoError` si la estructura es inestable o hay masa en un GDL sin rigidez.
 
 ### Historial de versiones (dinámica)
 
@@ -193,6 +203,7 @@ Errores: `ValueError` por datos inválidos (masas negativas, modelo sin masa, es
 |---|---|
 | 1 | Versión inicial (issues #16, #17 y #18): masas nodales, lineales y desde casos; modal denso y Lanczos; espectro con SRSS y CQC. |
 | 2 | El modelo admite brazos rígidos y diafragmas (contrato 3D 2); `resolver_modal_3d` devuelve además `diafragmas`, y las `inercias` se dan en los GDL independientes. |
+| 3 | Sismo normativo (C11, #81): `espectro_3d` recibe el espectro como diccionario (por puntos o de ASCE 7-16) en lugar de `periodos_espectro` y `aceleraciones_espectro`, y devuelve `cortante_basal_direccion`; nuevas `sismo_3d` y las funciones de ASCE 7-16. Con el mismo espectro por puntos, los números son los de la versión 2, bit a bit. |
 
 # Contrato de datos del segundo orden (versión 1)
 

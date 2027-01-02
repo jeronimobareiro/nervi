@@ -170,6 +170,11 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | factor de participación (`factores_participacion`) | participation factor | fator de participação | коэффициент участия |
 | masa modal efectiva (`masas_efectivas`) | effective modal mass | massa modal efetiva | эффективная модальная масса |
 | espectro de respuesta (`espectro`) | response spectrum | espectro de resposta | спектр ответа |
+| espectro de diseño (`EspectroAsce7_16`) | design response spectrum | espectro de projeto | расчётный спектр |
+| coeficiente sísmico (`cs`) | seismic response coefficient | coeficiente sísmico | сейсмический коэффициент |
+| escalado del cortante basal (`escalado`) | base shear scaling | escalonamento do cortante basal | масштабирование базовой сдвигающей силы |
+| combinación direccional (`CombinacionDireccional`) | directional combination (100-30 rule) | combinação direcional | комбинирование направлений |
+| sismo de diseño (`Sismo3d`, `ResultadoSismo3D`) | design earthquake response | sismo de projeto | расчётное сейсмическое воздействие |
 | aceleración espectral (`Sa`, `aceleraciones`) | spectral acceleration | aceleração espectral | спектральное ускорение |
 | amortiguamiento (`amortiguamiento`) | damping ratio | amortecimento | демпфирование |
 | combinación modal SRSS / CQC (`combinacion`) | SRSS / CQC modal combination | combinação modal SRSS / CQC | сочетание форм SRSS / CQC |
