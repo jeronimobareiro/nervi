@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from .dinamica import ResultadosModal3D
     from .dinamica_plana import ResultadoEspectroPlano, ResultadosModalPlano
     from .envolvente import EnvolventeEdificio
+    from .fisico import ModeloFisico
     from .formato.modelo import Indices
     from .idealizacion import ModeloCalculo
     from .memoria.documento import Memoria
@@ -1148,6 +1149,15 @@ class Proyecto:
         self.modal_edificio = mc.modal(self.masa_edificio(), n_modos)
         self._avisar("resultados")
         return self.modal_edificio
+
+    def modelo_fisico(self) -> ModeloFisico:
+        """Copia del modelo físico del edificio. ``ValueError`` si el proyecto es un
+        pórtico plano (no tiene ``fisico``)."""
+        from .fisico import ModeloFisico
+
+        if self.fisico is None:
+            raise ValueError("el proyecto no tiene modelo físico: es un pórtico plano")
+        return ModeloFisico.desde_json(self.fisico)
 
     def resultado_edificio(self) -> ResultadoCaso3D | None:
         """Resultado del edificio (``ResultadoCaso3D``) en el caso o la combinación

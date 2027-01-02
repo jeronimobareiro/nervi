@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import formato
-from ..design.proyecto import AVISO_EXPERIMENTAL
+from ..design.proyecto import AVISO_EXPERIMENTAL, Elemento, ResultadoElemento
 from . import estilo
 from .sesion import Seleccion, Sesion
 
@@ -84,7 +84,7 @@ class PanelDiseno(QWidget):
         capa.setContentsMargins(10, 8, 10, 6)
         capa.setSpacing(6)
 
-        self.aviso = QLabel(f"⚠  {AVISO_EXPERIMENTAL}", objectName="aviso")
+        self.aviso = estilo.nombrado(QLabel(f"⚠  {AVISO_EXPERIMENTAL}"), "aviso")
         self.aviso.setWordWrap(True)
         capa.addWidget(self.aviso)
 
@@ -109,14 +109,14 @@ class PanelDiseno(QWidget):
             ("Estribo", self.estribo, "Diámetro de los estribos"),
             ("Agregado", self.agregado, "Tamaño máximo nominal del agregado"),
         ):
-            lbl = QLabel(texto, objectName="tenue")
+            lbl = estilo.nombrado(QLabel(texto), "tenue")
             lbl.setToolTip(ayuda)
             w.setToolTip(ayuda)
             fila.addWidget(lbl)
             fila.addWidget(w)
         fila.addWidget(self.a_d)
         fila.addStretch()
-        self.b_disenar = QPushButton("Diseñar", objectName="primario")
+        self.b_disenar = estilo.nombrado(QPushButton("Diseñar"), "primario")
         self.b_disenar.clicked.connect(self.disenar)
         fila.addWidget(self.b_disenar)
         capa.addLayout(fila)
@@ -130,13 +130,13 @@ class PanelDiseno(QWidget):
         self.tabla.setHorizontalHeaderLabels(COLUMNAS)
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.verticalHeader().setDefaultSectionSize(28)
-        self.tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         cabecera = self.tabla.horizontalHeader()
-        cabecera.setSectionResizeMode(QHeaderView.ResizeToContents)
-        cabecera.setSectionResizeMode(4, QHeaderView.Interactive)
-        cabecera.setSectionResizeMode(5, QHeaderView.Interactive)
-        cabecera.setSectionResizeMode(6, QHeaderView.Interactive)
+        cabecera.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        cabecera.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
+        cabecera.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
+        cabecera.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
         cabecera.resizeSection(4, 120)
         cabecera.resizeSection(5, 120)
         cabecera.resizeSection(6, 195)
@@ -148,23 +148,23 @@ class PanelDiseno(QWidget):
         cd = QVBoxLayout(derecha)
         cd.setContentsMargins(8, 0, 0, 0)
         cd.setSpacing(4)
-        self.lbl_verif = QLabel("VERIFICACIONES", objectName="seccion")
+        self.lbl_verif = estilo.nombrado(QLabel("VERIFICACIONES"), "seccion")
         cd.addWidget(self.lbl_verif)
         self.verif = QTableWidget(0, len(COLUMNAS_VERIF))
         self.verif.setHorizontalHeaderLabels(COLUMNAS_VERIF)
         self.verif.verticalHeader().setVisible(False)
         self.verif.verticalHeader().setDefaultSectionSize(24)
-        self.verif.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.verif.setSelectionMode(QAbstractItemView.NoSelection)
+        self.verif.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.verif.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         cv = self.verif.horizontalHeader()
-        cv.setSectionResizeMode(QHeaderView.ResizeToContents)
+        cv.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         cv.setStretchLastSection(True)
         cd.addWidget(self.verif, 1)
         self.lbl_notas = QLabel()
         self.lbl_notas.setWordWrap(True)
         cd.addWidget(self.lbl_notas)
 
-        self.division = QSplitter(Qt.Horizontal)
+        self.division = QSplitter(Qt.Orientation.Horizontal)
         self.division.addWidget(self.tabla)
         self.division.addWidget(derecha)
         self.division.setStretchFactor(0, 3)
@@ -173,10 +173,10 @@ class PanelDiseno(QWidget):
         capa.addWidget(self.division, 1)
 
         pie = QHBoxLayout()
-        self.lbl_estado = QLabel(objectName="tenue")
+        self.lbl_estado = estilo.nombrado(QLabel(), "tenue")
         pie.addWidget(self.lbl_estado)
         pie.addSpacing(12)
-        self.lbl_mensaje = QLabel(objectName="tenue")
+        self.lbl_mensaje = estilo.nombrado(QLabel(), "tenue")
         self.lbl_mensaje.setWordWrap(True)
         pie.addWidget(self.lbl_mensaje, 1)
         capa.addLayout(pie)
@@ -187,7 +187,7 @@ class PanelDiseno(QWidget):
         sesion.seleccion_cambiada.connect(self._marcar_seleccion)
         self.actualizar()
 
-    def showEvent(self, evento) -> None:
+    def showEvent(self, evento: QShowEvent) -> None:
         super().showEvent(evento)
         if not self._repartido:
             # La primera vez, 60 % para los elementos y 40 % para las verificaciones.
@@ -196,7 +196,7 @@ class PanelDiseno(QWidget):
             self._repartido = True
 
     # --- Datos ---------------------------------------------------------------------
-    def _criterios_editados(self, *_args) -> None:
+    def _criterios_editados(self, *_args: object) -> None:
         if self._cargando:
             return
         d = copy.deepcopy(self.sesion.diseno)
@@ -210,7 +210,7 @@ class PanelDiseno(QWidget):
         c["seccion_critica_a_d"] = self.a_d.isChecked()
         self.sesion.editar_diseno(d)
 
-    def _editar_elemento(self, barra: int, **cambios) -> None:
+    def _editar_elemento(self, barra: int, **cambios: object) -> None:
         d = copy.deepcopy(self.sesion.diseno)
         lista = d["elementos"]
         e = next((x for x in lista if x["barra"] == barra), None)
@@ -232,7 +232,7 @@ class PanelDiseno(QWidget):
     def _celda_editada(self, item: QTableWidgetItem) -> None:
         if self._cargando or item.column() not in (2, 3):
             return
-        barra = item.data(Qt.UserRole)
+        barra = item.data(Qt.ItemDataRole.UserRole)
         clave = "b" if item.column() == 2 else "h"
         try:
             valor = float(item.text().replace(",", "."))
@@ -253,7 +253,7 @@ class PanelDiseno(QWidget):
     def disenar(self) -> bool:
         """Calcula si hace falta y diseña todas las barras."""
         # La búsqueda de armadura de cada columna tarda uno o dos segundos.
-        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             self.sesion.disenar()
         except Exception as e:  # noqa: BLE001 el error se muestra en el panel, no se pierde
@@ -298,17 +298,20 @@ class PanelDiseno(QWidget):
         self._actualizar_estado()
         self._marcar_seleccion()
 
-    def _llenar_fila(self, fila: int, el, res) -> None:
-        def celda(col: int, texto: str, editable: bool = False, color: str | None = None):
+    def _llenar_fila(self, fila: int, el: Elemento, res: ResultadoElemento | None) -> None:
+        def celda(
+            col: int, texto: str, editable: bool = False, color: str | None = None
+        ) -> QTableWidgetItem:
             item = QTableWidgetItem(texto)
-            item.setData(Qt.UserRole, el.barra)
-            flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+            item.setData(Qt.ItemDataRole.UserRole, el.barra)
+            flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
             if editable:
-                flags |= Qt.ItemIsEditable
+                flags |= Qt.ItemFlag.ItemIsEditable
             item.setFlags(flags)
             if col >= 2:
                 item.setTextAlignment(
-                    (Qt.AlignRight if col in (2, 3) else Qt.AlignLeft) | Qt.AlignVCenter
+                    (Qt.AlignmentFlag.AlignRight if col in (2, 3) else Qt.AlignmentFlag.AlignLeft)
+                    | Qt.AlignmentFlag.AlignVCenter
                 )
             if color:
                 item.setForeground(QColor(color))
@@ -393,7 +396,7 @@ class PanelDiseno(QWidget):
         if filas:
             item = self.tabla.item(filas[0].row(), 0)
             if item is not None:
-                self.sesion.seleccionar(Seleccion("barra", item.data(Qt.UserRole)))
+                self.sesion.seleccionar(Seleccion("barra", item.data(Qt.ItemDataRole.UserRole)))
 
     def _mostrar_verificaciones(self) -> None:
         sel = self.sesion.seleccion
@@ -427,7 +430,9 @@ class PanelDiseno(QWidget):
             for col, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 if col in (1, 2):
-                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
                 if col == 2 and cumple is not None:
                     item.setForeground(QColor(estilo.OK if cumple else estilo.NEGATIVO))
                 self.verif.setItem(k, col, item)
@@ -439,7 +444,7 @@ class PanelDiseno(QWidget):
             return
         for fila in range(self.tabla.rowCount()):
             item = self.tabla.item(fila, 0)
-            if item is not None and item.data(Qt.UserRole) == sel.id:
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == sel.id:
                 if self.tabla.currentRow() != fila:
                     self._cargando = True
                     self.tabla.selectRow(fila)

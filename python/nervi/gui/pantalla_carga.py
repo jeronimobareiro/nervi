@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as _dt
 import math
 import time
+from types import ModuleType
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
@@ -35,6 +36,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QPainter,
     QPainterPath,
+    QPaintEvent,
     QPen,
     QPixmap,
     QPolygonF,
@@ -94,7 +96,7 @@ def version() -> str:
         return "0.1.0"
 
 
-def geometria_marca():
+def geometria_marca() -> ModuleType | None:
     """Geometría de la marca de la carátula, o ``None`` si falta ReportLab."""
     try:
         from ..memoria import marca
@@ -103,9 +105,9 @@ def geometria_marca():
     return marca
 
 
-def _trazado_palabra(marca) -> QPainterPath:
+def _trazado_palabra(marca: ModuleType) -> QPainterPath:
     camino = QPainterPath()
-    camino.setFillRule(Qt.WindingFill)
+    camino.setFillRule(Qt.FillRule.WindingFill)
     for sub in marca._PALABRA:
         for seg in sub:
             if seg[0] == "M":
@@ -129,9 +131,14 @@ class PantallaCarga(QWidget):
     """
 
     def __init__(self, pasos: list[str], tema: estilo.Tema | None = None) -> None:
-        super().__init__(None, Qt.FramelessWindowHint | Qt.SplashScreen | Qt.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.SplashScreen
+            | Qt.WindowType.WindowStaysOnTopHint,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAccessibleName("Nervi se está abriendo")
         self.tema = tema or estilo.actual
         self.pasos = list(pasos)
@@ -144,7 +151,7 @@ class PantallaCarga(QWidget):
         self._inicio: list[float | None] = [None] * len(self._celdas)
         self._t0 = time.monotonic()
         self._terminando: float | None = None
-        self._ventana = None
+        self._ventana: QWidget | None = None
         self._pix: dict[float, QPixmap] = {}
         self._opacidad = 1.0
         self.setFixedSize(ANCHO + MARGEN_IZQ + MARGEN_SOMBRA, ALTO + MARGEN_ARR + MARGEN_SOMBRA)
@@ -179,7 +186,7 @@ class PantallaCarga(QWidget):
         self._avanzar()
         QGuiApplication.processEvents()
 
-    def terminar(self, ventana=None) -> None:
+    def terminar(self, ventana: QWidget | None = None) -> None:
         """La carga terminó: completa los isotipos que faltan (más rápido), se funde y
         se cierra. ``ventana`` pasa al frente al cerrarse."""
         self.k = len(self.pasos)
@@ -206,8 +213,9 @@ class PantallaCarga(QWidget):
     def _avanzar(self) -> None:
         ahora = time.monotonic()
         self._lanzar(ahora)
-        if self._terminando is not None and all(t is not None for t in self._inicio):
-            fin = max(self._inicio) + RELLENO_DESDE + RELLENO
+        inicios = [t for t in self._inicio if t is not None]
+        if self._terminando is not None and len(inicios) == len(self._inicio):
+            fin = max(inicios) + RELLENO_DESDE + RELLENO
             if ahora >= fin + FUNDIDO:
                 self._cerrar()
                 return
@@ -223,10 +231,10 @@ class PantallaCarga(QWidget):
             self._ventana.activateWindow()
 
     # --- Dibujo -----------------------------------------------------------------------
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         t = self.tema
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.translate(MARGEN_IZQ, MARGEN_ARR)
         p.setOpacity(self._opacidad)
         self._tarjeta(p, t)
@@ -238,7 +246,7 @@ class PantallaCarga(QWidget):
     def _tarjeta(self, p: QPainter, t: estilo.Tema) -> None:
         caja = QRectF(0.5, 0.5, ANCHO - 1, ALTO - 1)
         # Sombra suave: capas que se agrandan y se desvanecen, un poco hacia abajo.
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         capas = 14
         for k in range(capas, 0, -1):
             sombra = QColor(0, 0, 0)
@@ -251,7 +259,7 @@ class PantallaCarga(QWidget):
         p.setPen(QPen(QColor(t.borde), 1))
         p.drawRoundedRect(caja, RADIO, RADIO)
 
-    def _fuente(self, px: float, peso=QFont.Normal) -> QFont:
+    def _fuente(self, px: float, peso: QFont.Weight = QFont.Weight.Normal) -> QFont:
         f = QFont(self.font())
         # Medidas en píxeles de la especificación (admite medios píxeles).
         f.setPointSizeF(px * 72 / max(self.logicalDpiY(), 1))
@@ -261,15 +269,15 @@ class PantallaCarga(QWidget):
     def _rotulo(self, p: QPainter, t: estilo.Tema) -> None:
         x0 = ANCHO - RO_DERECHA - RO_ANCHO
         # Sobretítulo espaciado letra a letra para ocupar justo el ancho común.
-        f = self._fuente(9.5, QFont.Bold)
+        f = self._fuente(9.5, QFont.Weight.Bold)
         natural = QFontMetricsF(f).horizontalAdvance(SOBRETITULO)
         extra = (RO_ANCHO - natural) / (len(SOBRETITULO) - 1)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, extra)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, extra)
         p.setFont(f)
         p.setPen(QColor(t.acento))
         p.drawText(
             QRectF(x0, RO_ARRIBA - 4, RO_ANCHO + 20, 16),
-            Qt.AlignLeft | Qt.AlignVCenter,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             SOBRETITULO,
         )
         # Logotipo recortado a su caja visible, de 190 px de ancho.
@@ -281,29 +289,39 @@ class PantallaCarga(QWidget):
         p.setPen(QColor(t.texto_3))
         hoy = _dt.date.today()
         caja = QRectF(x0, y, RO_ANCHO, 16)
-        p.drawText(caja, Qt.AlignLeft | Qt.AlignVCenter, f"Versión {version()}")
-        p.drawText(caja, Qt.AlignRight | Qt.AlignVCenter, f"{MESES[hoy.month - 1]} de {hoy.year}")
+        p.drawText(
+            caja, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"Versión {version()}"
+        )
+        p.drawText(
+            caja,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            f"{MESES[hoy.month - 1]} de {hoy.year}",
+        )
 
     def _tonos(self, t: estilo.Tema) -> tuple[tuple[str, str, str], str]:
         """Tonos de la carátula en el tema claro; isotipo oscuro (cian) en el oscuro."""
         if t.oscuro:
             return TONOS_OSCURO, TINTA_OSCURO
+        if self.marca is None:  # no pasa: sin la marca no se dibuja el isotipo
+            raise RuntimeError("sin ReportLab no hay tonos de la marca")
         return self.marca.TONOS_CLARO, self.marca.TINTA_MARCA
 
     def _logotipo(self, p: QPainter, t: estilo.Tema, origen: QPointF) -> float:
         x0, x1, y0, y1 = CAJA_VISIBLE
         e = RO_ANCHO / (x1 - x0)
-        if self.marca is None:
-            p.setFont(self._fuente(48, QFont.Bold))
+        if self.marca is None or self._palabra is None:
+            p.setFont(self._fuente(48, QFont.Weight.Bold))
             p.setPen(QColor(t.texto))
-            p.drawText(QRectF(origen.x(), origen.y(), RO_ANCHO, 60), Qt.AlignRight, "Nervi")
+            p.drawText(
+                QRectF(origen.x(), origen.y(), RO_ANCHO, 60), Qt.AlignmentFlag.AlignRight, "Nervi"
+            )
             return 60.0
         tonos, tinta = self._tonos(t)
         p.save()
         p.translate(origen)
         p.scale(e, e)
         p.translate(-x0, -y0)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         for puntos, tono in self.marca.ISOTIPO:
             p.setBrush(QColor(tonos[tono]))
             p.drawPolygon(QPolygonF([QPointF(*q) for q in puntos]))
@@ -317,17 +335,25 @@ class PantallaCarga(QWidget):
         p.setFont(self._fuente(12.5))
         p.setPen(QColor(t.texto_2))
         caja = QRectF(izq, 290, ancho, 20)
-        p.drawText(caja, Qt.AlignLeft | Qt.AlignVCenter, self.texto)
+        p.drawText(caja, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.texto)
         p.setPen(QColor(t.texto_3))
-        p.drawText(caja, Qt.AlignRight | Qt.AlignVCenter, f"{self.k} / {len(self.pasos)}")
-        p.setPen(Qt.NoPen)
+        p.drawText(
+            caja,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            f"{self.k} / {len(self.pasos)}",
+        )
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(t.presionado))
         p.drawRect(QRectF(izq, 316, ancho, 3))
         p.setBrush(QColor(t.acento))
         p.drawRect(QRectF(izq, 316, ancho * self.fraccion(), 3))
         p.setFont(self._fuente(11))
         p.setPen(QColor(t.texto_3))
-        p.drawText(QRectF(izq, 332, ancho, 18), Qt.AlignLeft | Qt.AlignVCenter, LICENCIA)
+        p.drawText(
+            QRectF(izq, 332, ancho, 18),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            LICENCIA,
+        )
 
     # --- Triángulo de isotipos ---------------------------------------------------------
     def _lugar(self, fila: int, col: int) -> QPointF:
@@ -358,10 +384,10 @@ class PantallaCarga(QWidget):
         if dpr not in self._pix:
             pix = QPixmap(round(32 * dpr), round(32 * dpr))
             pix.setDevicePixelRatio(dpr)
-            pix.fill(Qt.transparent)
+            pix.fill(Qt.GlobalColor.transparent)
             q = QPainter(pix)
-            q.setRenderHint(QPainter.Antialiasing)
-            q.setPen(Qt.NoPen)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            q.setPen(Qt.PenStyle.NoPen)
             tonos, _ = self._tonos(t)
             for poligono, tono in self._caras():
                 q.setBrush(QColor(tonos[tono]))
@@ -390,7 +416,7 @@ class PantallaCarga(QWidget):
             entra = max(0.0, min(1.0, (tau - RELLENO_DESDE) / RELLENO))
             if entra < 1:
                 p.setOpacity(self._opacidad)
-                p.setBrush(Qt.NoBrush)
+                p.setBrush(Qt.BrushStyle.NoBrush)
                 p.setPen(QPen(tenue, 0.8))
                 p.drawPath(contorno)
             if entra > 0:
@@ -404,12 +430,12 @@ class PantallaCarga(QWidget):
                 if alfa > 0:
                     p.setOpacity(self._opacidad * alfa)
                     pluma = QPen(QColor(t.acento), 1.1)
-                    pluma.setCapStyle(Qt.FlatCap)
+                    pluma.setCapStyle(Qt.PenCapStyle.FlatCap)
                     if avance < 1:
                         # Guion tan largo como lo ya trazado, en unidades del ancho.
                         w = pluma.widthF()
                         pluma.setDashPattern([max(avance * largo / w, 0.01), largo / w + 1])
                     p.setPen(pluma)
-                    p.setBrush(Qt.NoBrush)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
                     p.drawPath(contorno)
             p.restore()

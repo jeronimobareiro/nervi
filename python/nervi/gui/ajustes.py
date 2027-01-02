@@ -17,8 +17,11 @@ Ver ``docs/diseno-interfaz.md`` §Menús y ajustes.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
@@ -42,6 +45,15 @@ from ..fisico import ModeloFisico
 from . import estilo, iconos
 from .controles import Interruptor, TarjetaOpcion
 
+if TYPE_CHECKING:
+    from .sesion import Sesion
+
+#: Etiqueta de una fila de los ajustes: texto, ``(ícono, texto)``, un control propio o
+#: ``None`` para que el control ocupe la fila entera.
+Etiqueta = str | tuple[str, str] | QWidget | None
+#: Grupo de una página: título y filas ``(etiqueta, control)``.
+Grupo = tuple[str, Sequence[tuple[Etiqueta, QWidget]]]
+
 #: Con un valor, las preferencias se leen y escriben en ese archivo INI en vez del
 #: lugar de siempre del sistema. Lo usan las pruebas para no tocar las del usuario.
 ARCHIVO: str | None = None
@@ -50,7 +62,7 @@ ARCHIVO: str | None = None
 def configuracion() -> QSettings:
     """Donde se guardan las preferencias de esta computadora."""
     if ARCHIVO is not None:
-        return QSettings(ARCHIVO, QSettings.IniFormat)
+        return QSettings(ARCHIVO, QSettings.Format.IniFormat)
     return QSettings("Nervi", "Nervi")
 
 
@@ -201,7 +213,12 @@ MAX_RECIENTES = 8
 def recientes() -> list[str]:
     """Proyectos abiertos o guardados hace poco, el último primero, solo los que existen."""
     valor = configuracion().value(CLAVE_RECIENTES, [])
-    lista = [valor] if isinstance(valor, str) else list(valor or [])
+    if isinstance(valor, str):
+        lista = [valor]
+    elif isinstance(valor, (list, tuple)):
+        lista = list(valor)
+    else:
+        lista = []
     return [r for r in lista if r and Path(r).is_file()]
 
 
@@ -228,11 +245,11 @@ class DialogoAjustes(QDialog):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        cabecera = QWidget(objectName="barra")
-        cabecera.setAttribute(Qt.WA_StyledBackground)
+        cabecera = estilo.nombrado(QWidget(), "barra")
+        cabecera.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cabecera)
         c.setContentsMargins(16, 10, 16, 10)
-        c.addWidget(QLabel(titulo, objectName="titulo"))
+        c.addWidget(estilo.nombrado(QLabel(titulo), "titulo"))
         c.addStretch()
         self.buscador = QLineEdit(placeholderText="Buscar un ajuste…")
         self.buscador.setClearButtonEnabled(True)
@@ -243,29 +260,29 @@ class DialogoAjustes(QDialog):
 
         medio = QHBoxLayout()
         medio.setSpacing(0)
-        self.lista = QListWidget(objectName="apartados")
+        self.lista = estilo.nombrado(QListWidget(), "apartados")
         self.lista.setFixedWidth(230)
-        self.lista.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.lista.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.paginas = QStackedWidget()
         self.lista.currentRowChanged.connect(self.paginas.setCurrentIndex)
         medio.addWidget(self.lista)
         medio.addWidget(self.paginas, 1)
         raiz.addLayout(medio, 1)
 
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         p = QHBoxLayout(pie)
         p.setContentsMargins(16, 10, 16, 10)
-        restablecer = QPushButton("Restablecer este apartado", objectName="fantasma")
+        restablecer = estilo.nombrado(QPushButton("Restablecer este apartado"), "fantasma")
         restablecer.clicked.connect(lambda: self._restablecer[self.paginas.currentIndex()]())
         p.addWidget(restablecer)
-        self.lbl_error = QLabel(objectName="tenue")
+        self.lbl_error = estilo.nombrado(QLabel(), "tenue")
         p.addWidget(self.lbl_error, 1)
         cancelar = QPushButton("Cancelar")
         cancelar.clicked.connect(self.reject)
         aplicar = QPushButton("Aplicar")
         aplicar.clicked.connect(self.aplicar)
-        aceptar = QPushButton("Aceptar", objectName="primario")
+        aceptar = estilo.nombrado(QPushButton("Aceptar"), "primario")
         aceptar.setDefault(True)
         aceptar.clicked.connect(self._aceptar)
         for b in (cancelar, aplicar, aceptar):
@@ -273,25 +290,27 @@ class DialogoAjustes(QDialog):
         raiz.addWidget(pie)
         self._nota = nota
 
-    def agregar_apartado(self, nombre: str, grupos, restablecer) -> None:
+    def agregar_apartado(
+        self, nombre: str, grupos: Sequence[Grupo], restablecer: Callable[[], object]
+    ) -> None:
         """Agrega una página. ``grupos`` es una lista de ``(título, [(etiqueta, control)])``;
         una etiqueta ``None`` ocupa la fila entera y una ``(ícono, texto)`` lleva el ícono
         del catálogo antes del texto."""
-        pagina = QWidget(objectName="pagina_ajustes")
-        pagina.setAttribute(Qt.WA_StyledBackground)
+        pagina = estilo.nombrado(QWidget(), "pagina_ajustes")
+        pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         capa = QVBoxLayout(pagina)
         capa.setContentsMargins(24, 18, 24, 18)
         capa.setSpacing(10)
         textos = [nombre]
         for titulo, filas in grupos:
-            capa.addWidget(QLabel(titulo.upper(), objectName="seccion"))
-            caja = QWidget(objectName="caja_ajustes")
-            caja.setAttribute(Qt.WA_StyledBackground)
+            capa.addWidget(estilo.nombrado(QLabel(titulo.upper()), "seccion"))
+            caja = estilo.nombrado(QWidget(), "caja_ajustes")
+            caja.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             form = QFormLayout(caja)
             form.setContentsMargins(16, 12, 16, 12)
             form.setHorizontalSpacing(24)
             form.setVerticalSpacing(10)
-            form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
             for etiqueta, control in filas:
                 if etiqueta is None:
                     form.addRow(control)
@@ -309,7 +328,7 @@ class DialogoAjustes(QDialog):
             capa.addWidget(caja)
             textos.append(titulo)
         capa.addStretch()
-        nota = QLabel(self._nota, objectName="tenue")
+        nota = estilo.nombrado(QLabel(self._nota), "tenue")
         nota.setWordWrap(True)
         capa.addWidget(nota)
         self.paginas.addWidget(pagina)
@@ -322,7 +341,7 @@ class DialogoAjustes(QDialog):
         self.lista.setFocus()
 
     def elegir_apartado(self, nombre: str) -> None:
-        items = self.lista.findItems(nombre, Qt.MatchExactly)
+        items = self.lista.findItems(nombre, Qt.MatchFlag.MatchExactly)
         if items:
             self.lista.setCurrentItem(items[0])
 
@@ -346,7 +365,7 @@ class DialogoAjustes(QDialog):
         raise NotImplementedError
 
 
-def _combo(opciones, ancho: int = 260) -> QComboBox:
+def _combo(opciones: Iterable[tuple[object, str]], ancho: int = 260) -> QComboBox:
     c = QComboBox()
     for valor, texto in opciones:
         c.addItem(texto, valor)
@@ -354,7 +373,7 @@ def _combo(opciones, ancho: int = 260) -> QComboBox:
     return c
 
 
-def _elegir(combo: QComboBox, valor) -> None:
+def _elegir(combo: QComboBox, valor: object) -> None:
     combo.setCurrentIndex(max(combo.findData(valor), 0))
 
 
@@ -388,7 +407,7 @@ def combo_normas(familia: str, ancho: int = 240) -> QComboBox:
         habilitada = n.implementada or not alguna
         c.addItem(n.id if habilitada else f"{n.id} · en preparación", n.id)
         if not habilitada:
-            c.model().item(c.count() - 1).setEnabled(False)
+            estilo.opcion(c, c.count() - 1).setEnabled(False)
     return c
 
 
@@ -426,7 +445,7 @@ def _etiqueta_con_detalle(texto: str, detalle: str) -> QWidget:
     capa.setContentsMargins(0, 0, 0, 0)
     capa.setSpacing(1)
     capa.addWidget(QLabel(texto))
-    nota = QLabel(detalle, objectName="tenue")
+    nota = estilo.nombrado(QLabel(detalle), "tenue")
     nota.setWordWrap(True)
     nota.setMinimumWidth(380)
     capa.addWidget(nota)
@@ -450,7 +469,7 @@ class Preferencias(DialogoAjustes):
                 if p.apartado == apartado:
                     grupos.setdefault(p.grupo or apartado, []).append(self._fila(p))
             self.agregar_apartado(
-                apartado, list(grupos.items()), lambda a=apartado: self._restablecer_apartado(a)
+                apartado, list(grupos.items()), partial(self._restablecer_apartado, apartado)
             )
 
     def _fila(self, p: Preferencia) -> tuple[str | QWidget | None, QWidget]:
@@ -517,7 +536,7 @@ class ConfiguracionProyecto(DialogoAjustes):
     Edita los mismos datos que la etapa Diseño: los dos lugares muestran siempre
     lo mismo porque los dos pasan por la sesión."""
 
-    def __init__(self, sesion, parent: QWidget | None = None) -> None:
+    def __init__(self, sesion: Sesion, parent: QWidget | None = None) -> None:
         nombre = sesion.ruta.stem if sesion.ruta else "Sin título"
         super().__init__(
             f"Configuración del proyecto · {nombre}",
@@ -541,14 +560,14 @@ class ConfiguracionProyecto(DialogoAjustes):
         self.agregar_apartado(
             "Datos del proyecto",
             [("Carátula de la memoria", filas)],
-            lambda: [c.clear() for c in self.datos.values()],
+            self._vaciar_datos,
         )
 
         # Unidades
         validos = formato.modelo._UNIDADES
         self.fuerza = _combo([(u, u) for u in validos["fuerza"]], 120)
         self.longitud = _combo([(u, u) for u in validos["longitud"]], 120)
-        self.aviso_unidades = QLabel(objectName="tenue")
+        self.aviso_unidades = estilo.nombrado(QLabel(), "tenue")
         self.aviso_unidades.setWordWrap(True)
         self.agregar_apartado(
             "Unidades",
@@ -571,7 +590,7 @@ class ConfiguracionProyecto(DialogoAjustes):
         filas_normas = []
         for familia, nombre_familia in normas.FAMILIAS.items():
             combo = combo_normas(familia)
-            marca = QLabel(objectName="etiqueta")
+            marca = estilo.nombrado(QLabel(), "etiqueta")
             combo.currentIndexChanged.connect(lambda _i, f=familia: self._marcar_norma(f))
             fila = QWidget()
             h = QHBoxLayout(fila)
@@ -583,12 +602,14 @@ class ConfiguracionProyecto(DialogoAjustes):
             self.normas[familia] = combo
             self.marcas_norma[familia] = marca
             filas_normas.append(((ICONOS_FAMILIA[familia], nombre_familia), fila))
-        nota_normas = QLabel(
-            "Cada familia rige su parte del cálculo: las combinaciones, el diseño de "
-            "hormigón y, cuando llegue, el de acero. Cambiar una norma deja el "
-            "dimensionamiento desactualizado hasta calcular de nuevo. La memoria lista las "
-            "normas elegidas.",
-            objectName="tenue",
+        nota_normas = estilo.nombrado(
+            QLabel(
+                "Cada familia rige su parte del cálculo: las combinaciones, el diseño de "
+                "hormigón y, cuando llegue, el de acero. Cambiar una norma deja el "
+                "dimensionamiento desactualizado hasta calcular de nuevo. La memoria lista las "
+                "normas elegidas."
+            ),
+            "tenue",
         )
         nota_normas.setWordWrap(True)
         self.agregar_apartado(
@@ -625,10 +646,12 @@ class ConfiguracionProyecto(DialogoAjustes):
             self.diametros[d] = cb
             h.addWidget(cb)
         h.addStretch()
-        ayuda_diametros = QLabel(
-            "El programa elige solo la armadura de menor área que cumple, entre los "
-            "diámetros marcados.",
-            objectName="tenue",
+        ayuda_diametros = estilo.nombrado(
+            QLabel(
+                "El programa elige solo la armadura de menor área que cumple, entre los "
+                "diámetros marcados."
+            ),
+            "tenue",
         )
         ayuda_diametros.setWordWrap(True)
         self.agregar_apartado(
@@ -726,6 +749,11 @@ class ConfiguracionProyecto(DialogoAjustes):
         self.a_d.setChecked(c["seccion_critica_a_d"])
         for cb in self.diametros.values():
             cb.setChecked(True)
+
+    def _vaciar_datos(self) -> None:
+        """Restablece la carátula: deja vacíos los datos del proyecto."""
+        for campo in self.datos.values():
+            campo.clear()
 
     def aplicar(self) -> bool:
         s = self.sesion

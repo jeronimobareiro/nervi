@@ -32,16 +32,19 @@ from __future__ import annotations
 import math
 import string
 from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
+from typing import TYPE_CHECKING, TypeVar
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
     QDoubleValidator,
     QFont,
     QIcon,
+    QKeyEvent,
     QPainter,
     QPen,
     QPixmap,
@@ -72,7 +75,11 @@ from ..generacion import contornos_losas, fijo_automatico, tramos_vigas
 from . import ajustes, estilo, iconos
 from .avisos import IconoAyuda
 from .etapas import SIMBOLO_CASO, UNIDAD_CARGA
-from .navegacion import METROS
+from .navegacion import METROS, Transformacion
+
+if TYPE_CHECKING:
+    from .edificio import EstadoEdificio, PlantaEdificio
+    from .vista2d import Vista2D
 
 #: Herramientas de la planta, con su ícono del catálogo y su nombre.
 HERRAMIENTAS = {
@@ -190,7 +197,7 @@ class OpcionesDibujo:
     grupo: str = "dibujo"
 
     @classmethod
-    def leer(cls, grupo: str = "dibujo", claves=ENGANCHES) -> OpcionesDibujo:
+    def leer(cls, grupo: str = "dibujo", claves: Iterable[str] = ENGANCHES) -> OpcionesDibujo:
         cfg = ajustes.configuracion()
         enganches = {}
         for clave in claves:
@@ -211,7 +218,9 @@ class EntradaNumerica(QFrame):
     cancelada = Signal()
 
     def __init__(self, padre: QWidget) -> None:
-        super().__init__(padre, objectName="entrada_numerica")
+        super().__init__(padre)
+        self.setObjectName("entrada_numerica")
+        self._padre = padre
         capa = QGridLayout(self)
         capa.setContentsMargins(8, 6, 8, 6)
         capa.setHorizontalSpacing(8)
@@ -219,9 +228,9 @@ class EntradaNumerica(QFrame):
         self.largo = QLineEdit()
         self.angulo = QLineEdit()
         for fila, (texto, campo) in enumerate((("Largo", self.largo), ("Ángulo", self.angulo))):
-            capa.addWidget(QLabel(texto, objectName="tenue"), fila, 0)
+            capa.addWidget(estilo.nombrado(QLabel(texto), "tenue"), fila, 0)
             campo.setValidator(QDoubleValidator())
-            campo.setAlignment(Qt.AlignRight)
+            campo.setAlignment(Qt.AlignmentFlag.AlignRight)
             campo.setFixedWidth(92)
             campo.installEventFilter(self)
             capa.addWidget(campo, fila, 1)
@@ -263,22 +272,25 @@ class EntradaNumerica(QFrame):
         self.largo.clear()
         self.angulo.clear()
         self.hide()
-        self.parentWidget().setFocus()
+        self._padre.setFocus()
 
-    def eventFilter(self, objeto, evento) -> bool:
-        if evento.type() == evento.Type.KeyPress:
-            if evento.key() == Qt.Key_Escape:
+    def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
+        if evento.type() == evento.Type.KeyPress and isinstance(evento, QKeyEvent):
+            if evento.key() == Qt.Key.Key_Escape:
                 self.terminar()
                 self.cancelada.emit()
                 return True
             # Enter se usa acá: QLineEdit lo deja pasar a la planta, que terminaría el trazo.
-            if evento.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self._aceptar()
                 return True
         return super().eventFilter(objeto, evento)
 
 
-def _mas_usado(valores, por_omision=None):
+_T = TypeVar("_T")
+
+
+def _mas_usado(valores: Iterable[_T], por_omision: _T | None = None) -> _T | None:
     c = Counter(valores)
     return c.most_common(1)[0][0] if c else por_omision
 
@@ -298,7 +310,7 @@ class Dibujo(QObject):
     #: Herramienta cuyo trazo se cierra (se dibuja la línea al primer punto).
     CERRADO: str | tuple[str, ...] | None = None
 
-    def __init__(self, lienzo, opciones: OpcionesDibujo) -> None:
+    def __init__(self, lienzo: Vista2D | PlantaEdificio, opciones: OpcionesDibujo) -> None:
         super().__init__(lienzo)
         self.lienzo = lienzo
         self.herramienta = "seleccionar"
@@ -330,7 +342,7 @@ class Dibujo(QObject):
     def _al_elegir(self, herramienta: str) -> None:
         """La subclase limpia la selección u otro estado al elegir una herramienta."""
 
-    def _pintar_debajo(self, p: QPainter, t) -> None:
+    def _pintar_debajo(self, p: QPainter, t: Transformacion) -> None:
         """Vista previa propia de la herramienta, debajo del trazo."""
 
     # -- estado -------------------------------------------------------------------
@@ -346,7 +358,11 @@ class Dibujo(QObject):
         self._al_elegir(herramienta)
         if self.herramienta != herramienta:
             return  # _al_elegir eligió otra (por ejemplo, Mover sin nada elegido)
-        self.lienzo.setCursor(Qt.ArrowCursor if herramienta == "seleccionar" else Qt.CrossCursor)
+        self.lienzo.setCursor(
+            Qt.CursorShape.ArrowCursor
+            if herramienta == "seleccionar"
+            else Qt.CursorShape.CrossCursor
+        )
         self.cambiado.emit()
         self.lienzo.update()
 
@@ -446,25 +462,25 @@ class Dibujo(QObject):
         """Enter termina el trazo; la subclase puede cerrar algo antes."""
         self.cancelar()
 
-    def tecla(self, evento) -> bool:
+    def tecla(self, evento: QKeyEvent) -> bool:
         """Teclas de las herramientas. Devuelve ``True`` si se usó la tecla."""
         if not self.activo:
             return False
         k = evento.key()
-        if k == Qt.Key_Escape:
+        if k == Qt.Key.Key_Escape:
             if self.puntos:
                 self.cancelar()
             else:
                 self.elegir("seleccionar")
             return True
-        if k in (Qt.Key_Return, Qt.Key_Enter):
+        if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._enter()
             return True
-        if k == Qt.Key_Backspace and self.puntos:
+        if k == Qt.Key.Key_Backspace and self.puntos:
             self.puntos.pop()
             self.lienzo.update()
             return True
-        if k == Qt.Key_F8:
+        if k == Qt.Key.Key_F8:
             self.poner_enganche("orto", not self.opciones.enganches["orto"])
             return True
         texto = evento.text()
@@ -504,7 +520,7 @@ class Dibujo(QObject):
         self.fijar((a[0] + largo * c, a[1] + largo * s))
 
     # -- dibujo -----------------------------------------------------------------------
-    def pintar(self, p: QPainter, t) -> None:
+    def pintar(self, p: QPainter, t: Transformacion | None) -> None:
         if not self.activo or t is None:
             return
         acento = QColor(estilo.ACENTO)
@@ -513,8 +529,8 @@ class Dibujo(QObject):
         self._pintar_debajo(p, t)
         e = self.enganche
         if self.puntos:
-            p.setPen(QPen(acento, 1.6, Qt.DashLine))
-            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(acento, 1.6, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
             pts = [t.a_pantalla(*q) for q in self.puntos]
             for q0, q1 in pairwise(pts):
                 p.drawLine(q0, q1)
@@ -523,12 +539,12 @@ class Dibujo(QObject):
                 p.drawLine(pts[-1], fin)
                 cerrado = self.CERRADO if isinstance(self.CERRADO, tuple) else (self.CERRADO,)
                 if self.herramienta in cerrado and len(pts) >= 2:
-                    p.setPen(QPen(acento, 1, Qt.DotLine))
+                    p.setPen(QPen(acento, 1, Qt.PenStyle.DotLine))
                     p.drawLine(fin, pts[0])
                 self._cota(p, pts[-1], fin)
         if e is not None and e.guia is not None:
             a, b = t.a_pantalla(*e.guia[0]), t.a_pantalla(*e.guia[1])
-            p.setPen(QPen(acento, 1, Qt.DotLine))
+            p.setPen(QPen(acento, 1, Qt.PenStyle.DotLine))
             p.drawLine(a, b)
         if e is not None:
             self._marca(p, t.a_pantalla(*e.punto), e)
@@ -537,7 +553,7 @@ class Dibujo(QObject):
     def _marca(self, p: QPainter, q: QPointF, e: Enganche) -> None:
         acento = QColor(estilo.ACENTO)
         p.setPen(QPen(acento, 1.4))
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         # Cruz del cursor.
         p.drawLine(q + QPointF(-14, 0), q + QPointF(14, 0))
         p.drawLine(q + QPointF(0, -14), q + QPointF(0, 14))
@@ -588,7 +604,7 @@ class DibujoEdificio(Dibujo):
     HERRAMIENTAS = HERRAMIENTAS
     CERRADO = CERRADAS
 
-    def __init__(self, planta, estado) -> None:
+    def __init__(self, planta: PlantaEdificio, estado: EstadoEdificio) -> None:
         super().__init__(planta, OpcionesDibujo.leer())
         self.planta = planta
         self.estado = estado
@@ -695,11 +711,11 @@ class DibujoEdificio(Dibujo):
             return
         super().mover(pos)
 
-    def tecla(self, evento) -> bool:
-        if self.automatica and evento.key() in (Qt.Key_Return, Qt.Key_Enter):
+    def tecla(self, evento: QKeyEvent) -> bool:
+        if self.automatica and evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.agregar_automaticos()
             return True
-        if self.activo and self.herramienta == "columnas" and evento.key() == Qt.Key_Space:
+        if self.activo and self.herramienta == "columnas" and evento.key() == Qt.Key.Key_Space:
             self.siguiente_fijo()
             return True
         return super().tecla(evento)
@@ -707,7 +723,7 @@ class DibujoEdificio(Dibujo):
     def _armar_geometria(self) -> GeometriaPlanta:
         calco = (
             [(nombre, segs) for nombre, segs, _ in self.estado.calco_visible()]
-            if self.lienzo.ver_calco
+            if self.planta.ver_calco
             else []
         )
         return geometria_planta(
@@ -794,7 +810,11 @@ class DibujoEdificio(Dibujo):
     def soltar(self, pos: QPointF) -> None:
         if self.herramienta == "asignar_destino" and self._ventana is not None:
             inicio, self._ventana = self._ventana, None
-            self.asignar_en(inicio, pos, QApplication.keyboardModifiers() & Qt.ShiftModifier)
+            self.asignar_en(
+                inicio,
+                pos,
+                bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier),
+            )
             return
         if self.herramienta != "columnas" or self._ventana is None:
             return
@@ -813,20 +833,20 @@ class DibujoEdificio(Dibujo):
             self._crear_cerrado(list(self.puntos))
         self.cancelar()
 
-    def _pintar_debajo(self, p: QPainter, t) -> None:
+    def _pintar_debajo(self, p: QPainter, t: Transformacion) -> None:
         acento = QColor(estilo.ACENTO)
         if self.herramienta == "articular" and self.cursor is not None:
             extremo = self.extremo_en(self.cursor)
             if extremo is not None:
                 mf = self.estado.modelo()
-                q = punto_rotula(mf, self.estado.piso, *extremo, RADIO_ROTULA / t.escala)
+                q = punto_rotula(mf, self._piso(), *extremo, RADIO_ROTULA / t.escala)
                 p.setPen(QPen(acento, 2))
-                p.setBrush(Qt.NoBrush)
+                p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(t.a_pantalla(*q), RADIO_ROTULA + 2, RADIO_ROTULA + 2)
         if self.herramienta == "asignar_destino" and self.losa_bajo is not None:
             losa = self.estado.modelo().elemento("losas", self.losa_bajo)
             p.setPen(QPen(acento, 2.5))
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPolygon(QPolygonF([t.a_pantalla(*q) for q in losa["contorno"]]))
         self._pintar_previa(p, t, acento)
         self._pintar_transformar(p, t, acento)
@@ -834,39 +854,47 @@ class DibujoEdificio(Dibujo):
         if self._pano is not None:
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.12)
-            p.setPen(QPen(acento, 1.5, Qt.DashLine))
+            p.setPen(QPen(acento, 1.5, Qt.PenStyle.DashLine))
             p.setBrush(relleno)
             p.drawPolygon(QPolygonF([t.a_pantalla(*q) for q in self._pano]))
         if self._ventana is not None and self.cursor is not None:
-            p.setPen(QPen(acento, 1, Qt.DashLine))
+            p.setPen(QPen(acento, 1, Qt.PenStyle.DashLine))
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.08)
             p.setBrush(relleno)
             p.drawRect(QRectF(self._ventana, self.cursor).normalized())
 
-    def _pintar_previa(self, p: QPainter, t, acento: QColor) -> None:
+    def _pintar_previa(self, p: QPainter, t: Transformacion, acento: QColor) -> None:
         """Lo que agregaría la generación automática, punteado en el acento."""
         if self.herramienta == "vigas_auto":
-            p.setPen(QPen(acento, 4, Qt.DashLine, Qt.FlatCap))
+            p.setPen(QPen(acento, 4, Qt.PenStyle.DashLine, Qt.PenCapStyle.FlatCap))
             for a, b in self.previa():
                 p.drawLine(t.a_pantalla(*a), t.a_pantalla(*b))
         elif self.herramienta == "losas_auto":
             relleno = QColor(estilo.ACENTO)
             relleno.setAlphaF(0.12)
-            p.setPen(QPen(acento, 1.5, Qt.DashLine))
+            p.setPen(QPen(acento, 1.5, Qt.PenStyle.DashLine))
             p.setBrush(relleno)
             for c in self.previa():
                 p.drawPolygon(QPolygonF([t.a_pantalla(*q) for q in c]))
         elif self.herramienta == "grilla_ejes":
-            p.setPen(QPen(acento, 1.4, Qt.DashDotLine))
-            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(acento, 1.4, Qt.PenStyle.DashDotLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
             for nombre, a, b in self.ejes_previos:
                 qa, qb = t.a_pantalla(*a), t.a_pantalla(*b)
                 p.drawLine(qa, qb)
                 _etiqueta(p, qb + QPointF(6, -10), nombre)
 
+    def _piso(self) -> int:
+        """El piso de la planta. ``KeyError`` (como ``ModeloFisico.en_piso``) si no hay
+        uno elegido."""
+        piso = self.estado.piso
+        if piso is None:
+            raise KeyError("no hay un piso elegido")
+        return piso
+
     def _apoyos(self, mf: ModeloFisico) -> list[tuple[Punto, Punto]]:
-        en = mf.en_piso(self.estado.piso)
+        en = mf.en_piso(self._piso())
         return [(tuple(e["p1"]), tuple(e["p2"])) for lista in ("vigas", "muros") for e in en[lista]]
 
     def _pano_en(self, p: Punto) -> list[Punto] | None:
@@ -977,7 +1005,7 @@ class DibujoEdificio(Dibujo):
                 formas.append(([tuple(el["p1"]), tuple(el["p2"])], False))
         return formas
 
-    def _pintar_transformar(self, p: QPainter, t, acento: QColor) -> None:
+    def _pintar_transformar(self, p: QPainter, t: Transformacion, acento: QColor) -> None:
         """Lo elegido en el lugar al que iría, a trazos en el acento (Mover y Copiar)."""
         if self.herramienta not in TRANSFORMAR or not self.puntos or self.cursor is None:
             return
@@ -988,11 +1016,11 @@ class DibujoEdificio(Dibujo):
         for forma, cerrada in self.formas_origen(self.estado.modelo()):
             pts = [t.a_pantalla(x + dx, y + dy) for x, y in forma]
             if cerrada:
-                p.setPen(QPen(acento, 1.5, Qt.DashLine))
+                p.setPen(QPen(acento, 1.5, Qt.PenStyle.DashLine))
                 p.setBrush(relleno)
                 p.drawPolygon(QPolygonF(pts))
             else:
-                p.setPen(QPen(acento, 3, Qt.DashLine, Qt.FlatCap))
+                p.setPen(QPen(acento, 3, Qt.PenStyle.DashLine, Qt.PenCapStyle.FlatCap))
                 p.drawLine(pts[0], pts[1])
 
     def _cerca_en_pantalla(self, a: Punto, b: Punto) -> bool:
@@ -1007,8 +1035,9 @@ class DibujoEdificio(Dibujo):
         return orden[k - 1] if k > 0 else None
 
     def _material(self, mf: ModeloFisico) -> int:
-        if self.opciones.material in {m["id"] for m in mf.lista("materiales")}:
-            return self.opciones.material
+        material = self.opciones.material
+        if material is not None and material in {m["id"] for m in mf.lista("materiales")}:
+            return material
         usados = [
             e["material"]
             for lista in ("vigas", "columnas", "losas", "muros")
@@ -1024,7 +1053,7 @@ class DibujoEdificio(Dibujo):
     def _seccion(self, mf: ModeloFisico, lista: str) -> int:
         ids = {s["id"] for s in mf.lista("secciones")}
         elegida = self.opciones.seccion.get(lista)
-        if elegida in ids:
+        if elegida is not None and elegida in ids:
             return elegida
         s = _mas_usado(e["seccion"] for e in mf.lista(lista))
         if s is not None:
@@ -1052,9 +1081,8 @@ class DibujoEdificio(Dibujo):
         return self.estado.aplicar(cambio, "Dibujar eje")
 
     def _crear_viga(self, a: Punto, b: Punto) -> bool:
-        piso = self.estado.piso
-
         def cambio(mf: ModeloFisico) -> None:
+            piso = self._piso()
             s, m = self._seccion(mf, "vigas"), self._material(mf)
             ts = [0.0, 1.0]
             if self.opciones.partir_en_columnas:
@@ -1066,9 +1094,8 @@ class DibujoEdificio(Dibujo):
         return self.estado.aplicar(cambio, "Dibujar viga")
 
     def _crear_muro(self, a: Punto, b: Punto) -> bool:
-        piso = self.estado.piso
-
         def cambio(mf: ModeloFisico) -> None:
+            piso = self._piso()
             abajo = self._piso_abajo(mf)
             if abajo is None:
                 raise ValueError("Los muros van del piso de abajo a este: subí una planta")
@@ -1077,9 +1104,8 @@ class DibujoEdificio(Dibujo):
         return self.estado.aplicar(cambio, "Dibujar muro")
 
     def _crear_columnas(self, puntos: list[Punto]) -> bool:
-        piso = self.estado.piso
-
         def cambio(mf: ModeloFisico) -> None:
+            piso = self._piso()
             abajo = self._piso_abajo(mf)
             if abajo is None:
                 raise ValueError("Las columnas van del piso de abajo a este: subí una planta")
@@ -1107,7 +1133,7 @@ class DibujoEdificio(Dibujo):
         self.cambiado.emit()
         self.lienzo.update()
 
-    def _pintar_columna_nueva(self, p: QPainter, t, acento: QColor) -> None:
+    def _pintar_columna_nueva(self, p: QPainter, t: Transformacion, acento: QColor) -> None:
         """La columna que pondría un clic, punteada, con la marca de su punto fijo."""
         if self.herramienta != "columnas" or self.enganche is None or self._ventana is not None:
             return
@@ -1126,7 +1152,7 @@ class DibujoEdificio(Dibujo):
         bx, hy = t.escala * b * mm, t.escala * h * mm
         relleno = QColor(estilo.ACENTO)
         relleno.setAlphaF(0.12)
-        p.setPen(QPen(acento, 1.5, Qt.DashLine))
+        p.setPen(QPen(acento, 1.5, Qt.PenStyle.DashLine))
         p.setBrush(relleno)
         p.drawRect(QRectF(c.x() - bx / 2, c.y() - hy / 2, bx, hy))
         marca_fijo(p, t.a_pantalla(*q), acento)
@@ -1151,15 +1177,31 @@ class DibujoEdificio(Dibujo):
             return self._crear_carga(contorno=contorno)
         return self._crear_losa(contorno)
 
-    def _crear_carga(self, **geometria) -> bool:
+    def _crear_carga(
+        self,
+        *,
+        punto: Punto | None = None,
+        p1: Punto | None = None,
+        p2: Punto | None = None,
+        contorno: Iterable[Punto] | None = None,
+    ) -> bool:
         """Carga en planta (U19) con la geometría dada (``punto``, ``p1`` y ``p2`` o
         ``contorno``) y el caso y el valor del panel de la herramienta; un Ctrl+Z."""
-        piso, o = self.estado.piso, self.opciones
+        o = self.opciones
         forma = CARGAS_PLANTA[self.herramienta]
         fin = o.valor_fin if forma == "lineal" else None
 
         def cambio(mf: ModeloFisico) -> None:
-            mf.agregar_carga(piso, o.caso_carga, o.valor_carga[forma], valor_fin=fin, **geometria)
+            mf.agregar_carga(
+                self._piso(),
+                o.caso_carga,
+                o.valor_carga[forma],
+                punto=punto,
+                p1=p1,
+                p2=p2,
+                contorno=contorno,
+                valor_fin=fin,
+            )
 
         nombre = HERRAMIENTAS[self.herramienta][1]
         return self.estado.aplicar(cambio, f"Dibujar {nombre[0].lower()}{nombre[1:]}")
@@ -1182,7 +1224,7 @@ class DibujoEdificio(Dibujo):
         x0, x1 = sorted((a[0], b[0]))
         y0, y1 = sorted((a[1], b[1]))
         ids = []
-        for losa in self.estado.modelo().en_piso(self.estado.piso)["losas"]:
+        for losa in self.estado.modelo().en_piso(self._piso())["losas"]:
             xs = [q[0] for q in losa["contorno"]]
             ys = [q[1] for q in losa["contorno"]]
             if min(xs) <= x1 and max(xs) >= x0 and min(ys) <= y1 and max(ys) >= y0:
@@ -1225,19 +1267,20 @@ class DibujoEdificio(Dibujo):
         )
 
     def _crear_hueco(self, contorno: list[Punto]) -> bool:
-        piso = self.estado.piso
-        return self.estado.aplicar(lambda mf: mf.agregar_hueco(piso, contorno), "Dibujar hueco")
+        def cambio(mf: ModeloFisico) -> None:
+            mf.agregar_hueco(self._piso(), contorno)
+
+        return self.estado.aplicar(cambio, "Dibujar hueco")
 
     def _crear_losa(self, contorno: list[Punto]) -> bool:
-        piso = self.estado.piso
-
         def cambio(mf: ModeloFisico) -> None:
+            piso = self._piso()
             mf.agregar_losa(piso, contorno, self.opciones.espesor_losa, self._material(mf))
 
         return self.estado.aplicar(cambio, "Dibujar losa")
 
 
-def columna_en(mf: ModeloFisico, piso: int, punto) -> dict | None:
+def columna_en(mf: ModeloFisico, piso: int, punto: Punto) -> dict | None:
     """La columna que pasa por ``punto`` en la planta del piso ``piso`` (llega a él,
     arranca en él o lo atraviesa), o ``None``."""
     nivel = mf.nivel(piso)
@@ -1274,11 +1317,11 @@ def punto_rotula(mf: ModeloFisico, piso: int, viga: dict, k: int, radio: float) 
 def _etiqueta(p: QPainter, izq: QPointF, texto: str) -> None:
     fm = p.fontMetrics()
     r = QRectF(izq.x(), izq.y(), fm.horizontalAdvance(texto) + 14, 20)
-    p.setPen(Qt.NoPen)
+    p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(estilo.ACENTO))
     p.drawRoundedRect(r, 4, 4)
     p.setPen(QColor(estilo.actual.sobre_acento))
-    p.drawText(r, Qt.AlignCenter, texto)
+    p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
 
 
 def _nombre(mf: ModeloFisico, lista: str, id: int) -> str:
@@ -1291,7 +1334,7 @@ def _nombre(mf: ModeloFisico, lista: str, id: int) -> str:
     return el.get("nombre") or nombre_elemento(lista, el)
 
 
-def _letras():
+def _letras() -> Iterator[str]:
     """A, B, …, Z, AA, AB, …"""
     for n in range(1, 4):
         for k in range(26**n):
@@ -1310,7 +1353,7 @@ def _en(a: Punto, b: Punto, t: float) -> Punto:
     return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
 
 
-def _dentro(p: Punto, poligono) -> bool:
+def _dentro(p: Punto, poligono: Sequence[Punto]) -> bool:
     """¿Está ``p`` dentro del polígono? (regla par-impar)."""
     adentro = False
     n = len(poligono)
@@ -1348,7 +1391,7 @@ def llenar_fijos(combo: QComboBox, automatico: bool = False) -> None:
 def marca_fijo(p: QPainter, c: QPointF, color: QColor, r: float = 6.0) -> None:
     """Marca del punto fijo de una columna (#144): círculo con cruz, en ``color``."""
     p.setPen(QPen(color, 1.6))
-    p.setBrush(Qt.NoBrush)
+    p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawEllipse(c, r, r)
     p.drawLine(QPointF(c.x() - r - 4, c.y()), QPointF(c.x() + r + 4, c.y()))
     p.drawLine(QPointF(c.x(), c.y() - r - 4), QPointF(c.x(), c.y() + r + 4))
@@ -1427,13 +1470,13 @@ def _muestra_color(color: str, escala: float) -> QIcon:
     lado = 14
     px = QPixmap(int(lado * escala), int(lado * escala))
     px.setDevicePixelRatio(escala)
-    px.fill(Qt.transparent)
+    px.fill(Qt.GlobalColor.transparent)
     p = QPainter(px)
     c = QColor(color)
     fondo = QColor(c)
     fondo.setAlphaF(0.18)
     p.fillRect(QRectF(1, 2, lado - 2, lado - 4), fondo)
-    p.setBrush(QBrush(c, Qt.BDiagPattern))
+    p.setBrush(QBrush(c, Qt.BrushStyle.BDiagPattern))
     p.setPen(QPen(c, 1.2))
     p.drawRect(QRectF(1, 2, lado - 2, lado - 4))
     p.end()
@@ -1462,10 +1505,10 @@ def _campo_numero(marcador: str = "") -> tuple[QLineEdit, QWidget, QLabel]:
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(6)
     campo = QLineEdit()
-    campo.setAlignment(Qt.AlignRight)
+    campo.setAlignment(Qt.AlignmentFlag.AlignRight)
     campo.setPlaceholderText(marcador)
     campo.setFixedWidth(70)
-    unidad = QLabel(objectName="tenue")
+    unidad = estilo.nombrado(QLabel(), "tenue")
     h.addWidget(campo)
     h.addWidget(unidad)
     h.addStretch()
@@ -1476,12 +1519,13 @@ class PanelHerramienta(QWidget):
     """Opciones de la herramienta de dibujo activa, en el lugar de Propiedades."""
 
     def __init__(self, dibujo: DibujoEdificio) -> None:
-        super().__init__(objectName="panel")
+        super().__init__()
+        self.setObjectName("panel")
         self.dibujo = dibujo
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
-        self.lbl_tipo = QLabel(objectName="seccion")
+        self.lbl_tipo = estilo.nombrado(QLabel(), "seccion")
         # Título del panel con el ícono de ayuda: la ayuda de la herramienta se lee al
         # pasar el mouse, sin texto escrito (fila 8 de docs/interfaz.md §3.1).
         cabecera = QHBoxLayout()
@@ -1518,11 +1562,11 @@ class PanelHerramienta(QWidget):
             self.caso.addItem(f"{simbolo}   {nombre}", clave)
         self.caso.setToolTip("Caso de carga de la carga nueva")
         self.form.addRow("Caso", self.caso)
-        self.valor, caja_valor, self.unidad = _campo_numero()
-        self.valor_fin, caja_fin, _ = _campo_numero("= inicio")
+        self.valor, self.caja_valor, self.unidad = _campo_numero()
+        self.valor_fin, self.caja_fin, self.unidad_fin = _campo_numero("= inicio")
         self.valor_fin.setToolTip("Vacío: la carga es uniforme")
-        self.form.addRow("q", caja_valor)
-        self.form.addRow("q fin", caja_fin)
+        self.form.addRow("q", self.caja_valor)
+        self.form.addRow("q fin", self.caja_fin)
         # Asignar destino (C8, U11): la lista de destinos del proyecto con su valor y,
         # debajo, los del catálogo de la norma de cargas que todavía no están.
         self.lista_destinos = QListWidget()
@@ -1540,14 +1584,14 @@ class PanelHerramienta(QWidget):
         # Solo con Asignar destino; ocultos de entrada para no agrandar el panel.
         self.lista_destinos.hide()
         self.agregar_destino.hide()
-        self.lbl_cuenta = QLabel(objectName="tenue")
+        self.lbl_cuenta = estilo.nombrado(QLabel(), "tenue")
         capa.addWidget(self.lbl_cuenta)
         self.encadenar = QCheckBox("Encadenar tramos")
         self.partir = QCheckBox("Partir en cada columna")
         capa.addWidget(self.encadenar)
         capa.addWidget(self.partir)
         # Generación automática: cuántos se agregan y el botón que los agrega.
-        self.agregar = QPushButton(objectName="primario")
+        self.agregar = estilo.nombrado(QPushButton(), "primario")
         self.agregar.clicked.connect(dibujo.agregar_automaticos)
         capa.addWidget(self.agregar)
         capa.addStretch()
@@ -1607,20 +1651,20 @@ class PanelHerramienta(QWidget):
             ),
         )
         self.form.setRowVisible(self.caso, carga is not None)
-        self.form.setRowVisible(self.valor.parentWidget(), carga is not None)
-        self.form.setRowVisible(self.valor_fin.parentWidget(), carga == "lineal")
+        self.form.setRowVisible(self.caja_valor, carga is not None)
+        self.form.setRowVisible(self.caja_fin, carga == "lineal")
         if carga is not None:
             self.caso.setCurrentIndex(max(self.caso.findData(o.caso_carga), 0))
             self.valor.setText(_numero_texto(o.valor_carga[carga]))
             self.unidad.setText(UNIDAD_CARGA[carga])
-            etiqueta = self.form.labelForField(self.valor.parentWidget())
+            etiqueta = self.form.labelForField(self.caja_valor)
             if isinstance(etiqueta, QLabel):
                 etiqueta.setText(
                     "q inicio" if carga == "lineal" else "P" if carga == "puntual" else "q"
                 )
             fin = o.valor_fin
             self.valor_fin.setText("" if fin is None else _numero_texto(fin))
-            self.valor_fin.parentWidget().findChild(QLabel).setText(UNIDAD_CARGA[carga])
+            self.unidad_fin.setText(UNIDAD_CARGA[carga])
         self.form.setRowVisible(self.espesor, lista in ("losas", "muros"))
         self.form.setRowVisible(self.fijo, lista == "columnas")
         self.fijo.setCurrentIndex(max(self.fijo.findData(o.fijo), 0))
@@ -1654,26 +1698,26 @@ class PanelHerramienta(QWidget):
         escala = self.devicePixelRatioF()
         for d in mf.lista("destinos"):
             item = QListWidgetItem(f"{d['nombre']}\t{destinos.texto_valor(d)}")
-            item.setData(Qt.UserRole, d["id"])
+            item.setData(Qt.ItemDataRole.UserRole, d["id"])
             item.setIcon(_muestra_color(destinos.color(mf, d["id"]), escala))
             if "valor" not in d:
                 item.setForeground(QColor(estilo.AVISO_TEXTO))
                 item.setToolTip("Sin valor: la losa toma la sobrecarga de su piso")
             lista.addItem(item)
         quitar = QListWidgetItem(destinos.SIN_DESTINO + "  Sin destino propio (el del piso)")
-        quitar.setData(Qt.UserRole, None)
+        quitar.setData(Qt.ItemDataRole.UserRole, None)
         lista.addItem(quitar)
         fila = next(
             (
                 k
                 for k in range(lista.count())
-                if lista.item(k).data(Qt.UserRole) == self.dibujo.destino
+                if lista.item(k).data(Qt.ItemDataRole.UserRole) == self.dibujo.destino
             ),
             lista.count() - 1,
         )
         if self.dibujo.destino is None and mf.lista("destinos"):
             fila = 0
-            self.dibujo.destino = lista.item(0).data(Qt.UserRole)
+            self.dibujo.destino = lista.item(0).data(Qt.ItemDataRole.UserRole)
         lista.setCurrentRow(fila)
         lista.blockSignals(False)
         norma = self.dibujo.estado.norma_cargas()
@@ -1682,15 +1726,15 @@ class PanelHerramienta(QWidget):
         combo.blockSignals(True)
         combo.clear()
         combo.addItem(f"Agregar destino de {norma}…", None)
-        for d in usos.catalogo(norma):
-            if d.clave not in claves:
-                combo.addItem(d.nombre, d.clave)
+        for destino in usos.catalogo(norma):
+            if destino.clave not in claves:
+                combo.addItem(destino.nombre, destino.clave)
         combo.setCurrentIndex(0)
         combo.blockSignals(False)
 
     def _elegir_destino(self, fila: int) -> None:
         if fila >= 0:
-            self.dibujo.destino = self.lista_destinos.item(fila).data(Qt.UserRole)
+            self.dibujo.destino = self.lista_destinos.item(fila).data(Qt.ItemDataRole.UserRole)
 
     def _agregar_destino(self, i: int) -> None:
         from . import destinos
