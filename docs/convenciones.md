@@ -204,6 +204,19 @@ Las del modelo: con fuerzas en kN y longitudes en m, la masa va en **t** (kN·s�
 - Respuesta de cada modo: la estática con `uₙ = Γₙ Sa(Tₙ)/ωₙ² φₙ` y fuerzas `fₙ = Γₙ Sa(Tₙ) M φₙ`. Cortante basal del modo: suma de sus reacciones.
 - **Combinación** de cada magnitud por separado (desplazamientos, reacciones, fuerzas de extremo, cada esfuerzo en cada estación y el cortante basal de cada modo): SRSS o CQC con el coeficiente de Der Kiureghian para amortiguamiento igual en todos los modos (Chopra, ec. 13.7.10). El resultado es un **valor absoluto**, sin signo: no se suma con signo a otros casos.
 - Los diagramas combinados se dan en estaciones equidistantes, porque la combinación no es lineal entre ellas.
+- El espectro también puede ser el de una norma (`EspectroASCE7_16`), que se evalúa con su fórmula cerrada en cada periodo, sin tabular.
+
+### Sismo normativo (C11, issue #81)
+
+Módulo `nervi_core::espacial::sismo` y, en Python, `nervi.dinamica.EspectroASCE7_16`, `EscaladoASCE7_16` y `ResultadosModal3D.sismo`. Experimental, sin revisión de un ingeniero estructural.
+
+- **Espectro de ASCE 7-16** (§11.4.6, ec. 11.4-5 a 11.4-8): `T0 = 0,2 SD1/SDS`, `TS = SD1/SDS`; `Sa = SDS (0,4 + 0,6 T/T0)` hasta `T0`, `SDS` hasta `TS`, `SD1/T` hasta `TL` y `SD1 TL/T²` después, en `g`. Para el análisis se divide por `R/Ie` (§12.9.1.2) y se multiplica por `g` en las unidades del modelo. `SDS`, `SD1`, `TL`, `R`, `Cd` e `Ie` los da quien proyecta: Nervi no trae los mapas ni las tablas de la norma.
+- **Desplazamientos**: los del análisis con `Sa·Ie/R` se multiplican por `Cd/Ie` (§12.9.1.2); esfuerzos, reacciones y cortante quedan con `Ie/R`.
+- **Coeficiente sísmico** `Cs` (§12.8.1.1): `SDS/(R/Ie)` (12.8-2), acotado por `SD1/(T R/Ie)` si `T ≤ TL` (12.8-3) o `SD1 TL/(T² R/Ie)` si no (12.8-4), y con mínimos `0,044 SDS Ie ≥ 0,01` (12.8-5) y, si `S1 ≥ 0,6 g`, `0,5 S1/(R/Ie)` (12.8-6). El periodo `T` lo indica quien proyecta (§12.8.2 lo acota con `Cu Ta`).
+- **Escalado** (§12.9.1.4): por dirección, `Vt` es la combinación entre modos de la proyección del cortante basal de cada modo sobre la dirección. Si `Vt < V = Cs W`, las fuerzas se multiplican por `V/Vt` (§12.9.1.4.1); si `Vt < Cs W` con el `Cs` de (12.8-6), las derivas y desplazamientos por `Cs W/Vt` (§12.9.1.4.2). `W` es el peso sísmico efectivo (§12.7.2), en unidades de fuerza.
+- **Direcciones**: cada dirección se combina entre modos (SRSS o CQC) y se escala; después se combinan las direcciones magnitud por magnitud, en valor absoluto: `máxᵢ (rᵢ + 0,3 Σⱼ≠ᵢ rⱼ)` (100 % + 30 %, §12.5.3.1(a), o con otro porcentaje) o `√Σ rᵢ²` (SRSS, EN 1998-1 §4.3.3.5.1). Cada esfuerzo de cada estación se combina por separado.
+- **El sismo en las combinaciones**: como `E` no tiene signo, la combinación `Σ f·caso + fE·E` se resuelve como dos estados, `(+E)` con `+|fE|·|E|` y `(-E)` con `-|fE|·|E|` en **cada** magnitud (desplazamientos, reacciones, fuerzas de extremo y esfuerzos de cada estación). Es la práctica habitual con la respuesta espectral; los esfuerzos simultáneos de un estado (por ejemplo `N` y `M` para una columna) no están en equilibrio entre sí y quedan del lado seguro. Los dos estados entran en las envolventes; las estaciones son las de la parte estática (la respuesta espectral no tiene cargas en el tramo). Una combinación sin sismo da lo mismo que antes, bit a bit.
+- Todavía no: la excentricidad accidental (§12.8.4.2), `ρ` y `Ev` (§12.4), la deriva combinada de piso del sismo, segundo orden con sismo y el sismo del modelo físico del edificio.
 
 ### Pórtico plano (`nervi.dinamica_plana`)
 

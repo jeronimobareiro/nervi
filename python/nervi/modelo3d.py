@@ -27,7 +27,7 @@ from . import _core
 from .deformada import Deformada3D, deformada
 
 if TYPE_CHECKING:
-    from .dinamica import ResultadosModal3D
+    from .dinamica import ResultadoSismo3D, ResultadosModal3D
 
 _EJES = {"local": 0, "global": 1}
 _DIAGRAMA = ("N", "Vy", "Vz", "T", "My", "Mz", "u", "v", "w", "rx")
@@ -440,6 +440,7 @@ class Modelo3D:
         envolvente: bool = False,
         segundo_orden: bool = False,
         grupos: Mapping[str, Sequence[str]] | None = None,
+        sismo: Mapping[str, ResultadoSismo3D] | None = None,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -469,12 +470,29 @@ class Modelo3D:
         comparar: son exactamente las del análisis lineal. Lanza
         :class:`nervi.InestabilidadError` si las cargas de una combinación superan
         la crítica de pandeo.
+
+        ``sismo`` (``{nombre: sismo}``, uno solo, de :meth:`nervi.dinamica.
+        ResultadosModal3D.sismo` con este mismo modelo) deja usar el sismo de
+        diseño como un caso más en ``combinaciones``, por ejemplo ``{"1.2D+L+E":
+        {"D": 1.2, "L": 1.0, "E": 1.0}}``. Como el sismo es un valor absoluto, cada
+        combinación que lo usa se resuelve dos veces, ``"1.2D+L+E (+E)"`` y
+        ``"1.2D+L+E (-E)"``: en la primera cada magnitud suma ``|fE|·|E|`` y en la
+        segunda lo resta. Las dos entran en la envolvente y en los grupos (que
+        siguen nombrando la combinación original). No va con segundo orden.
         """
         if not self._casos:
             raise ValueError("el modelo no tiene casos de carga")
         nombres = [c.nombre for c in self._casos]
         combinaciones = combinaciones or {}
-        matriz = self._matriz_combinaciones(combinaciones)
+        sismo_datos: dict | None = None
+        factores_sismo: np.ndarray | None = None
+        clave_sismo: str | None = None
+        if sismo:
+            combinaciones, grupos, sismo_datos, factores_sismo = self._con_sismo(
+                combinaciones, grupos, sismo, segundo_orden
+            )
+            clave_sismo = next(iter(sismo))
+        matriz = self._matriz_combinaciones(combinaciones, clave_sismo)
         if envolvente and not combinaciones:
             raise ValueError("la envolvente necesita al menos una combinación")
         if segundo_orden and not combinaciones:
@@ -491,6 +509,9 @@ class Modelo3D:
         parciales = {g: k for g, k in propios.items() if len(k) < len(lugar)}
         arreglos = self.arreglos()
         extra = {"combinaciones": matriz, "envolvente": bool(envolvente)} if combinaciones else {}
+        if sismo_datos is not None:
+            extra["sismo"] = sismo_datos
+            extra["factores_sismo"] = factores_sismo
         if parciales:
             extra["grupos"] = list(parciales.values())
         # El primer orden se resuelve siempre igual: con segundo orden queda en
@@ -538,8 +559,60 @@ class Modelo3D:
             axiles=axiles,
         )
 
-    def _matriz_combinaciones(self, combinaciones: dict[str, dict[str, float]]) -> np.ndarray:
-        """Factores ``(n_combinaciones, n_casos)``, con los nombres validados."""
+    def _con_sismo(
+        self,
+        combinaciones: dict[str, dict[str, float]],
+        grupos: Mapping[str, Sequence[str]] | None,
+        sismo: Mapping[str, ResultadoSismo3D],
+        segundo_orden: bool,
+    ) -> tuple[dict[str, dict[str, float]], dict[str, list[str]] | None, dict, np.ndarray]:
+        """Expande cada combinación con sismo en sus estados ``(+E)`` y ``(-E)`` y
+        devuelve las combinaciones sin el sismo, los grupos con los nombres nuevos,
+        el sismo para el motor y su factor con signo en cada combinación."""
+        if len(sismo) != 1:
+            raise ValueError("'sismo' lleva un solo sismo de diseño: {nombre: sismo}")
+        if segundo_orden:
+            raise ValueError("el sismo espectral todavía no va con segundo orden")
+        ((clave, s),) = sismo.items()
+        nombres = [c.nombre for c in self._casos]
+        if clave in nombres:
+            raise ValueError(f"el sismo {clave!r} tiene el nombre de un caso")
+        if not s.es_del_modelo(self.arreglos()):
+            raise ValueError(f"el sismo {clave!r} no se calculó con este modelo")
+        expandidas: dict[str, dict[str, float]] = {}
+        factores: list[float] = []
+        nuevos: dict[str, list[str]] = {}
+        for nombre, f in combinaciones.items():
+            fe = float(f.get(clave, 0.0))
+            resto = {c: v for c, v in f.items() if c != clave}
+            if fe == 0.0:
+                expandidas[nombre] = dict(f)
+                factores.append(0.0)
+                nuevos[nombre] = [nombre]
+                continue
+            nuevos[nombre] = []
+            for signo, rotulo in ((1.0, "+"), (-1.0, "-")):
+                n = f"{nombre} ({rotulo}{clave})"
+                if n in combinaciones:
+                    raise ValueError(f"la combinación {n!r} ya existe")
+                expandidas[n] = {**resto, clave: signo * abs(fe)}
+                factores.append(signo * abs(fe))
+                nuevos[nombre].append(n)
+        grupos_nuevos = (
+            None
+            if grupos is None
+            else {
+                g: [n for m in miembros for n in nuevos.get(m, [m])]
+                for g, miembros in grupos.items()
+            }
+        )
+        return expandidas, grupos_nuevos, s.datos_motor(), np.array(factores, dtype=np.float64)
+
+    def _matriz_combinaciones(
+        self, combinaciones: dict[str, dict[str, float]], sismo: str | None = None
+    ) -> np.ndarray:
+        """Factores ``(n_combinaciones, n_casos)``, con los nombres validados. El
+        factor del ``sismo`` (si lo hay) no va en la matriz."""
         nombres = [c.nombre for c in self._casos]
         matriz = np.zeros((len(combinaciones), len(nombres)), dtype=np.float64)
         for k, (nombre, factores) in enumerate(combinaciones.items()):
@@ -548,6 +621,8 @@ class Modelo3D:
             if not factores:
                 raise ValueError(f"la combinación {nombre!r} no tiene casos")
             for caso, f in factores.items():
+                if caso == sismo:
+                    continue
                 if caso not in nombres:
                     raise ValueError(f"la combinación {nombre!r} usa el caso inexistente {caso!r}")
                 matriz[k, nombres.index(caso)] += float(f)

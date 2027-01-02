@@ -838,6 +838,22 @@ fn corrida_lanczos(
     }
 }
 
+/// Un espectro de respuesta de diseño: da la aceleración espectral `Sa` (en las
+/// unidades del modelo) para un periodo `T ≥ 0`. Lo implementan el espectro por
+/// puntos ([`Espectro`]) y los espectros de las normas
+/// ([`crate::espacial::sismo::EspectroAsce7_16`]), que se evalúan con su
+/// fórmula cerrada, sin tabular.
+pub trait EspectroDiseno {
+    /// Aceleración espectral para el periodo `t`.
+    fn sa(&self, t: f64) -> f64;
+}
+
+impl EspectroDiseno for Espectro {
+    fn sa(&self, t: f64) -> f64 {
+        Espectro::sa(self, t)
+    }
+}
+
 /// Espectro de respuesta de diseño: aceleración espectral `Sa` en función del
 /// periodo, interpolada linealmente entre los puntos dados. Fuera del rango se
 /// toma el valor del extremo más cercano.
@@ -985,11 +1001,12 @@ fn combinar(rho: &[Vec<f64>], r: &[f64]) -> f64 {
 
 /// Análisis por espectro de respuesta con los modos de `modal` (calculados con
 /// el mismo modelo). `direccion` es el vector de la excitación en ejes globales
-/// (`[1, 0, 0]` para X; se usa tal cual, sin normalizar).
-pub fn analizar_espectro_3d(
+/// (`[1, 0, 0]` para X; se usa tal cual, sin normalizar). `espectro` es
+/// cualquier [`EspectroDiseno`]: por puntos o el de una norma.
+pub fn analizar_espectro_3d<E: EspectroDiseno + ?Sized>(
     modelo: &Modelo3d,
     modal: &ResultadosModal3d,
-    espectro: &Espectro,
+    espectro: &E,
     direccion: [f64; 3],
     amortiguamiento: f64,
     combinacion: CombinacionModal,
