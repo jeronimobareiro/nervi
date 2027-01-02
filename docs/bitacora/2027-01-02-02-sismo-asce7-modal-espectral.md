@@ -39,6 +39,7 @@ Nervi ya tenía masas (concentradas, consistentes y desde los casos), modal dens
 - **El sismo como estados `(+E)` y `(-E)`**: la respuesta espectral no tiene signo, así que cada combinación con `E` se resuelve dos veces sumando y restando `|fE|·|E|` en cada magnitud. Es la práctica habitual; queda del lado seguro porque los esfuerzos simultáneos de un estado no se corresponden entre sí. Se descartó el "signo del modo dominante" porque cambia con pequeñas variaciones del modelo.
 - **Cada estado es una combinación propia** (con su nombre), en vez de un máximo y mínimo por combinación: así las envolventes, los grupos, `res[nombre]` y los diagramas siguen funcionando sin casos especiales y el índice de la combinación que manda dice si fue `+E` o `-E`.
 - **Versiones de contrato**: la dinámica sube a 3 (cambia la firma de `espectro_3d`) y el 3D a 4 (argumentos nuevos). Con los datos de antes, los números son los mismos.
+- **Firma (DCO)**: Jerónimo Bareiro autorizó por escrito en el hilo del proyecto, el 01/01/2027 a las 22:11 (hora de Asunción), que la IA agregue su firma a los commits de este trabajo ("firma"). Se usó su correo `noreply` de GitHub, como en los aportes anteriores (`AGENTS.md` §3.5).
 - No se usaron números de la hoja de ruta ni del `.nrv`; la entrada 2027-01-02-02 la asignó el coordinador.
 
 ## Documentación actualizada
