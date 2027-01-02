@@ -64,6 +64,12 @@ def combinaciones_con(
     nieve = grupos["S"]
     viento = _laterales(grupos["W"], opciones["invertir_laterales"])
     sismo = _laterales(grupos["E"], opciones["invertir_laterales"])
+    # Efecto sísmico de ASCE 7-16 §12.4.2: E = Eh ± Ev con Eh = rho·QE (§12.4.2.1) y
+    # Ev = 0.2 SDS D (§12.4.2.2). Con ``sismo_vertical`` (0.2 SDS) el factor de D de la
+    # combinación sísmica sube en 5.3.1e (2.3.6(6)) y baja en 5.3.1g (2.3.6(7)), y
+    # ``redundancia`` (rho) multiplica a E. Sin esas opciones, E entra con 1.0.
+    ev = float(opciones.get("sismo_vertical", 0.0))
+    rho = float(opciones.get("redundancia", 1.0))
     # §5.3.3: el factor 1.0 de L en 5.3.1c, d y e puede bajar a 0.5 en algunos destinos.
     f_l = 0.5 if opciones["reducir_sobrecarga"] else 1.0
     # §5.3.8 (ASCE 7-16 §2.3.1): H con 1.6 si suma y con 0.9 si se opone y es
@@ -110,15 +116,21 @@ def combinaciones_con(
             for w, s in viento:
                 for x in [None, *cubierta]:
                     yield from res("d", (d, 1.2), (w, s), (jl, f_l), *([(x, 0.5)] if x else []))
-            # 5.3.1e: 1.2D + 1.0E + 1.0L + 0.2S
+            # 5.3.1e: 1.2D + 1.0E + 1.0L + 0.2S (con Ev: (1.2 + 0.2 SDS) D + rho·E)
             for e, s in sismo:
                 for x in [None, *nieve]:
-                    yield from res("e", (d, 1.2), (e, s), (jl, f_l), *([(x, 0.2)] if x else []))
+                    yield from res(
+                        "e",
+                        (d, 1.2 + ev if ev else 1.2),
+                        (e, rho * s),
+                        (jl, f_l),
+                        *([(x, 0.2)] if x else []),
+                    )
         # 5.3.1f: 0.9D + 1.0W ; 5.3.1g: 0.9D + 1.0E
         for w, s in viento:
             yield from res("f", (d, 0.9), (w, s))
         for e, s in sismo:
-            yield from res("g", (d, 0.9), (e, s))
+            yield from res("g", (d, 0.9 - ev if ev else 0.9), (e, rho * s))
 
     if "servicio" in opciones["estados"]:
 

@@ -1001,6 +1001,64 @@ impl Resultados3d {
         amplificacion: &[Vec<f64>],
         n_estaciones: usize,
     ) -> Vec<Vec<PuntoEnvolvente3d>> {
+        self.envolventes_amplificadas_con(
+            combinaciones,
+            laterales,
+            None,
+            barras,
+            amplificacion,
+            n_estaciones,
+        )
+    }
+
+    /// [`Self::envolventes_amplificadas`] con el sismo de diseño en las
+    /// combinaciones (`factores_sismo[k]·E`, como [`Self::envolvente_barra_sismo`]).
+    /// El sismo es una carga lateral: su factor también se multiplica por
+    /// `amplificacion[k][j]`. `sismo` es `(factores_sismo, sismo)`. Con factores
+    /// nulos da lo mismo que
+    /// [`Self::envolventes_amplificadas`], bit a bit.
+    ///
+    /// Error si `factores_sismo` no tiene un factor finito por combinación, si el
+    /// sismo no es del mismo modelo o si `amplificacion` no tiene una fila por
+    /// combinación con un valor por barra.
+    pub fn envolventes_amplificadas_sismo(
+        &self,
+        combinaciones: &[Vec<f64>],
+        laterales: &[bool],
+        (factores_sismo, sismo): (&[f64], &Sismo3d),
+        barras: &[usize],
+        amplificacion: &[Vec<f64>],
+        n_estaciones: usize,
+    ) -> Resultado<Vec<Vec<PuntoEnvolvente3d>>> {
+        self.validar_sismo(combinaciones.len(), factores_sismo, sismo)?;
+        if amplificacion.len() != combinaciones.len()
+            || amplificacion.iter().any(|f| f.len() != barras.len())
+        {
+            return Err(ErrorNervi::ModeloInvalido(format!(
+                "la amplificación va con una fila por combinación ({}) y un valor por barra ({})",
+                combinaciones.len(),
+                barras.len()
+            )));
+        }
+        Ok(self.envolventes_amplificadas_con(
+            combinaciones,
+            laterales,
+            Some((factores_sismo, sismo)),
+            barras,
+            amplificacion,
+            n_estaciones,
+        ))
+    }
+
+    fn envolventes_amplificadas_con(
+        &self,
+        combinaciones: &[Vec<f64>],
+        laterales: &[bool],
+        sismo: Option<(&[f64], &Sismo3d)>,
+        barras: &[usize],
+        amplificacion: &[Vec<f64>],
+        n_estaciones: usize,
+    ) -> Vec<Vec<PuntoEnvolvente3d>> {
         use rayon::prelude::*;
         barras
             .par_iter()
@@ -1017,7 +1075,14 @@ impl Resultados3d {
                             .collect()
                     })
                     .collect();
-                self.envolvente_barra(&propias, barra, n_estaciones)
+                let fs: Option<Vec<f64>> = sismo.map(|(fs, _)| {
+                    fs.iter()
+                        .zip(amplificacion)
+                        .map(|(&f, amp)| f * amp[j])
+                        .collect()
+                });
+                let con = sismo.zip(fs.as_deref()).map(|((_, s), f)| (f, s));
+                self.envolvente_barra_con(&propias, con, barra, n_estaciones)
             })
             .collect()
     }

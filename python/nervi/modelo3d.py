@@ -441,6 +441,7 @@ class Modelo3D:
         segundo_orden: bool = False,
         grupos: Mapping[str, Sequence[str]] | None = None,
         sismo: Mapping[str, ResultadoSismo3D] | None = None,
+        expandir_sismo: bool = True,
     ) -> Resultados3D:
         """Resuelve todos los casos de carga. Lanza ``ValueError`` si el modelo es
         inválido y ``MecanismoError`` si la estructura es inestable.
@@ -478,7 +479,9 @@ class Modelo3D:
         combinación que lo usa se resuelve dos veces, ``"1.2D+L+E (+E)"`` y
         ``"1.2D+L+E (-E)"``: en la primera cada magnitud suma ``|fE|·|E|`` y en la
         segunda lo resta. Las dos entran en la envolvente y en los grupos (que
-        siguen nombrando la combinación original). No va con segundo orden.
+        siguen nombrando la combinación original). No va con segundo orden. Con
+        ``expandir_sismo=False`` cada combinación se resuelve tal cual, como el estado
+        con ``fE·|E|`` (con su signo): sirve cuando quien llama ya armó los dos estados.
         """
         if not self._casos:
             raise ValueError("el modelo no tiene casos de carga")
@@ -489,7 +492,7 @@ class Modelo3D:
         clave_sismo: str | None = None
         if sismo:
             combinaciones, grupos, sismo_datos, factores_sismo = self._con_sismo(
-                combinaciones, grupos, sismo, segundo_orden
+                combinaciones, grupos, sismo, segundo_orden, expandir_sismo
             )
             clave_sismo = next(iter(sismo))
         matriz = self._matriz_combinaciones(combinaciones, clave_sismo)
@@ -521,8 +524,16 @@ class Modelo3D:
         )
         _poner_grupos(crudo, propios, parciales)
         pisos = _pisos(arreglos)
+        con_sismo = None if not sismo or clave_sismo is None else (clave_sismo, sismo[clave_sismo])
         lineal = Resultados3D(
-            nombres, crudo, pisos, combinaciones, None, n_estaciones, modelo=arreglos
+            nombres,
+            crudo,
+            pisos,
+            combinaciones,
+            None,
+            n_estaciones,
+            modelo=arreglos,
+            sismo=con_sismo,
         )
         if not segundo_orden:
             return lineal
@@ -565,6 +576,7 @@ class Modelo3D:
         grupos: Mapping[str, Sequence[str]] | None,
         sismo: Mapping[str, ResultadoSismo3D],
         segundo_orden: bool,
+        expandir: bool = True,
     ) -> tuple[dict[str, dict[str, float]], dict[str, list[str]] | None, dict, np.ndarray]:
         """Expande cada combinación con sismo en sus estados ``(+E)`` y ``(-E)`` y
         devuelve las combinaciones sin el sismo, los grupos con los nombres nuevos,
@@ -585,9 +597,9 @@ class Modelo3D:
         for nombre, f in combinaciones.items():
             fe = float(f.get(clave, 0.0))
             resto = {c: v for c, v in f.items() if c != clave}
-            if fe == 0.0:
+            if fe == 0.0 or not expandir:
                 expandidas[nombre] = dict(f)
-                factores.append(0.0)
+                factores.append(fe)
                 nuevos[nombre] = [nombre]
                 continue
             nuevos[nombre] = []
@@ -731,12 +743,17 @@ class Modelo3D:
         barras: Sequence[int],
         amplificacion: np.ndarray,
         n_estaciones: int = 11,
+        sismo: tuple[str, ResultadoSismo3D] | None = None,
     ) -> dict[str, np.ndarray]:
         """Envolvente de las ``barras`` como :meth:`Resultados3D.envolvente_barras`,
         pero con los casos ``laterales`` multiplicados, en cada combinación y barra,
         por ``amplificacion (n_combinaciones, n_barras)``: ``Mns + δs·Ms`` de un piso
         desplazable, con todos los esfuerzos en equilibrio. Es exacta, por
         superposición lineal, y con amplificación 1 da lo mismo que la del análisis.
+        Con ``sismo`` (``(nombre, sismo)``, el de :attr:`Resultados3D.sismo`) las
+        combinaciones lo llevan con su factor con signo, como estados ya armados
+        (``expandir_sismo=False`` de :meth:`resolver`), y su factor también se
+        multiplica: el sismo es una carga lateral.
         """
         if not combinaciones:
             raise ValueError("la envolvente necesita al menos una combinación")
@@ -745,14 +762,27 @@ class Modelo3D:
             if caso not in nombres:
                 raise ValueError(f"el caso lateral {caso!r} no existe")
         ids = np.asarray(barras, dtype=np.int64)
+        extra: dict[str, object] = {}
+        clave = None
+        if sismo is not None:
+            clave, s = sismo
+            if clave in nombres:
+                raise ValueError(f"el sismo {clave!r} tiene el nombre de un caso")
+            if not s.es_del_modelo(self.arreglos()):
+                raise ValueError(f"el sismo {clave!r} no se calculó con este modelo")
+            extra["sismo"] = s.datos_motor()
+            extra["factores_sismo"] = np.array(
+                [float(f.get(clave, 0.0)) for f in combinaciones.values()], dtype=np.float64
+            )
         crudo = _core.envolvente_amplificada_3d(
             _core.VERSION_CONTRATO_SEGUNDO_ORDEN,
             self.arreglos(),
-            self._matriz_combinaciones(combinaciones),
+            self._matriz_combinaciones(combinaciones, clave),
             np.array([n in laterales for n in nombres], dtype=bool),
             ids,
             np.ascontiguousarray(amplificacion, dtype=np.float64),
             n_estaciones,
+            **extra,
         )
         combs = np.array(list(combinaciones), dtype=object)
         return {
@@ -907,8 +937,13 @@ class Resultados3D:
         primer_orden: Resultados3D | None = None,
         modelo: dict[str, np.ndarray] | None = None,
         axiles: dict[str, np.ndarray] | None = None,
+        sismo: tuple[str, ResultadoSismo3D] | None = None,
     ) -> None:
         self._pisos = pisos
+        #: El sismo de diseño con que se resolvieron las combinaciones (``(nombre,
+        #: sismo)``; ver :meth:`Modelo3D.resolver`), o ``None``. Sus factores, con su
+        #: signo, están en :meth:`factores` con la clave ``nombre``.
+        self.sismo: tuple[str, ResultadoSismo3D] | None = sismo
         #: Arreglos del modelo resuelto (:meth:`Modelo3D.arreglos`), para pedirle al
         #: motor la deformada (:meth:`deformada`) sin resolver de nuevo.
         self._modelo = modelo
@@ -1113,6 +1148,10 @@ class Resultados3D:
         """
         if not factores:
             raise ValueError("la combinación no tiene casos")
+        if self.sismo is not None and self.sismo[0] in factores:
+            raise ValueError(
+                "una combinación con sismo se resuelve con Modelo3D.resolver(..., sismo=...)"
+            )
         casos = [(self._casos[k], float(f)) for k, f in factores.items()]
         base = casos[0][0]
         despl = np.asarray(sum(f * c.desplazamientos for c, f in casos))

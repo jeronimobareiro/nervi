@@ -7,6 +7,9 @@ cálculo: el análisis modal, el sismo de diseño con el espectro de ASCE 7-16 e
 Y (CQC, 100 % + 30 %, escalado al cortante basal de la norma) y el cálculo de las
 combinaciones con ``±E`` y su envolvente en Rust. Comprueba además que las
 combinaciones sin sismo dan los mismos números, bit a bit, que sin pasar el sismo.
+También mide el camino del edificio (entrada 2027-01-02-06): ``ModeloCalculo.sismo``
+con los datos de ``edificio.json``, las combinaciones de la norma con ``Ev`` y la redundancia
+en sus dos estados, y la envolvente de las vigas con ``δs`` sobre el sismo.
 
     python scripts/medir_sismo.py                  # 6 x 6 vanos, 8 pisos
     python scripts/medir_sismo.py --vanos 10 --pisos 20
@@ -21,6 +24,7 @@ import numpy as np
 from medir_modelo_calculo import edificio
 
 from nervi import idealizacion
+from nervi.design.estabilidad import DemandasVigas, EstabilidadEdificio
 from nervi.dinamica import GRAVEDAD, EscaladoASCE7_16, EspectroASCE7_16
 
 
@@ -66,6 +70,27 @@ def main() -> None:
         f"resolver {len(r.combinaciones)} combinaciones con ±E y envolvente: {t3 - t2:.3f} s "
         f"(sin sismo, {len(combs)} combinaciones: {t4 - t3:.3f} s); "
         "combinaciones sin sismo iguales bit a bit"
+    )
+    # El camino del edificio: datos de edificio.json, combinaciones de la norma con E.
+    datos = {
+        "norma": "ASCE 7-16", "SDS": 1.0, "SD1": 0.6, "TL": 8.0, "R": 8.0, "Cd": 5.5,
+        "redundancia": 1.3,
+        "escalado": {"S1": 0.5, "periodo": {d: float(modal.periodos[0]) for d in "XY"}},
+    }  # fmt: skip
+    t5 = time.perf_counter()
+    s2 = mc.sismo(datos, modal)
+    casos = [*mc.casos, idealizacion.CASO_SISMO]
+    norma = idealizacion.expandir_sismo(idealizacion.combinaciones("ASCE 7-16", casos, sismo=datos))
+    t6 = time.perf_counter()
+    r2 = mc.resolver(norma, envolvente=True, sismo=s2)
+    t7 = time.perf_counter()
+    est = EstabilidadEdificio(mc, r2, norma)
+    demandas = DemandasVigas(mc, r2, est)
+    t8 = time.perf_counter()
+    print(
+        f"edificio: sismo de edificio.json {t6 - t5:.3f} s; {len(norma)} combinaciones de "
+        f"la norma con ±E {t7 - t6:.3f} s; estabilidad y vigas con δs {t8 - t7:.3f} s "
+        f"({len(demandas.delta_s)} vigas en pisos desplazables)"
     )
 
 

@@ -165,7 +165,7 @@ def disenar_vigas(
     omisión los de :func:`nervi.formato.diseno.nuevo`); el hormigón de cada viga
     es el de su material en el modelo físico.
 
-    En un piso desplazable (``Q > 0.05``) los esfuerzos de viento y empuje van con
+    En un piso desplazable (``Q > 0.05``) los esfuerzos de viento, empuje y sismo van con
     ``δs`` (§6.6.4.6.3): ``demandas`` es esa envolvente si ya se calculó.
     """
     avisar()
@@ -309,7 +309,7 @@ def _estabilidad_viga(r: DisenoVigaFisica, barras: list[int], demandas: Demandas
         return
     ds = max(demandas.delta_s[k] for k in barras if k in demandas.delta_s)
     r.mensajes.append(
-        f"Piso desplazable (Q = {q:.3f} > 0.05): los esfuerzos de viento y empuje van con "
+        f"Piso desplazable (Q = {q:.3f} > 0.05): los esfuerzos de viento, empuje y sismo van con "
         f"δs = {ds:.3f} (§6.6.4.6.3)."
     )
 
@@ -455,7 +455,13 @@ class _VistaResultados:
     def __init__(self, res: Resultados3D, casos: Sequence[str], n_barras: int, fl: float) -> None:
         self.combinaciones = list(res.combinaciones)
         self._factores = {n: res.factores(n) for n in self.combinaciones}
-        self._d = {n: _Diagramas(res[n], n_barras, fl) for n in [*self.combinaciones, *casos]}
+        # El sismo (valores absolutos) es el «caso» de su factor en cada combinación,
+        # con sus diagramas en las mismas estaciones: sirve para ``Ms`` (§6.6.4.6.1).
+        sismo = dict([res.sismo]) if res.sismo is not None else {}
+        self._d = {
+            n: _Diagramas(sismo[n] if n in sismo else res[n], n_barras, fl)
+            for n in [*self.combinaciones, *casos]
+        }
 
     def factores(self, nombre: str) -> dict[str, float]:
         return dict(self._factores[nombre])
@@ -511,7 +517,7 @@ SUPUESTOS_COLUMNAS = (
     "Supuestos: k de pandeo de la columna (1 si no tiene), lu = altura del tramo entre "
     "pisos (del lado seguro) y βdns con el caso D. Cada piso es desplazable si su índice de "
     "estabilidad Q pasa de 0.05 (§6.6.4.3), con las inercias reducidas de §6.6.3.1.1; "
-    "ahí los momentos de viento y empuje van con δs (§6.6.4.6), "
+    "ahí los momentos de viento, empuje y sismo van con δs (§6.6.4.6), "
     "también en las vigas. Los estribos de columnas todavía no se diseñan."
 )
 
@@ -732,7 +738,7 @@ def _verificar_tramo(
         if esb.delta_s > 1.0:
             t.mensajes.append(
                 f"Piso desplazable para {nombre} (Q = {esb.q:.3f} > 0.05): los momentos de "
-                f"viento y empuje van con δs = {esb.delta_s:.3f} (§6.6.4.6)."
+                f"viento, empuje y sismo van con δs = {esb.delta_s:.3f} (§6.6.4.6)."
             )
         if esb.esbelta:
             t.mensajes.append(

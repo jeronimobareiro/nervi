@@ -659,25 +659,7 @@ fn resolver_portico_3d<'py>(
             "cada grupo de 'grupos' lleva índices de las combinaciones",
         ));
     }
-    let sismo = match (sismo, factores_sismo) {
-        (None, None) => None,
-        (Some(d), Some(f)) => {
-            let f = f.as_array().to_vec();
-            if f.len() != factores.len() {
-                return Err(PyValueError::new_err(format!(
-                    "'factores_sismo' debe tener un factor por combinación ({}), tiene {}",
-                    factores.len(),
-                    f.len()
-                )));
-            }
-            Some((sismo::sismo_desde_dict(py, &modelo, &d)?, f))
-        }
-        _ => {
-            return Err(PyValueError::new_err(
-                "'sismo' y 'factores_sismo' se dan juntos",
-            ))
-        }
-    };
+    let sismo = sismo::sismo_con_factores(py, &modelo, sismo, factores_sismo, factores.len())?;
     let (res, combinadas, diagramas_todos, envolventes, por_grupo) = py
         .detach(|| -> Result<_, ErrorNervi> {
             let res = analizar_3d(&modelo)?;

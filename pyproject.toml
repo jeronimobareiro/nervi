@@ -112,6 +112,7 @@ ignore = [
 "python/nervi/design/aci318/columna.py" = ["RUF001", "RUF002"]
 "python/nervi/design/aci318/__init__.py" = ["RUF002"]
 "tests/test_design_columnas_aci318.py" = ["RUF001", "RUF002", "RUF003"]
+"tests/test_sismo_edificio.py" = ["RUF001", "RUF002", "RUF003"]
 # Notación de las normas en el predimensionado: α, β, ρ, ℓ, × y − en fórmulas.
 "python/nervi/predimensionado.py" = ["RUF001", "RUF002", "RUF003"]
 "tests/test_predimensionado.py" = ["RUF001", "RUF002", "RUF003"]

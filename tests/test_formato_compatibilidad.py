@@ -634,9 +634,10 @@ def test_referencia_del_modulo_edificio_v3():
 
     esperado = _esperado(DATOS / "edificio-v3.nrv")
     doc = formato.abrir(DATOS / "edificio-v3.nrv")
-    # Se guardó con el módulo fisico 7; desde entonces fisico subió de versión.
+    # Se guardó con el módulo fisico 7 y edificio 3; desde entonces los dos subieron de
+    # versión (edificio 4, con el sismo, C11).
     assert doc.edificio == esperado["edificio"]
-    assert doc.migrado_desde == {"fisico": 7}
+    assert doc.migrado_desde == {"fisico": 7, "edificio": 3}
     p = Proyecto(doc)
     assert p.segundo_orden
     p.calcular_edificio()
@@ -673,3 +674,63 @@ def test_edificio_v2_se_migra_a_3_sin_cambios():
     assert doc.migrado_desde["edificio"] == 2
     assert doc.edificio == _esperado(DATOS / "edificio-v2.nrv")["edificio"]
     assert not formato.edificio.segundo_orden(doc.edificio)
+
+
+def test_referencia_del_modulo_edificio_v4():
+    # edificio-v4.nrv (C11, #81): el edificio de edificio-v3.nrv sin P-Δ, con 12 modos,
+    # el sismo de diseño de ASCE 7-16 (escalado, 100-30, CQC) y dos combinaciones
+    # propias con E, que se resuelven con +E y con -E.
+    from nervi.proyecto import Proyecto
+
+    esperado = _esperado(DATOS / "edificio-v4.nrv")
+    doc = formato.abrir(DATOS / "edificio-v4.nrv")
+    assert doc.edificio == esperado["edificio"]
+    assert not doc.migrado_desde
+    p = Proyecto(doc)
+    assert p.sismo == esperado["edificio"]["sismo"] and not p.segundo_orden
+    p.calcular_edificio()
+    r = p.resultados_edificio
+    assert r is not None and r.sismo is not None
+    mc = p.modelo_calculo()
+    calculo = esperado["calculo"]
+    assert len(mc.apoyos) == calculo["apoyos"] and mc.n_barras == calculo["barras"]
+    assert p.modal_edificio is not None
+    np.testing.assert_allclose(p.modal_edificio.periodos, calculo["periodos"], rtol=1e-9)
+    np.testing.assert_allclose(p.modal_edificio.masa_total, calculo["masa_total"], rtol=1e-12)
+    s = r.sismo[1]
+    assert s.escalados is not None
+    for e, v in zip(s.escalados, calculo["sismo"]["escalados"], strict=True):
+        assert e["ecuacion"] == v["ecuacion"]
+        for k in ("Cs", "V", "Vt", "factor_fuerzas", "factor_derivas", "factor_desplazamientos"):
+            assert e[k] == pytest.approx(v[k], rel=1e-9)
+    np.testing.assert_allclose(s.cortante_basal, calculo["sismo"]["cortante_basal"], rtol=1e-9)
+    np.testing.assert_allclose(
+        s.reacciones[mc.apoyos], calculo["sismo"]["reacciones_apoyos"], rtol=1e-9, atol=1e-9
+    )
+    maestros = list(mc.maestros.values())
+    assert [n for n in r.combinaciones if "E" in r.factores(n)] == list(calculo["resultados"])
+    for nombre, v in calculo["resultados"].items():
+        assert r.factores(nombre) == v["factores"]
+        np.testing.assert_allclose(
+            r[nombre].reacciones[mc.apoyos], v["reacciones_apoyos"], rtol=1e-9, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            r[nombre].desplazamientos[maestros],
+            v["desplazamientos_maestros"],
+            rtol=1e-9,
+            atol=1e-15,
+        )
+    # Las combinaciones sin sismo dan lo mismo que en primer orden la versión 2.
+    lineal = _esperado(DATOS / "edificio-v2.nrv")["calculo"]["resultados"]
+    for nombre, v in lineal.items():
+        if nombre in r.combinaciones:
+            np.testing.assert_allclose(
+                r[nombre].reacciones[mc.apoyos], v["reacciones_apoyos"], rtol=1e-9, atol=1e-9
+            )
+
+
+def test_edificio_v3_se_migra_a_4_sin_cambios():
+    doc = formato.abrir(DATOS / "edificio-v3.nrv")
+    assert doc.migrado_desde["edificio"] == 3
+    assert doc.edificio == _esperado(DATOS / "edificio-v3.nrv")["edificio"]
+    assert formato.edificio.sismo(doc.edificio) is None
