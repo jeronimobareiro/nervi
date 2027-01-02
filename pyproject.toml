@@ -73,7 +73,6 @@ ignore_missing_imports = true
 # Deuda de tipos (14/12/2026): módulos con errores de mypy pendientes. Quien toque
 # uno lo deja sin errores y lo saca de la lista; no se agregan módulos nuevos.
 module = [
-    "nervi.gui.edificio",
     "nervi.gui.ventana",
 ]
 ignore_errors = true
@@ -125,7 +124,6 @@ ignore = [
 # Deuda de tipado (14/12/2026): archivos que todavía tienen funciones sin anotar
 # (los de arriba que llevan "ANN" también). Quien toque uno lo anota entero y lo
 # saca de la lista; no se agregan archivos nuevos.
-"python/nervi/gui/edificio.py" = ["ANN"]
 "python/nervi/gui/ventana.py" = ["ANN"]
 
 [tool.ruff.lint.isort]
