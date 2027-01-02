@@ -26,6 +26,9 @@ NOMBRES_CASO = {
 }
 #: Nombre que arma ``nervi.idealizacion``: el artículo de la norma y la expresión.
 _DE_NORMA = re.compile(r"^(?P<articulo>[\d.]+\([^)]*\)): ")
+#: Sufijo de los dos estados de una combinación con sismo (``nervi.idealizacion.
+#: expandir_sismo``): cada uno tiene el estado límite de la combinación.
+_ESTADO_SISMO = re.compile(r" \([+-]E\)$")
 
 
 def coma(v: float, decimales: int) -> str:
@@ -96,7 +99,7 @@ def combinaciones(
     cuenta = dict.fromkeys(SIGLAS, 0)
     salida: dict[str, RotuloCombinacion] = {}
     for interno, f in factores.items():
-        estado = estados.get(interno, "resistencia")
+        estado = estados.get(interno) or estados.get(_ESTADO_SISMO.sub("", interno), "resistencia")
         cuenta[estado] += 1
         corto = f"{SIGLAS[estado]} {cuenta[estado]}"
         de_norma = _DE_NORMA.match(interno)

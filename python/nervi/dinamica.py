@@ -165,19 +165,27 @@ class CoeficienteSismico:
 class EscaladoASCE7_16:
     """Datos para escalar el sismo modal al cortante basal de ASCE 7-16
     (§12.9.1.4): el peso sísmico efectivo ``W`` (§12.7.2, en unidades de fuerza),
-    ``S1`` en ``g`` y el periodo con que se calcula ``Cs`` en cada dirección (un
-    número para todas o ``{"X": Tx, "Y": Ty}``)."""
+    ``S1`` en ``g`` y el periodo con que se calcula ``Cs``. ``peso`` y ``periodo``
+    son un número para todas las direcciones o uno por dirección (``{"X": Tx,
+    "Y": Ty}``)."""
 
-    peso: float
+    peso: float | Mapping[str, float]
     S1: float
     periodo: float | Mapping[str, float]
 
     def periodo_de(self, direccion: str) -> float:
-        if isinstance(self.periodo, Mapping):
-            if direccion not in self.periodo:
-                raise ValueError(f"falta el periodo de la dirección {direccion!r} para el escalado")
-            return float(self.periodo[direccion])
-        return float(self.periodo)
+        return _de_direccion(self.periodo, direccion, "el periodo")
+
+    def peso_de(self, direccion: str) -> float:
+        return _de_direccion(self.peso, direccion, "el peso")
+
+
+def _de_direccion(valor: float | Mapping[str, float], direccion: str, que: str) -> float:
+    if isinstance(valor, Mapping):
+        if direccion not in valor:
+            raise ValueError(f"falta {que} de la dirección {direccion!r} para el escalado")
+        return float(valor[direccion])
+    return float(valor)
 
 
 Espectro = Sequence[tuple[float, float]] | np.ndarray | EspectroASCE7_16
@@ -377,7 +385,7 @@ class ResultadosModal3D:
                         norma.a_dict(),
                         escalado.periodo_de(d),
                         float(escalado.S1),
-                        float(escalado.peso),
+                        escalado.peso_de(d),
                         float(r.cortante_basal_direccion),
                     )
                 )

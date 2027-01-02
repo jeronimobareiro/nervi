@@ -21,7 +21,30 @@ if TYPE_CHECKING:
     from ..modelo3d import EstabilidadPisos, Resultados3D
 
 #: Tipos de carga cuyos momentos llevan ``δs`` (``Ms``, §6.6.4.6.1): viento y empuje.
+#: El sismo de diseño (:attr:`nervi.modelo3d.Resultados3D.sismo`) también los lleva.
 CARGAS_LATERALES = ("W", "H")
+
+
+def laterales(mc: ModeloCalculo, res: Resultados3D) -> list[str]:
+    """Los casos de carga lateral del edificio (los que dan ``Ms``, §6.6.4.6.1) y, si
+    las combinaciones llevan sismo, su clave."""
+    casos = [c for c in mc.casos if TIPOS_CASO[c] in CARGAS_LATERALES]
+    return [*casos, res.sismo[0]] if res.sismo is not None else casos
+
+
+def sin_sismo(res: Resultados3D, combinaciones: dict) -> dict:
+    """Las ``combinaciones`` sin el factor del sismo: el sismo horizontal no agrega
+    carga vertical neta al piso (``ΣPu``; ``Ev`` ya está en el factor de ``D``) y la
+    flexibilidad del piso sale de sus cargas laterales."""
+    if res.sismo is None:
+        return combinaciones
+    clave = res.sismo[0]
+    salida = {}
+    for n, f in combinaciones.items():
+        resto = {c: v for c, v in f.items() if c != clave}
+        # Una combinación de solo sismo no tiene carga vertical.
+        salida[n] = resto or {res.casos[0]: 0.0}
+    return salida
 
 
 class EstabilidadEdificio:
@@ -33,8 +56,8 @@ class EstabilidadEdificio:
         self.motivo: str | None = None
         self._ejes = res.ejes
         self._e: EstabilidadPisos | None = None
-        #: Casos de carga lateral: los que dan ``Ms`` (§6.6.4.6.1).
-        self.laterales = [c for c in mc.casos if TIPOS_CASO[c] in CARGAS_LATERALES]
+        #: Casos de carga lateral: los que dan ``Ms`` (§6.6.4.6.1), con el sismo.
+        self.laterales = laterales(mc, res)
         if not mc.maestros:
             self.motivo = "el edificio no tiene losas que formen diafragmas"
             return
@@ -43,7 +66,7 @@ class EstabilidadEdificio:
         viento = {e: c for e, c in (("x", "Wx"), ("y", "Wy")) if c in mc.casos}
         for casos in (viento, {}):
             try:
-                self._e = mc.modelo.estabilidad(combinaciones, casos, inercias)
+                self._e = mc.modelo.estabilidad(sin_sismo(res, combinaciones), casos, inercias)
             except ValueError as e:
                 self.motivo = str(e)
             else:
@@ -106,7 +129,7 @@ class DemandasVigas:
         self.q_max: dict[int, float] = {}
         self.delta_s: dict[int, float] = {}
         combinaciones = {n: resultados.factores(n) for n in resultados.combinaciones}
-        casos = [c for c in mc.casos if TIPOS_CASO[c] in CARGAS_LATERALES]
+        casos = laterales(mc, resultados)
         con_lateral = np.array([any(f.get(c) for c in casos) for f in combinaciones.values()])
         if resultados.segundo_orden or not con_lateral.any():
             return
@@ -128,8 +151,14 @@ class DemandasVigas:
                     amplificacion[n, j] = factor_desplazable(q_n)
             self.delta_s[k] = float(amplificacion[:, j].max())
         if self.q_max:
+            estaticos = [c for c in casos if c in resultados.casos]
             self._env = mc.modelo.envolvente_amplificada(
-                combinaciones, casos, barras, amplificacion, resultados.n_estaciones
+                combinaciones,
+                estaticos,
+                barras,
+                amplificacion,
+                resultados.n_estaciones,
+                sismo=resultados.sismo,
             )
 
     def envolvente_barras(self, barras: Sequence[int]) -> dict[str, np.ndarray]:

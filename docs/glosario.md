@@ -175,6 +175,8 @@ Si falta un término o una traducción se puede mejorar, abrí un PR: es un buen
 | escalado del cortante basal (`escalado`) | base shear scaling | escalonamento do cortante basal | масштабирование базовой сдвигающей силы |
 | combinación direccional (`CombinacionDireccional`) | directional combination (100-30 rule) | combinação direcional | комбинирование направлений |
 | sismo de diseño (`Sismo3d`, `ResultadoSismo3D`) | design earthquake response | sismo de projeto | расчётное сейсмическое воздействие |
+| componente vertical del sismo (`Ev`, `sismo_vertical`) | vertical seismic load effect | componente vertical do sismo | вертикальная составляющая сейсмического воздействия |
+| factor de redundancia (`ρ`, `redundancia`) | redundancy factor | fator de redundância | коэффициент резервирования |
 | aceleración espectral (`Sa`, `aceleraciones`) | spectral acceleration | aceleração espectral | спектральное ускорение |
 | amortiguamiento (`amortiguamiento`) | damping ratio | amortecimento | демпфирование |
 | combinación modal SRSS / CQC (`combinacion`) | SRSS / CQC modal combination | combinação modal SRSS / CQC | сочетание форм SRSS / CQC |

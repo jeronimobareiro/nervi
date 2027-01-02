@@ -10,6 +10,7 @@ agregar su módulo y registrarlo ahí.
 from __future__ import annotations
 
 import importlib
+import math
 import warnings
 from dataclasses import dataclass, field
 
@@ -89,6 +90,8 @@ def generar(
     reducir_sobrecarga: bool = False,
     empuje_permanente: bool = True,
     nieve_sin_evacuar: bool = False,
+    sismo_vertical: float = 0.0,
+    redundancia: float = 1.0,
 ) -> list[Combinacion]:
     """Genera las combinaciones de una norma.
 
@@ -112,6 +115,12 @@ def generar(
     - ``nieve_sin_evacuar`` es para cubiertas que no dejan escurrir la nieve: con
       CIRSOC 101-2005 sube el factor ``f2`` de la nieve en la combinación sísmica de
       CIRSOC 201-2005 §9.2.1 (9-5) de 0.2 a 0.7. Las demás normas lo ignoran.
+    - ``sismo_vertical`` y ``redundancia`` definen el efecto sísmico de ASCE 7-16
+      §12.4.2 en las combinaciones con ``E``: ``Ev = sismo_vertical · D`` (con
+      ``sismo_vertical = 0.2 SDS``, §12.4.2.2) se suma a ``D`` en 2.3.6(6) y se resta
+      en 2.3.6(7), y ``E`` entra con ``rho = redundancia`` (§12.4.2.1, ``Eh = rho·QE``).
+      Por omisión, sin ``Ev`` y con ``rho = 1``. Las normas de cargas que no los usan
+      (CIRSOC 101-2005) los ignoran.
     - ``estados`` elige ``"resistencia"``, ``"servicio"`` o ambos.
 
     Se omiten combinaciones repetidas.
@@ -133,6 +142,10 @@ def generar(
         modulo = importlib.import_module(_LEGADO[norma])
     else:
         modulo = _normas.obtener("cargas", norma).cargar()
+    if not (math.isfinite(sismo_vertical) and sismo_vertical >= 0.0):
+        raise ValueError("sismo_vertical (0.2 SDS) tiene que ser un número no negativo")
+    if not (math.isfinite(redundancia) and redundancia > 0.0):
+        raise ValueError("la redundancia (rho) tiene que ser un número positivo")
     opciones = {
         "estados": estados,
         "alternar_sobrecarga": alternar_sobrecarga,
@@ -140,6 +153,8 @@ def generar(
         "reducir_sobrecarga": reducir_sobrecarga,
         "empuje_permanente": empuje_permanente,
         "nieve_sin_evacuar": nieve_sin_evacuar,
+        "sismo_vertical": float(sismo_vertical),
+        "redundancia": float(redundancia),
     }
     salida: list[Combinacion] = []
     vistos: set[tuple] = set()

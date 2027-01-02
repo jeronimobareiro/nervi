@@ -132,6 +132,9 @@ class DialogoCombinaciones(QDialog):
         usados = {caso for _, _, f in self.propias for caso in f}
         self.casos = list(sesion.casos_edificio())
         self.casos += [c for c in formato.edificio.CASOS if c in usados and c not in self.casos]
+        # El sismo de diseño (E) tiene su columna si el edificio lo tiene o si se usa.
+        if sesion.sismo is not None or formato.edificio.CASO_SISMO in usados:
+            self.casos.append(formato.edificio.CASO_SISMO)
         self.setWindowTitle("Combinaciones del edificio")
         self.setMinimumSize(760, 520)
         raiz = QVBoxLayout(self)

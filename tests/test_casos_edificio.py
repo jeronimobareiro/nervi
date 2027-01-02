@@ -98,7 +98,7 @@ def test_combinaciones_con_techo_nieve_y_viento():
     # Ninguna combinación suma Lr y S a la vez.
     assert not any("Lr" in f and "S" in f for f in c.values())
     with pytest.raises(ValueError, match="desconocido"):
-        combinaciones(casos=["D", "E"])
+        combinaciones(casos=["D", "Ex"])
 
 
 # --- Casos del modelo generado ----------------------------------------------------
@@ -207,7 +207,10 @@ def test_formato_valida_las_cargas_nuevas():
         {"combinaciones": [{"nombre": "0.9D+Wx", "factores": {"D": 0.9, "Wx": 1.0, "H": 0.9}}]}
     )
     with pytest.raises(FormatoError, match="caso desconocido"):
-        formato.edificio.validar({"combinaciones": [{"nombre": "E", "factores": {"E": 1.0}}]})
+        formato.edificio.validar({"combinaciones": [{"nombre": "X", "factores": {"Ex": 1.0}}]})
+    # El sismo E solo va con los datos del sismo (edificio.json 4, C11).
+    with pytest.raises(FormatoError, match="datos del sismo"):
+        formato.edificio.validar({"combinaciones": [{"nombre": "D+E", "factores": {"E": 1.0}}]})
 
 
 def test_se_guardan_en_el_nrv(tmp_path):

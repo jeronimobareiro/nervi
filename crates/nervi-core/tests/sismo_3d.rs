@@ -514,3 +514,65 @@ fn estados_de_una_combinacion_con_sismo() {
     let e = sismo.seccion(1, 0.0);
     assert!(e.vy >= 0.0 && e.mz >= 0.0);
 }
+
+#[test]
+fn envolvente_amplificada_con_sismo() {
+    let (md, masas) = portico();
+    let res = analizar_3d(&md).unwrap();
+    let sismo = sismo_del_portico(&md, &masas);
+    let combs = vec![vec![1.2, 1.6], vec![1.2, 1.0], vec![1.2, 1.0]];
+    let fe = [0.0, 1.0, -1.0];
+    // El caso 1 es lateral; el sismo también.
+    let laterales = [false, true];
+    let barras = [0, 2];
+    let unos = vec![vec![1.0; 2]; 3];
+    // Con amplificación 1, la envolvente con sismo de cada barra.
+    let env = res
+        .envolventes_amplificadas_sismo(&combs, &laterales, (&fe, &sismo), &barras, &unos, 7)
+        .unwrap();
+    for (j, &b) in barras.iter().enumerate() {
+        assert_eq!(
+            env[j],
+            res.envolvente_barra_sismo(&combs, &fe, &sismo, b, 7)
+                .unwrap()
+        );
+    }
+    // Sin sismo (factores nulos), la amplificada de antes, bit a bit.
+    let amp = vec![vec![1.0, 1.0], vec![1.3, 1.1], vec![1.2, 1.4]];
+    assert_eq!(
+        res.envolventes_amplificadas_sismo(
+            &combs,
+            &laterales,
+            (&[0.0; 3], &sismo),
+            &barras,
+            &amp,
+            7
+        )
+        .unwrap(),
+        res.envolventes_amplificadas(&combs, &laterales, &barras, &amp, 7)
+    );
+    // Con δs: el caso lateral y el sismo se multiplican, el resto no.
+    let env = res
+        .envolventes_amplificadas_sismo(&combs, &laterales, (&fe, &sismo), &barras, &amp, 7)
+        .unwrap();
+    for (j, &b) in barras.iter().enumerate() {
+        let propias: Vec<Vec<f64>> = combs
+            .iter()
+            .zip(&amp)
+            .map(|(f, a)| vec![f[0], f[1] * a[j]])
+            .collect();
+        let fs: Vec<f64> = fe.iter().zip(&amp).map(|(f, a)| f * a[j]).collect();
+        assert_eq!(
+            env[j],
+            res.envolvente_barra_sismo(&propias, &fs, &sismo, b, 7)
+                .unwrap()
+        );
+    }
+    // Errores de datos.
+    assert!(res
+        .envolventes_amplificadas_sismo(&combs, &laterales, (&[1.0], &sismo), &barras, &amp, 7)
+        .is_err());
+    assert!(res
+        .envolventes_amplificadas_sismo(&combs, &laterales, (&fe, &sismo), &barras, &amp[..2], 7)
+        .is_err());
+}

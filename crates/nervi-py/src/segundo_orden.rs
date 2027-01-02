@@ -255,10 +255,13 @@ pub(crate) fn estabilidad_pisos_3d<'py>(
 /// Envolvente de las `barras (k,)` con los casos `laterales (n_casos,)` (0 o 1)
 /// multiplicados, en cada combinación y barra, por `amplificacion (n_comb, k)`
 /// (`Resultados3d::envolventes_amplificadas`). Devuelve las columnas de la
-/// `envolvente` del contrato 3D, con `barra` como posición en `barras`.
+/// `envolvente` del contrato 3D, con `barra` como posición en `barras`. Con
+/// `sismo` y `factores_sismo` (los del contrato 3D) el sismo se suma a cada
+/// combinación y, como es una carga lateral, también se amplifica.
 #[pyfunction]
 #[pyo3(signature = (
-    version, modelo, combinaciones, laterales, barras, amplificacion, n_estaciones = 11
+    version, modelo, combinaciones, laterales, barras, amplificacion, n_estaciones = 11,
+    sismo = None, factores_sismo = None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn envolvente_amplificada_3d<'py>(
@@ -270,11 +273,15 @@ pub(crate) fn envolvente_amplificada_3d<'py>(
     barras: PyReadonlyArray1<'py, i64>,
     amplificacion: PyReadonlyArray2<'py, f64>,
     n_estaciones: usize,
+    sismo: Option<Bound<'py, PyDict>>,
+    factores_sismo: Option<PyReadonlyArray1<'py, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     verificar_version(version)?;
     let modelo = modelo_desde_dict(modelo)?;
     let nc = modelo.casos.len();
     let factores = leer_factores(&combinaciones, nc)?;
+    let sismo =
+        crate::sismo::sismo_con_factores(py, &modelo, sismo, factores_sismo, factores.len())?;
     verificar_forma("laterales", laterales.as_array().shape(), &[nc])?;
     let laterales = laterales.as_array().to_vec();
     let barras = barras
@@ -306,13 +313,23 @@ pub(crate) fn envolvente_amplificada_3d<'py>(
     let env = py
         .detach(|| -> Result<_, ErrorNervi> {
             let res = analizar_3d(&modelo)?;
-            Ok(res.envolventes_amplificadas(
-                &factores,
-                &laterales,
-                &barras,
-                &amplificacion,
-                n_estaciones,
-            ))
+            match &sismo {
+                None => Ok(res.envolventes_amplificadas(
+                    &factores,
+                    &laterales,
+                    &barras,
+                    &amplificacion,
+                    n_estaciones,
+                )),
+                Some((s, f)) => res.envolventes_amplificadas_sismo(
+                    &factores,
+                    &laterales,
+                    (f, s),
+                    &barras,
+                    &amplificacion,
+                    n_estaciones,
+                ),
+            }
         })
         .map_err(|e| error_a_python(py, e))?;
     envolvente_a_python(py, &env)

@@ -43,7 +43,7 @@ No se transcriben textos, tablas ni figuras de las normas: se implementa el mét
 
 ## Pendientes
 
-- Sismo normativo (C11): el espectro, `Cs`, el escalado y las direcciones de ASCE 7-16 ya están en el motor del pórtico espacial (entrada 2027-01-02-02); faltan pasarlo por el registro de normas (que el espectro salga de la norma de cargas del proyecto), la excentricidad accidental, `ρ` y `Ev`, y el sismo en el modelo físico. INPRES-CIRSOC 103 sigue sin estudiar.
+- Sismo normativo (C11): el espectro, `Cs`, el escalado y las direcciones de ASCE 7-16 están en el motor del pórtico espacial (entrada 2027-01-02-02) y, desde la entrada 2027-01-02-06, en el edificio: `edificio.json` → `sismo` con los parámetros del sitio y del sistema, el efecto sísmico `E = ρ QE ± 0,2 SDS D` de §12.4.2 en las combinaciones 2.3.6 (6) y (7) (`generar(..., sismo_vertical=, redundancia=)`; `cita_caso("ASCE 7-16", "E")` da §12.4.2) y el sismo como carga lateral con `δs` en el dimensionamiento. Faltan pasarlo por el registro de normas (hoy el sismo del edificio dice su norma en `sismo.norma`), la excentricidad accidental y la deriva de piso con su límite. INPRES-CIRSOC 103 sigue sin estudiar.
 - Sismo en el modelo físico (los casos de techo, nieve, empuje y viento llegaron con el issue #150; las fuerzas de viento las da quien proyecta hasta que llegue el cálculo de viento, #80, y el empuje hasta el #151).
 - Implementar ACI 318-25 (ya registrada, sin diseño; C7 de la hoja de ruta).
 - CIRSOC 201-2005: losas, armado barra por barra con los anclajes de §12, servicio (flechas y fisuración), y la revisión de un ingeniero estructural. CIRSOC 301 (acero), 102 (viento), 104 (nieve) e INPRES-CIRSOC 103 (sismo) siguen sin estudiar. ABNT NBR (Idea 7) también.
