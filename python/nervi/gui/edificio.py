@@ -21,16 +21,20 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import partial
+from typing import Any, TypeVar
 
 import numpy as np
 from PySide6.QtCore import (
+    QAbstractItemModel,
     QAbstractTableModel,
     QEvent,
     QItemSelectionModel,
     QModelIndex,
     QObject,
+    QPersistentModelIndex,
     QPointF,
     QRectF,
     QSize,
@@ -42,11 +46,15 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
+    QKeyEvent,
+    QMouseEvent,
     QPainter,
     QPainterPath,
+    QPaintEvent,
     QPen,
     QPolygonF,
     QRegion,
+    QResizeEvent,
     QTransform,
 )
 from PySide6.QtWidgets import (
@@ -61,11 +69,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
     QMenu,
     QMessageBox,
     QPushButton,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableView,
     QTableWidget,
     QTableWidgetItem,
@@ -336,7 +346,7 @@ def texto_tramos(mf: ModeloFisico, id: int) -> str:
     return " → ".join(partes)
 
 
-def abrir_columna(estado, id: int, parent=None) -> bool:
+def abrir_columna(estado: EstadoEdificio, id: int, parent: QWidget | None = None) -> bool:
     """Abre la ventana *Columna* (Idea 6, :mod:`nervi.gui.columna`)."""
     from .columna import abrir
 
@@ -360,6 +370,12 @@ def nombre_elemento(lista: str, el: dict) -> str:
     if lista == "cargas":
         return nombre_carga(el)
     return el.get("nombre") or f"{SINGULAR[lista][0]}{el['id']}"
+
+
+_V = TypeVar("_V")
+
+#: Elementos elegidos en la planta: ``(lista, id)``.
+_Elegidos = set[tuple[str, int]]
 
 
 class EstadoEdificio(QObject):
@@ -609,7 +625,7 @@ class EstadoEdificio(QObject):
 def filas_arbol(mf: ModeloFisico, piso: int | None) -> list[arbol.Fila]:
     """Filas del panel *Estructura* con el modelo físico; los elementos, del ``piso``."""
     F = arbol.Fila
-    salida: list[F] = []
+    salida: list[arbol.Fila] = []
     pisos = list(reversed(mf.pisos_ordenados()))
     salida.append(F("pisos", "Pisos", grupo=True, cantidad=len(pisos)))
     for p in pisos:
@@ -679,7 +695,7 @@ def _metros(mm: float, longitud: str) -> float:
     return mm / {"mm": 1.0, "cm": 10.0, "m": 1000.0}[longitud]
 
 
-def _dist_segmento(p, a, b) -> float:
+def _dist_segmento(p: Sequence[float], a: Sequence[float], b: Sequence[float]) -> float:
     ax, ay = a
     bx, by = b
     dx, dy = bx - ax, by - ay
@@ -695,7 +711,12 @@ def _borde(elegida: bool, sin_apoyo: float) -> QColor | None:
     return QColor(estilo.ACENTO) if elegida else None
 
 
-def _sobre_eje(a, b, ejes, tol: float) -> bool:
+def _sobre_eje(
+    a: Sequence[float],
+    b: Sequence[float],
+    ejes: Iterable[tuple[Sequence[float], Sequence[float]]],
+    tol: float,
+) -> bool:
     """Si el segmento ``a``-``b`` va sobre el eje de alguno de ``ejes`` (vigas o muros):
     sus dos puntas a menos de ``tol`` del mismo eje."""
     return any(
@@ -705,7 +726,7 @@ def _sobre_eje(a, b, ejes, tol: float) -> bool:
     )
 
 
-def carga_en(cargas: list[dict], q, tol: float) -> int | None:
+def carga_en(cargas: list[dict], q: Sequence[float], tol: float) -> int | None:
     """La carga en planta (U19) bajo el punto ``q`` del modelo, a menos de ``tol``: la
     puntual o la lineal más cercana o, si no, la zona que lo contiene (la más chica)."""
     mejor: tuple[float, int] | None = None
@@ -728,7 +749,7 @@ def carga_en(cargas: list[dict], q, tol: float) -> int | None:
     return min(zonas)[1] if zonas else None
 
 
-def _dentro(p, poligono) -> bool:
+def _dentro(p: Sequence[float], poligono: Sequence[Sequence[float]]) -> bool:
     """Punto dentro de un polígono (regla par-impar)."""
     x, y = p
     dentro = False
@@ -746,11 +767,11 @@ ARRASTRE_MINIMO = 6
 TIRADOR_PX = 7
 
 
-def modo_eleccion(modificadores) -> str:
+def modo_eleccion(modificadores: Qt.KeyboardModifier) -> str:
     """``"sumar"`` con Shift, ``"quitar"`` con Ctrl y, si no, ``"reemplazar"``."""
-    if modificadores & Qt.ShiftModifier:
+    if modificadores & Qt.KeyboardModifier.ShiftModifier:
         return "sumar"
-    if modificadores & Qt.ControlModifier:
+    if modificadores & Qt.KeyboardModifier.ControlModifier:
         return "quitar"
     return "reemplazar"
 
@@ -830,7 +851,7 @@ class PlantaEdificio(Navegable, QWidget):
     def centro_lienzo(self) -> QPointF:
         return QPointF(self.width() / 2, (self.height() - 30) / 2)
 
-    def resizeEvent(self, evento) -> None:
+    def resizeEvent(self, evento: QResizeEvent) -> None:
         self.boton_cotas.acomodar()
         super().resizeEvent(evento)
 
@@ -854,9 +875,9 @@ class PlantaEdificio(Navegable, QWidget):
         return Vista(escala, (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
 
     # -- dibujo ---------------------------------------------------------------------
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(estilo.PANEL))
         mf = self.estado.modelo()
         v = self.vista_actual()
@@ -868,7 +889,7 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QColor(estilo.TEXTO_3))
             p.drawText(
                 self.rect(),
-                Qt.AlignCenter,
+                Qt.AlignmentFlag.AlignCenter,
                 "Agregá un piso en el gestor de plantas o en la tabla Pisos",
             )
             return
@@ -876,7 +897,7 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QColor(estilo.TEXTO_3))
             p.drawText(
                 self.rect(),
-                Qt.AlignCenter,
+                Qt.AlignmentFlag.AlignCenter,
                 "Dibujá ejes, columnas, vigas, losas o muros con las herramientas de Dibujar",
             )
         p.setFont(QFont(self.font().family(), 8))
@@ -899,7 +920,7 @@ class PlantaEdificio(Navegable, QWidget):
         if self._marcas_predim:
             self._predimensionado(p, t, mf, en, elegido)
         if reparto is not None:
-            self._cargas_planta(p, t, en["cargas"], elegido, reparto)
+            self._cargas_planta(p, t, piso, en["cargas"], elegido, reparto)
         if self.ver_cotas:
             self._cotas(p, t, mf, en["vigas"], elegido)
         if not self.estado.cargas_visibles:
@@ -919,7 +940,8 @@ class PlantaEdificio(Navegable, QWidget):
         if self.estados is not None:
             self._leyenda_estados(p)
         self.dibujo.pintar(p, t)
-        dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
+        if v is not None:  # siempre, si hay transformación
+            dibujar_coordenadas(p, self, v, self.centro_lienzo(), self.cursor_lienzo, mf.longitud)
 
     def _marcas(self, mf: ModeloFisico) -> dict:
         """Las propuestas del predimensionado por elemento, si la capa está prendida
@@ -935,7 +957,9 @@ class PlantaEdificio(Navegable, QWidget):
             self._cache_predim = (pred, gp.por_elemento(gp.filas(mf, pred)))
         return self._cache_predim[1]
 
-    def _predimensionado(self, p: QPainter, t, mf: ModeloFisico, en: dict, elegido) -> None:
+    def _predimensionado(
+        self, p: QPainter, t: _Transformacion, mf: ModeloFisico, en: dict, elegido: _Elegidos
+    ) -> None:
         """Capa de predimensionado (C8, U11): las losas debajo de la mínima con un velo
         del color de *no cumple* y un rótulo junto a cada elemento con su mínima."""
         marcas = self._marcas_predim
@@ -949,12 +973,16 @@ class PlantaEdificio(Navegable, QWidget):
             if m.falta:
                 velo = QColor(estilo.NEGATIVO)
                 velo.setAlphaF(0.10)
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(velo)
                 p.drawPolygon(poli)
             centro = poli.boundingRect().center()
             p.setPen(QColor(estilo.NEGATIVO if m.falta else estilo.TEXTO_3))
-            p.drawText(QRectF(centro.x() - 130, centro.y() + 18, 260, 16), Qt.AlignCenter, m.rotulo)
+            p.drawText(
+                QRectF(centro.x() - 130, centro.y() + 18, 260, 16),
+                Qt.AlignmentFlag.AlignCenter,
+                m.rotulo,
+            )
         for v in en["vigas"]:
             m = marcas.get(("vigas", v["id"]))
             if m is None or not m.falta:
@@ -965,7 +993,9 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QColor(estilo.NEGATIVO))
             if horizontal:
                 p.drawText(
-                    QRectF(medio.x() - 110, medio.y() - 22, 220, 14), Qt.AlignCenter, m.rotulo
+                    QRectF(medio.x() - 110, medio.y() - 22, 220, 14),
+                    Qt.AlignmentFlag.AlignCenter,
+                    m.rotulo,
                 )
             else:
                 p.drawText(QPointF(medio.x() + 8, medio.y() + 4), m.rotulo)
@@ -978,13 +1008,20 @@ class PlantaEdificio(Navegable, QWidget):
             caja = QRectF(
                 q.x() + 12, q.y() + 26, p.fontMetrics().horizontalAdvance(m.rotulo) + 8, 15
             )
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(estilo.PANEL))
             p.drawRect(caja)
             p.setPen(QColor(estilo.NEGATIVO if m.falta else estilo.TEXTO_3))
-            p.drawText(caja, Qt.AlignCenter, m.rotulo)
+            p.drawText(caja, Qt.AlignmentFlag.AlignCenter, m.rotulo)
 
-    def _cotas(self, p: QPainter, t: _Transformacion, mf: ModeloFisico, vigas, elegido) -> None:
+    def _cotas(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        vigas: list[dict],
+        elegido: _Elegidos,
+    ) -> None:
         """Cotas entre ejes y, fuera de Cálculo (donde van los diagramas), las luces de
         las vigas (Idea 1, U9; :mod:`nervi.gui.cotas`)."""
         cotas.pintar_cotas_ejes(p, t.a_pantalla, t.escala, mf.lista("ejes"), mf.longitud)
@@ -1007,7 +1044,9 @@ class PlantaEdificio(Navegable, QWidget):
         relleno = QColor(estilo.ACENTO)
         relleno.setAlphaF(0.08)
         p.setBrush(relleno)
-        p.setPen(QPen(QColor(estilo.ACENTO), 1, Qt.DashLine if cruce else Qt.SolidLine))
+        p.setPen(
+            QPen(QColor(estilo.ACENTO), 1, Qt.PenStyle.DashLine if cruce else Qt.PenStyle.SolidLine)
+        )
         p.drawRect(rect)
         p.setPen(QColor(estilo.ACENTO))
         texto = "Cruce" if cruce else "Ventana"
@@ -1019,8 +1058,8 @@ class PlantaEdificio(Navegable, QWidget):
         if marca is None or marca[0] not in (None, piso):
             return
         c = t.a_pantalla(*marca[1])
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(estilo.AVISO_TEXTO), 2, Qt.DotLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(estilo.AVISO_TEXTO), 2, Qt.PenStyle.DotLine))
         p.drawEllipse(c, RADIO_MARCA, RADIO_MARCA)
 
     def _pintar_calco(self, p: QPainter, t: _Transformacion) -> None:
@@ -1036,7 +1075,7 @@ class PlantaEdificio(Navegable, QWidget):
         p.save()
         p.setTransform(QTransform(t.escala, 0, 0, -t.escala, t.ox, t.oy), True)
         p.setPen(pluma)
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         for _, _segs, camino in capas:
             p.drawPath(camino)
         p.restore()
@@ -1044,7 +1083,7 @@ class PlantaEdificio(Navegable, QWidget):
     def _ejes(self, p: QPainter, t: _Transformacion, mf: ModeloFisico) -> None:
         for e in mf.lista("ejes"):
             a, b = t.a_pantalla(*e["p1"]), t.a_pantalla(*e["p2"])
-            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DashDotLine))
+            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.PenStyle.DashDotLine))
             p.drawLine(a, b)
             # Burbuja en el extremo p2 (el de arriba o el de la derecha según se dibujó).
             largo = math.hypot(b.x() - a.x(), b.y() - a.y()) or 1.0
@@ -1052,9 +1091,13 @@ class PlantaEdificio(Navegable, QWidget):
             p.setPen(QPen(QColor(estilo.TEXTO_2), 1))
             p.setBrush(QColor(estilo.PANEL))
             p.drawEllipse(c, 11, 11)
-            p.drawText(QRectF(c.x() - 11, c.y() - 11, 22, 22), Qt.AlignCenter, e["nombre"][:3])
+            p.drawText(
+                QRectF(c.x() - 11, c.y() - 11, 22, 22),
+                Qt.AlignmentFlag.AlignCenter,
+                e["nombre"][:3],
+            )
 
-    def _color(self, lista: str, el: dict, elegido, mf: ModeloFisico) -> QColor:
+    def _color(self, lista: str, el: dict, elegido: _Elegidos, mf: ModeloFisico) -> QColor:
         if (lista, el["id"]) in elegido:
             return QColor(estilo.ACENTO)
         marca = self._marcas_predim.get((lista, el["id"]))
@@ -1073,7 +1116,16 @@ class PlantaEdificio(Navegable, QWidget):
             return QColor(estilo.color_material("acero"))
         return QColor(estilo.ESTRUCTURA)
 
-    def _losas(self, p, t, mf, losas, elegido, reparto=None, huecos=()) -> None:
+    def _losas(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        losas: list[dict],
+        elegido: _Elegidos,
+        reparto: RepartoCargas | None = None,
+        huecos: Sequence[dict] = (),
+    ) -> None:
         if huecos:
             # Donde hay un hueco no hay losa: el relleno no entra en el hueco (#148).
             region = QRegion(self.rect())
@@ -1094,7 +1146,7 @@ class PlantaEdificio(Navegable, QWidget):
             if solida and not sel:
                 # Vista sólida: la losa en un tono claro de su material.
                 relleno = mezcla(estilo.color_material(_tipo_material(mf, losa)), 0.35)
-            p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.NoPen)
+            p.setPen(QPen(QColor(estilo.ACENTO), 2) if sel else Qt.PenStyle.NoPen)
             p.setBrush(relleno)
             p.drawPolygon(poli)
             destino = destino_efectivo(mf, losa) if reparto is not None else None
@@ -1104,16 +1156,16 @@ class PlantaEdificio(Navegable, QWidget):
                 c = QColor(color_destino(mf, destino))
                 fondo = QColor(c)
                 fondo.setAlphaF(0.10)
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(fondo)
                 p.drawPolygon(poli)
                 rayado = QColor(c)
                 rayado.setAlphaF(0.45)
-                p.setBrush(QBrush(rayado, Qt.BDiagPattern))
+                p.setBrush(QBrush(rayado, Qt.BrushStyle.BDiagPattern))
                 p.drawPolygon(poli)
             centro = poli.boundingRect().center()
             f = QFont(self.font().family(), 8)
-            f.setWeight(QFont.DemiBold)
+            f.setWeight(QFont.Weight.DemiBold)
             p.setFont(f)
             if solida:
                 self._rotulo_losa(p, mf, losa, poli, sel)
@@ -1124,11 +1176,15 @@ class PlantaEdificio(Navegable, QWidget):
             if reparto is not None:
                 caja = QRectF(0, 0, p.fontMetrics().horizontalAdvance(nombre) + 12, 16)
                 caja.moveCenter(QPointF(centro.x(), centro.y() - 10))
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(estilo.PANEL))
                 p.drawRoundedRect(caja, 3, 3)
             p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
-            p.drawText(QRectF(centro.x() - 130, centro.y() - 18, 260, 16), Qt.AlignCenter, nombre)
+            p.drawText(
+                QRectF(centro.x() - 130, centro.y() - 18, 260, 16),
+                Qt.AlignmentFlag.AlignCenter,
+                nombre,
+            )
             p.setFont(QFont(self.font().family(), 8))
             p.setPen(QColor(estilo.TEXTO_3))
             area = mf.area_losa(losa["id"])
@@ -1142,14 +1198,14 @@ class PlantaEdificio(Navegable, QWidget):
                     + " kN/m²"
                 )
                 if losa["id"] not in reparto.repartidas:
-                    poli_borde = QPen(QColor(estilo.NEGATIVO), 1.5, Qt.DashLine)
+                    poli_borde = QPen(QColor(estilo.NEGATIVO), 1.5, Qt.PenStyle.DashLine)
                     p.setPen(poli_borde)
-                    p.setBrush(Qt.NoBrush)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
                     p.drawPolygon(poli)
                     p.setPen(QColor(estilo.NEGATIVO))
                     p.drawText(
                         QRectF(centro.x() - 110, centro.y() + 16, 220, 16),
-                        Qt.AlignCenter,
+                        Qt.AlignmentFlag.AlignCenter,
                         "Sin repartir",
                     )
                     p.setPen(QColor(estilo.TEXTO_3))
@@ -1157,13 +1213,17 @@ class PlantaEdificio(Navegable, QWidget):
                 caja = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 12, 16)
                 caja.moveCenter(QPointF(centro.x(), centro.y() + 8))
                 p.save()
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(estilo.PANEL))
                 p.drawRoundedRect(caja, 3, 3)
                 p.restore()
-            p.drawText(QRectF(centro.x() - 130, centro.y(), 260, 16), Qt.AlignCenter, texto)
+            p.drawText(
+                QRectF(centro.x() - 130, centro.y(), 260, 16), Qt.AlignmentFlag.AlignCenter, texto
+            )
 
-    def _rotulo_losa(self, p: QPainter, mf, losa: dict, poli: QPolygonF, sel: bool) -> None:
+    def _rotulo_losa(
+        self, p: QPainter, mf: ModeloFisico, losa: dict, poli: QPolygonF, sel: bool
+    ) -> None:
         """Rótulo de la losa en la vista sólida: el nombre, acortado al ancho del paño,
         y debajo el espesor y el área, solo si entran; nada que se pise con lo vecino."""
         caja = poli.boundingRect()
@@ -1182,25 +1242,32 @@ class PlantaEdificio(Navegable, QWidget):
         p.setFont(QFont(self.font().family(), 8))
         dos = caja.height() >= 40 and p.fontMetrics().horizontalAdvance(dato) <= ancho
         f = QFont(self.font().family(), 8)
-        f.setWeight(QFont.DemiBold)
+        f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
         alto = centro.y() - (16 if dos else 8)
         izquierda = centro.x() - ancho / 2
-        p.drawText(QRectF(izquierda, alto, ancho, 16), Qt.AlignCenter, nombre)
+        p.drawText(QRectF(izquierda, alto, ancho, 16), Qt.AlignmentFlag.AlignCenter, nombre)
         if dos:
             p.setFont(QFont(self.font().family(), 8))
             p.setPen(QColor(estilo.TEXTO_3))
-            p.drawText(QRectF(izquierda, centro.y(), ancho, 16), Qt.AlignCenter, dato)
+            p.drawText(QRectF(izquierda, centro.y(), ancho, 16), Qt.AlignmentFlag.AlignCenter, dato)
 
-    def _huecos(self, p, t, mf, huecos, elegido) -> None:
+    def _huecos(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        huecos: list[dict],
+        elegido: _Elegidos,
+    ) -> None:
         """Huecos del piso (#148) con la convención de los planos de estructura: contorno
         continuo y cruz en diagonal, sin relleno, con su nombre y su área (P10)."""
         for h in huecos:
             poli = QPolygonF([t.a_pantalla(*q) for q in h["contorno"]])
             sel = ("huecos", h["id"]) in elegido
             color = QColor(estilo.ACENTO if sel else estilo.ESTRUCTURA)
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(color, 2.0 if sel else 1.4))
             p.drawPolygon(poli)
             caja = poli.boundingRect()
@@ -1208,13 +1275,13 @@ class PlantaEdificio(Navegable, QWidget):
             camino.addPolygon(poli)
             camino.closeSubpath()
             p.save()
-            p.setClipPath(camino, Qt.IntersectClip)
+            p.setClipPath(camino, Qt.ClipOperation.IntersectClip)
             p.setPen(QPen(color, 1.0))
             p.drawLine(caja.topLeft(), caja.bottomRight())
             p.drawLine(caja.topRight(), caja.bottomLeft())
             p.restore()
             f = QFont(self.font().family(), 8)
-            f.setWeight(QFont.DemiBold)
+            f.setWeight(QFont.Weight.DemiBold)
             p.setFont(f)
             texto = f"{nombre_elemento('huecos', h)} · {area_hueco(h):.1f} {mf.longitud}²"
             if self.vista_solida:
@@ -1225,14 +1292,21 @@ class PlantaEdificio(Navegable, QWidget):
                 texto = p.fontMetrics().elidedText(texto, Qt.TextElideMode.ElideRight, ancho)
             r = QRectF(0, 0, p.fontMetrics().horizontalAdvance(texto) + 10, 16)
             r.moveCenter(caja.center())
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(estilo.PANEL))
             p.drawRoundedRect(r, 3, 3)
             p.setPen(QColor(estilo.ACENTO if sel else estilo.TEXTO_2))
-            p.drawText(r, Qt.AlignCenter, texto)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
             p.setFont(QFont(self.font().family(), 8))
 
-    def _zonas(self, p, t, losas, elegido, reparto: RepartoCargas) -> None:
+    def _zonas(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        losas: list[dict],
+        elegido: _Elegidos,
+        reparto: RepartoCargas,
+    ) -> None:
         """Zonas tributarias de las losas del piso: líneas de quiebre a trazos y, si hay
         una viga o un muro elegido, su zona resaltada."""
         del_piso = {losa["id"] for losa in losas}
@@ -1245,12 +1319,18 @@ class PlantaEdificio(Navegable, QWidget):
                 relleno.setAlphaF(0.22)
                 p.setBrush(relleno)
             else:
-                p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.DashLine))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(estilo.TEXTO_3), 1, Qt.PenStyle.DashLine))
             p.drawPolygon(poli)
 
     def _cargas_planta(
-        self, p: QPainter, t, cargas: list[dict], elegido, reparto: RepartoCargas
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        piso: int,
+        cargas: list[dict],
+        elegido: _Elegidos,
+        reparto: RepartoCargas,
     ) -> None:
         """Cargas en planta (U19) con la convención de los planos de cargas (P10): la
         zona rayada con su valor, la carga lineal sobre una losa como línea doble (un
@@ -1261,7 +1341,7 @@ class PlantaEdificio(Navegable, QWidget):
         if not cargas:
             return
         mf = self.estado.modelo()
-        en = mf.en_piso(self.estado.piso)
+        en = mf.en_piso(piso)
         apoyos = [
             (tuple(e["p1"]), tuple(e["p2"])) for lista in ("vigas", "muros") for e in en[lista]
         ]
@@ -1270,7 +1350,7 @@ class PlantaEdificio(Navegable, QWidget):
             (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)) if pts else None
         )
         f = QFont(self.font().family(), 8)
-        f.setWeight(QFont.DemiBold)
+        f.setWeight(QFont.Weight.DemiBold)
         tol = 2.0 / t.escala
         for c in cargas:
             sel = ("cargas", c["id"]) in elegido
@@ -1301,7 +1381,7 @@ class PlantaEdificio(Navegable, QWidget):
                     p.drawLine(o, o + QPointF(caja.height() + 1, -caja.height() - 1))
                 p.restore()
                 p.setPen(QPen(color, 1.6))
-                p.setBrush(Qt.NoBrush)
+                p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPath(camino)
                 medio = QPointF(
                     sum(q.x() for q in vertices) / len(vertices),
@@ -1352,7 +1432,7 @@ class PlantaEdificio(Navegable, QWidget):
                 for q in vertices if forma != "puntual" else ():
                     p.drawRect(QRectF(q.x() - 4, q.y() - 4, 8, 8))
 
-    def _franja(self, t, el: dict, ancho_mm: float, longitud: str) -> QPolygonF:
+    def _franja(self, t: _Transformacion, el: dict, ancho_mm: float, longitud: str) -> QPolygonF:
         (x1, y1), (x2, y2) = el["p1"], el["p2"]
         largo = math.hypot(x2 - x1, y2 - y1)
         nx, ny = -(y2 - y1) / largo, (x2 - x1) / largo
@@ -1366,7 +1446,15 @@ class PlantaEdificio(Navegable, QWidget):
             ]
         )
 
-    def _vigas(self, p, t, mf, vigas, elegido, reparto=None) -> None:
+    def _vigas(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        vigas: list[dict],
+        elegido: _Elegidos,
+        reparto: RepartoCargas | None = None,
+    ) -> None:
         secciones = {s["id"]: s for s in mf.lista("secciones")}
         for v in vigas:
             s = secciones[v["seccion"]]
@@ -1426,13 +1514,22 @@ class PlantaEdificio(Navegable, QWidget):
                     continue
                 if banda and alto >= 8:
                     p.setPen(QColor(estilo.ACENTO if elegida else estilo.TEXTO_2))
-                    p.drawText(QRectF(-largo / 2, -7, largo, 14), Qt.AlignCenter, texto)
+                    p.drawText(
+                        QRectF(-largo / 2, -7, largo, 14), Qt.AlignmentFlag.AlignCenter, texto
+                    )
                     p.restore()
                     continue
-            p.drawText(QRectF(-90, -alto - 16, 180, 14), Qt.AlignCenter, texto)
+            p.drawText(QRectF(-90, -alto - 16, 180, 14), Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
 
-    def _muros(self, p, t, mf, muros, elegido) -> None:
+    def _muros(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        muros: list[dict],
+        elegido: _Elegidos,
+    ) -> None:
         for m in muros:
             color = self._color("muros", m, elegido, mf)
             relleno = QColor(color)
@@ -1443,14 +1540,16 @@ class PlantaEdificio(Navegable, QWidget):
             p.setBrush(relleno)
             p.drawPolygon(self._franja(t, m, m["espesor"], mf.longitud))
 
-    def _laterales(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+    def _laterales(
+        self, p: QPainter, t: _Transformacion, mf: ModeloFisico, piso: int, en: dict
+    ) -> None:
         """Casos laterales (#150), con la convención de los planos de cargas: el viento
         del piso como una flecha al centro del diafragma (símbolo de centro de masa) y
         flechas cortas en la fachada que lo recibe; el empuje, con el terreno rayado del
         lado del suelo y flechas hacia el muro."""
         caso = self.estado.caso
         f = QFont(self.font().family(), 8)
-        f.setWeight(QFont.DemiBold)
+        f.setWeight(QFont.Weight.DemiBold)
         if caso in ("Wx", "Wy"):
             k = 0 if caso == "Wx" else 1
             fuerza = (mf.elemento("pisos", piso).get("viento") or [0.0, 0.0])[k]
@@ -1483,7 +1582,9 @@ class PlantaEdificio(Navegable, QWidget):
             if m.get("empuje") and any(m["empuje"]):
                 self._empuje_muro(p, t, mf, m, f)
 
-    def _empuje_muro(self, p: QPainter, t, mf: ModeloFisico, m: dict, f: QFont) -> None:
+    def _empuje_muro(
+        self, p: QPainter, t: _Transformacion, mf: ModeloFisico, m: dict, f: QFont
+    ) -> None:
         """Terreno rayado del lado del suelo y flechas del empuje hacia el muro."""
         empuje = m["empuje"]
         (x1, y1), (x2, y2) = m["p1"], m["p2"]
@@ -1524,14 +1625,22 @@ class PlantaEdificio(Navegable, QWidget):
         cabeza, base = (abs(x) for x in empuje)
         _rotulo(p, punto(0.5, 66), f"H {_kn(cabeza, 1)} → {_kn(base, 1)} kN/m²", f)
 
-    def _columnas(self, p, t, mf, columnas, elegido, piso) -> None:
+    def _columnas(
+        self,
+        p: QPainter,
+        t: _Transformacion,
+        mf: ModeloFisico,
+        columnas: list[dict],
+        elegido: _Elegidos,
+        piso: int,
+    ) -> None:
         secciones = {s["id"]: s for s in mf.lista("secciones")}
         for c in columnas:
             # La sección del tramo que llega a esta planta (Idea 6).
             s = secciones[mf.seccion_columna(c["id"], piso)]
             # Sobre su eje, que no es el punto fijo si va por la cara o la esquina (#144).
             centro = t.a_pantalla(*mf.centro_columna(c["id"], piso))
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(self._color("columnas", c, elegido, mf))
             if s["forma"] == "circular":
                 r = t.escala * _metros(s["d"], mf.longitud) / 2
@@ -1545,7 +1654,9 @@ class PlantaEdificio(Navegable, QWidget):
             p.drawRect(QRectF(-bx / 2, -hy / 2, bx, hy))
             p.restore()
 
-    def _rotulas(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+    def _rotulas(
+        self, p: QPainter, t: _Transformacion, mf: ModeloFisico, piso: int, en: dict
+    ) -> None:
         """Articulaciones (U5) con el símbolo de los planos: círculo hueco. En las
         vigas, junto a la cara de la columna donde apoya la punta articulada; en las
         columnas, al lado de la sección (cabeza arriba a la derecha en el piso donde
@@ -1569,7 +1680,9 @@ class PlantaEdificio(Navegable, QWidget):
             if c.get("articulada_base") and primero:
                 p.drawEllipse(centro + QPointF(-16, 16), RADIO_ROTULA, RADIO_ROTULA)
 
-    def _vinculos(self, p: QPainter, t, mf: ModeloFisico, piso: int, en: dict) -> None:
+    def _vinculos(
+        self, p: QPainter, t: _Transformacion, mf: ModeloFisico, piso: int, en: dict
+    ) -> None:
         """Vínculo con la fundación que no es empotramiento (U5), con su símbolo (variante
         A del catálogo), en la primera planta sobre la base."""
         pisos = mf.pisos_ordenados()
@@ -1629,7 +1742,7 @@ class PlantaEdificio(Navegable, QWidget):
                 return clave
         return None
 
-    def _tiradores(self, p, t, mf, piso) -> None:
+    def _tiradores(self, p: QPainter, t: _Transformacion, mf: ModeloFisico, piso: int) -> None:
         tiradores = self.tiradores()
         if not tiradores:
             return
@@ -1659,14 +1772,18 @@ class PlantaEdificio(Navegable, QWidget):
         p.drawRoundedRect(r, 4, 4)
         x = r.left() + 10
         for texto, c in items:
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(c))
             p.drawRect(QRectF(x, r.center().y() - 4, 9, 9))
             p.setPen(QColor(estilo.TEXTO_2))
-            p.drawText(QRectF(x + 14, r.top(), 200, r.height()), Qt.AlignVCenter, texto)
+            p.drawText(
+                QRectF(x + 14, r.top(), 200, r.height()), Qt.AlignmentFlag.AlignVCenter, texto
+            )
             x += fm.horizontalAdvance(texto) + 26
 
-    def _leyenda(self, p, mf, piso, en, rotulo: str = "") -> None:
+    def _leyenda(
+        self, p: QPainter, mf: ModeloFisico, piso: int, en: dict, rotulo: str = ""
+    ) -> None:
         pisos = {q["id"]: q for q in mf.lista("pisos")}
         n = sum(len(v) for v in en.values())
         q = pisos[piso]
@@ -1678,7 +1795,7 @@ class PlantaEdificio(Navegable, QWidget):
         p.setBrush(QColor(estilo.PANEL))
         p.drawRoundedRect(r, 4, 4)
         p.setPen(QColor(estilo.TEXTO_2))
-        p.drawText(r, Qt.AlignCenter, texto)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
 
     # -- elección -------------------------------------------------------------------
     def elemento_en(self, punto: QPointF) -> tuple[str, int] | None:
@@ -1715,14 +1832,14 @@ class PlantaEdificio(Navegable, QWidget):
                     return (lista, el["id"])
         return None
 
-    def mousePressEvent(self, evento) -> None:
+    def mousePressEvent(self, evento: QMouseEvent) -> None:
         if self.navegacion_presionar(evento):
             return
-        if evento.button() == Qt.RightButton and self.dibujo.activo:
+        if evento.button() == Qt.MouseButton.RightButton and self.dibujo.activo:
             # Clic derecho: termina el trazo (como Esc).
             self.dibujo.cancelar()
             return
-        if evento.button() != Qt.LeftButton:
+        if evento.button() != Qt.MouseButton.LeftButton:
             return
         self.setFocus()
         if self.dibujo.activo:
@@ -1743,10 +1860,10 @@ class PlantaEdificio(Navegable, QWidget):
             quitar = modo == "quitar" and self.estado.es_elegido(*elegido)
             self.estado.elegir_varios([elegido], "quitar" if quitar else "sumar")
 
-    def mouseDoubleClickEvent(self, evento) -> None:
+    def mouseDoubleClickEvent(self, evento: QMouseEvent) -> None:
         # Doble clic sobre una columna, en Modelo y sin herramienta: ventana Columna.
         if (
-            evento.button() == Qt.LeftButton
+            evento.button() == Qt.MouseButton.LeftButton
             and "columna" in self.emergentes
             and not self.dibujo.activo
         ):
@@ -1758,22 +1875,22 @@ class PlantaEdificio(Navegable, QWidget):
                 return
         super().mouseDoubleClickEvent(evento)
 
-    def mouseMoveEvent(self, evento) -> None:
-        if self._rect_eleccion is not None and evento.buttons() & Qt.LeftButton:
+    def mouseMoveEvent(self, evento: QMouseEvent) -> None:
+        if self._rect_eleccion is not None and evento.buttons() & Qt.MouseButton.LeftButton:
             inicio, _fin, modo = self._rect_eleccion
             self._rect_eleccion = (inicio, evento.position(), modo)
         elif not self.navegacion_mover(evento):
             self.dibujo.mover(evento.position())
         self.update()
 
-    def mouseReleaseEvent(self, evento) -> None:
-        if self._rect_eleccion is not None and evento.button() == Qt.LeftButton:
+    def mouseReleaseEvent(self, evento: QMouseEvent) -> None:
+        if self._rect_eleccion is not None and evento.button() == Qt.MouseButton.LeftButton:
             inicio, _fin, modo = self._rect_eleccion
             self._rect_eleccion = None
             self.elegir_en_rectangulo(inicio, evento.position(), modo)
             self.update()
             return
-        if not self.navegacion_soltar(evento) and evento.button() == Qt.LeftButton:
+        if not self.navegacion_soltar(evento) and evento.button() == Qt.MouseButton.LeftButton:
             self.dibujo.soltar(evento.position())
 
     def rectangulo_arrastrado(self) -> tuple[QRectF, bool] | None:
@@ -1808,12 +1925,12 @@ class PlantaEdificio(Navegable, QWidget):
         self.estado.elegir_varios(dentro, modo)
         return True
 
-    def keyPressEvent(self, evento) -> None:
+    def keyPressEvent(self, evento: QKeyEvent) -> None:
         if self.dibujo.tecla(evento):
             evento.accept()
             return
         if (
-            evento.key() == Qt.Key_Delete
+            evento.key() == Qt.Key.Key_Delete
             and self.estado.eleccion is not None
             and not self.solo_lectura
         ):
@@ -1822,7 +1939,7 @@ class PlantaEdificio(Navegable, QWidget):
             return
         super().keyPressEvent(evento)
 
-    def leaveEvent(self, evento) -> None:
+    def leaveEvent(self, evento: QEvent) -> None:
         self.dibujo.salir()
         super().leaveEvent(evento)
 
@@ -2053,7 +2170,7 @@ def en_base(mf: ModeloFisico, el: dict) -> bool:
     return bool(pisos) and el.get("desde") == pisos[0]["id"]
 
 
-def cambios_de(col: Col, nuevo) -> dict:
+def cambios_de(col: Col, nuevo: Any) -> dict:
     """Las claves que cambian al poner ``nuevo`` en la columna ``col``. El vínculo que
     no es elástico se queda sin resortes (van solo con ``elastico``)."""
     if col.tipo == "puntos":
@@ -2067,7 +2184,7 @@ def cambios_de(col: Col, nuevo) -> dict:
 _REF = {"piso": "pisos", "seccion": "secciones", "material": "materiales"}
 
 
-def cambia(col: Col, el: dict, nuevo) -> bool:
+def cambia(col: Col, el: dict, nuevo: object) -> bool:
     """Si poner ``nuevo`` en la columna ``col`` cambia el elemento ``el``."""
     return any(el.get(k) != v for k, v in cambios_de(col, nuevo).items())
 
@@ -2129,14 +2246,14 @@ class Segmentado(QWidget):
         for b, texto in zip(botones, self.textos, strict=True):
             b.setText(texto)
 
-    def resizeEvent(self, evento) -> None:
+    def resizeEvent(self, evento: QResizeEvent) -> None:
         compacto = self.width() < self.ancho_completo
         for b, texto in zip(self.botones, self.textos, strict=True):
             b.setText("" if compacto else texto)
         super().resizeEvent(evento)
 
 
-def _numero(texto) -> float:
+def _numero(texto: object) -> float:
     return float(str(texto).strip().replace(",", ".").replace("−", "-").replace("±", ""))
 
 
@@ -2185,7 +2302,9 @@ def lado_suelo(empuje: list[float]) -> str:
     return LADOS_SUELO[0] if sum(empuje) >= 0 else LADOS_SUELO[1]
 
 
-def empuje_con_presion(empuje: list[float] | None, indice: int, presion: float | None):
+def empuje_con_presion(
+    empuje: list[float] | None, indice: int, presion: float | None
+) -> list[float] | None:
     """``empuje`` con la presión ``indice`` (0 cabeza, 1 base) cambiada a ``presion``
     (sin signo; ``None`` es cero), del lado del suelo que ya tenía (o a la derecha si
     no tenía). ``None`` si queda sin empuje."""
@@ -2336,14 +2455,16 @@ class TablaFisico(QAbstractTableModel):
     def fila_de_id(self, id: int) -> int | None:
         return next((k for k, el in enumerate(self._filas) if el["id"] == id), None)
 
-    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self._filas)
 
-    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: B008
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self.columnas)
 
-    def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
-        if rol == Qt.DisplayRole and orientacion == Qt.Horizontal:
+    def headerData(
+        self, seccion: int, orientacion: Qt.Orientation, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
+        if rol == Qt.ItemDataRole.DisplayRole and orientacion == Qt.Orientation.Horizontal:
             return self.columnas[seccion].encabezado(self._mf.longitud)
         return None
 
@@ -2419,44 +2540,47 @@ class TablaFisico(QAbstractTableModel):
             return texto_exacto(v)
         return str(v)
 
-    def data(self, indice: QModelIndex, rol=Qt.DisplayRole):
+    def data(
+        self, indice: QModelIndex | QPersistentModelIndex, rol: int = Qt.ItemDataRole.DisplayRole
+    ) -> object:
         if not indice.isValid():
             return None
         el, col = self._filas[indice.row()], self.columnas[indice.column()]
-        if rol == Qt.EditRole:
+        if rol == Qt.ItemDataRole.EditRole:
             return self._texto(el, col)
-        if rol == Qt.TextAlignmentRole and col.tipo in (*TIPOS_NUMERO, "id"):
-            return int(Qt.AlignRight | Qt.AlignVCenter)
-        if rol == Qt.ForegroundRole and col.tipo == "id":
+        if rol == Qt.ItemDataRole.TextAlignmentRole and col.tipo in (*TIPOS_NUMERO, "id"):
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == Qt.ItemDataRole.ForegroundRole and col.tipo == "id":
             return QColor(estilo.TEXTO_3)
         if col.clave == "nombre" and not el.get("nombre"):
             # Sin nombre propio se la reconoce por su código (V105), en gris.
-            if rol == Qt.DisplayRole:
+            if rol == Qt.ItemDataRole.DisplayRole:
                 return nombre_elemento(self.lista, el)
-            return QColor(estilo.TEXTO_3) if rol == Qt.ForegroundRole else None
+            return QColor(estilo.TEXTO_3) if rol == Qt.ItemDataRole.ForegroundRole else None
         if col.tipo == "punto":
             cruce = self._cruces.nombre(el[col.clave])
-            if rol == Qt.DisplayRole:
+            if rol == Qt.ItemDataRole.DisplayRole:
                 return cruce or texto_punto(el[col.clave])
-            if rol == Qt.ToolTipRole:
+            if rol == Qt.ItemDataRole.ToolTipRole:
                 donde = f"{texto_punto(el[col.clave])} {self._mf.longitud}"
                 return f"{cruce} · {donde}" if cruce else donde
             return None
         heredada = self._heredada(el, col)
         if heredada is not None:
-            if rol == Qt.DisplayRole:
+            if rol == Qt.ItemDataRole.DisplayRole:
                 return _corto(heredada)
-            if rol == Qt.ForegroundRole:
+            if rol == Qt.ItemDataRole.ForegroundRole:
                 return QColor(estilo.TEXTO_3)
-            if rol == Qt.ToolTipRole:
+            if rol == Qt.ItemDataRole.ToolTipRole:
                 return (
                     "Toma la de su destino o la del piso. Escribí un valor para que la losa "
                     "tenga la suya."
                 )
-        elif rol == Qt.DisplayRole:
+        elif rol == Qt.ItemDataRole.DisplayRole:
             v = el.get(col.clave)
-            corto = col.tipo in ("num", "valor_fin") and v is not None
-            return _corto(v) if corto else self._texto(el, col)
+            if col.tipo in ("num", "valor_fin") and v is not None:
+                return _corto(v)
+            return self._texto(el, col)
         return None
 
     def planilla(self, elementos: list[dict]) -> tuple[list[str], list[list]]:
@@ -2541,16 +2665,16 @@ class TablaFisico(QAbstractTableModel):
         # con la misma regla que el reparto (:func:`nervi.reparto.cargas_losa`).
         return self._mf.cargas_losa(el["id"])[col.clave]
 
-    def flags(self, indice: QModelIndex):
-        base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+    def flags(self, indice: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
+        base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         col = self.columnas[indice.column()]
         if col.tipo in SOLO_LECTURA:
             return base
         if col.tipo == "valor_fin" and forma_carga(self._filas[indice.row()]) != "lineal":
             return base  # solo la carga lineal cambia a lo largo
-        return base | Qt.ItemIsEditable
+        return base | Qt.ItemFlag.ItemIsEditable
 
-    def valor(self, col: Col, el: dict, texto):
+    def valor(self, col: Col, el: dict, texto: object) -> Any:
         """Convierte lo escrito en el valor de ``fisico.json`` (``None`` = quitar)."""
         texto = str(texto if texto is not None else "").strip()
         if col.tipo == "par":
@@ -2621,8 +2745,13 @@ class TablaFisico(QAbstractTableModel):
             return _numero(texto)
         return texto
 
-    def setData(self, indice: QModelIndex, valor, rol=Qt.EditRole) -> bool:
-        if not indice.isValid() or rol != Qt.EditRole:
+    def setData(
+        self,
+        indice: QModelIndex | QPersistentModelIndex,
+        valor: object,
+        rol: int = Qt.ItemDataRole.EditRole,
+    ) -> bool:
+        if not indice.isValid() or rol != Qt.ItemDataRole.EditRole:
             return False
         el, col = self._filas[indice.row()], self.columnas[indice.column()]
         try:
@@ -2649,8 +2778,15 @@ class TablaFisico(QAbstractTableModel):
 class _DelegadoOpciones(QStyledItemDelegate):
     """Desplegable para las columnas de opciones y referencias (piso, sección, material)."""
 
-    def createEditor(self, padre, opcion, indice):
-        modelo: TablaFisico = indice.model()
+    def createEditor(
+        self,
+        padre: QWidget,
+        opcion: QStyleOptionViewItem,
+        indice: QModelIndex | QPersistentModelIndex,
+    ) -> QWidget:
+        modelo = indice.model()
+        if not isinstance(modelo, TablaFisico):
+            raise TypeError("El delegado de opciones va sobre una TablaFisico")
         col = modelo.columnas[indice.column()]
         opciones = modelo.opciones(col)
         if not opciones:
@@ -2659,15 +2795,20 @@ class _DelegadoOpciones(QStyledItemDelegate):
         combo.addItems(opciones)
         return combo
 
-    def setEditorData(self, editor, indice):
+    def setEditorData(self, editor: QWidget, indice: QModelIndex | QPersistentModelIndex) -> None:
         if isinstance(editor, QComboBox):
-            editor.setCurrentText(indice.data(Qt.EditRole))
+            editor.setCurrentText(indice.data(Qt.ItemDataRole.EditRole))
         else:
             super().setEditorData(editor, indice)
 
-    def setModelData(self, editor, modelo, indice):
+    def setModelData(
+        self,
+        editor: QWidget,
+        modelo: QAbstractItemModel,
+        indice: QModelIndex | QPersistentModelIndex,
+    ) -> None:
         if isinstance(editor, QComboBox):
-            modelo.setData(indice, editor.currentText(), Qt.EditRole)
+            modelo.setData(indice, editor.currentText(), Qt.ItemDataRole.EditRole)
         else:
             super().setModelData(editor, modelo, indice)
 
@@ -2686,15 +2827,15 @@ class EditorFisico(QWidget):
         self.tabla.setModel(self.modelo)
         self.tabla.setItemDelegate(_DelegadoOpciones(self.tabla))
         self.tabla.verticalHeader().hide()
-        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tabla.setColumnHidden(0, True)  # el Id es interno: se reconoce por el nombre
-        self.tabla.setSelectionBehavior(QTableView.SelectRows)
+        self.tabla.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         # Varias filas con Shift o Ctrl (Idea 5, M1): son la misma elección que la planta.
-        self.tabla.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tabla.clicked.connect(self._fila_elegida)
         self._sincronizando = False
         self.tabla.selectionModel().selectionChanged.connect(self._filas_elegidas)
-        self.lbl_info = QLabel(objectName="tenue")
+        self.lbl_info = estilo.nombrado(QLabel(), "tenue")
         botones = QHBoxLayout()
         botones.setContentsMargins(0, 0, 0, 0)
         botones.setSpacing(4)
@@ -2707,7 +2848,7 @@ class EditorFisico(QWidget):
             ("quitar", "Eliminar las filas elegidas", self.eliminar),
             ("exportar", "Exportar las tablas a planilla", lambda: self.exportar.emit()),
         ):
-            b = QToolButton(objectName="boton_tabla")
+            b = estilo.nombrado(QToolButton(), "boton_tabla")
             b.setProperty("icono", icono)
             b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
             b.setIconSize(QSize(16, 16))
@@ -2732,10 +2873,10 @@ class EditorFisico(QWidget):
             self.lbl_info.setText(f"{nombre} · {n} {TITULOS[self.lista].lower()}")
         else:
             self.lbl_info.setText(f"{n} {TITULOS[self.lista].lower()}")
-        filas = [
+        de_id = [
             self.modelo.fila_de_id(id) for lista, id in self.estado.elegidos if lista == self.lista
         ]
-        filas = [f for f in filas if f is not None]
+        filas = [f for f in de_id if f is not None]
         sel = self.tabla.selectionModel()
         if sorted(filas) != sorted(i.row() for i in sel.selectedRows()):
             self._sincronizando = True
@@ -2744,7 +2885,8 @@ class EditorFisico(QWidget):
                 for f in filas:
                     sel.select(
                         self.modelo.index(f, 1),
-                        QItemSelectionModel.Select | QItemSelectionModel.Rows,
+                        QItemSelectionModel.SelectionFlag.Select
+                        | QItemSelectionModel.SelectionFlag.Rows,
                     )
                 if filas:
                     self.tabla.scrollTo(self.modelo.index(filas[-1], 1))
@@ -2848,19 +2990,22 @@ def nuevo_elemento(mf: ModeloFisico, lista: str, piso: int | None) -> int:
         # Una carga permanente de 10 kN en el origen, para escribir sus datos.
         return mf.agregar_carga(piso, "permanente", 10.0, punto=(0.0, 0.0))
     abajo = mf.piso_de_abajo(piso)
+    sin_abajo = (
+        "Las columnas y los muros llegan a un piso desde el de abajo: elegí un piso más alto"
+    )
     if lista in ("columnas", "muros") and abajo is None:
-        raise ValueError(
-            "Las columnas y los muros llegan a un piso desde el de abajo: elegí un piso más alto"
-        )
+        raise ValueError(sin_abajo)
     h25 = _hormigon(mf)
-    if lista == "columnas":
-        return mf.agregar_columna((0.0, 0.0), abajo, piso, _seccion(mf, 300.0, 300.0), h25)
     if lista == "vigas":
         return mf.agregar_viga(piso, (0.0, 0.0), (5.0, 0.0), _seccion(mf, 200.0, 400.0), h25)
     if lista == "losas":
         return mf.agregar_losa(piso, [(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)], 120.0, h25)
     if lista == "huecos":
         return mf.agregar_hueco(piso, [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)])
+    if abajo is None:  # solo con una lista desconocida: el muro tampoco tiene de dónde salir
+        raise ValueError(sin_abajo)
+    if lista == "columnas":
+        return mf.agregar_columna((0.0, 0.0), abajo, piso, _seccion(mf, 300.0, 300.0), h25)
     return mf.agregar_muro((0.0, 0.0), (5.0, 0.0), abajo, piso, 200.0, h25)
 
 
@@ -2914,7 +3059,7 @@ class TablasEdificio(QTabWidget):
         self.revision.contado.connect(
             lambda n: self.setTabText(self.indexOf(self.revision), titulo(n))
         )
-        self.setCornerWidget(self.revision.esquina, Qt.TopRightCorner)
+        self.setCornerWidget(self.revision.esquina, Qt.Corner.TopRightCorner)
         self.revision.esquina.hide()
         #: Predimensionado (C8, U11): propuestas con casilla, solo en Modelo.
         self.predim = PanelPredimensionado(estado)
@@ -2926,8 +3071,12 @@ class TablasEdificio(QTabWidget):
         estado.cambiado.connect(self._seguir_eleccion)
         self._ver_pestanas()
 
-    def eventFilter(self, objeto, evento) -> bool:
-        if evento.type() == QEvent.MouseButtonPress and objeto is self.tabBar():
+    def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
+        if (
+            evento.type() == QEvent.Type.MouseButtonPress
+            and isinstance(evento, QMouseEvent)
+            and objeto is self.tabBar()
+        ):
             i = self.tabBar().tabAt(evento.position().toPoint())
             if i >= 0 and i == self.indexOf(self.mas):
                 r = self.tabBar().tabRect(i)
@@ -3003,6 +3152,8 @@ class TablasEdificio(QTabWidget):
         """Modelo (``cargas`` falso): todas las tablas, sin las columnas de cargas.
         Cargas: solo Pisos y Losas, con sus cargas y lo justo para reconocer la fila."""
         from .etapas import CARGAS, COLUMNAS_EN_CARGAS, MODELO, TABLAS_EDIFICIO
+        from .predimensionado import PanelPredimensionado
+        from .revision import PanelRevision
 
         visibles = self._visibles = TABLAS_EDIFICIO[CARGAS if cargas else MODELO]
         for lista in self.ORDEN:
@@ -3016,7 +3167,9 @@ class TablasEdificio(QTabWidget):
                     oculta = col.clave in COLUMNAS_CARGA
                 oculta = oculta or col.tipo == "id"
                 vista.setColumnHidden(c, oculta)
-        if self.currentWidget().lista not in visibles:
+        actual = self.currentWidget()
+        paginas = (EditorFisico, PanelRevision, PanelPredimensionado)
+        if not isinstance(actual, paginas) or actual.lista not in visibles:
             self.mostrar(visibles[-1] if cargas else visibles[0])
         self._ver_pestanas()
 
@@ -3030,7 +3183,7 @@ class FiltroElementos(QFrame):
     (22/12/2026; antes ocupaba el pie de Propiedades)."""
 
     def __init__(self, estado: EstadoEdificio, parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.Popup)
+        super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("emergente")
         self.estado = estado
         #: Lo elegido: se conserva al cerrarlo.
@@ -3039,7 +3192,7 @@ class FiltroElementos(QFrame):
         self.combo_filtro: QComboBox | None = None
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
-        capa.addWidget(QLabel("ELEGIR POR FILTRO", objectName="seccion"))
+        capa.addWidget(estilo.nombrado(QLabel("ELEGIR POR FILTRO"), "seccion"))
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(12)
         self.form.setVerticalSpacing(6)
@@ -3067,12 +3220,13 @@ class FiltroElementos(QFrame):
         while self.form.rowCount():
             vieja = self.form.takeRow(0)
             for item in (vieja.labelItem, vieja.fieldItem):
-                if item is not None and item.widget() is not None:
-                    item.widget().hide()
-                    item.widget().deleteLater()
+                w = item.widget() if item is not None else None
+                if w is not None:
+                    w.hide()
+                    w.deleteLater()
         mf, f = self.estado.modelo(), self.filtro
 
-        def combo(opciones: list[tuple[str, object]], actual, clave: str) -> QComboBox:
+        def combo(opciones: Sequence[tuple[str, object]], actual: object, clave: str) -> QComboBox:
             c = QComboBox()
             for texto, dato in opciones:
                 c.addItem(texto, dato)
@@ -3121,7 +3275,8 @@ class PropiedadesEdificio(QWidget):
     """Datos del elemento elegido, editables; sin elección, los del piso que se ve."""
 
     def __init__(self, estado: EstadoEdificio) -> None:
-        super().__init__(objectName="panel")
+        super().__init__()
+        self.setObjectName("panel")
         self.estado = estado
         #: ``"modelo"`` (geometría editable), ``"cargas"`` (solo cargas editables) o
         #: ``"lectura"`` (Cálculo y Dimensionamiento: nada se edita).
@@ -3134,15 +3289,15 @@ class PropiedadesEdificio(QWidget):
         capa = QVBoxLayout(self)
         capa.setContentsMargins(14, 12, 14, 12)
         capa.setSpacing(8)
-        self.lbl_tipo = QLabel(objectName="seccion")
-        self.lbl_nombre = QLabel(objectName="titulo")
+        self.lbl_tipo = estilo.nombrado(QLabel(), "seccion")
+        self.lbl_nombre = estilo.nombrado(QLabel(), "titulo")
         self.lbl_nombre.setStyleSheet("font-size: 12pt;")
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(12)
         self.form.setVerticalSpacing(6)
-        self.lbl_nota = QLabel(objectName="tenue")
+        self.lbl_nota = estilo.nombrado(QLabel(), "tenue")
         self.lbl_nota.setWordWrap(True)
-        self.lbl_error = QLabel(objectName="aviso")
+        self.lbl_error = estilo.nombrado(QLabel(), "aviso")
         self.lbl_error.setWordWrap(True)
         self.lbl_error.hide()
         for w in (self.lbl_tipo, self.lbl_nombre):
@@ -3166,9 +3321,10 @@ class PropiedadesEdificio(QWidget):
         while self.form.rowCount():
             fila = self.form.takeRow(0)
             for item in (fila.labelItem, fila.fieldItem):
-                if item is not None and item.widget() is not None:
-                    item.widget().hide()
-                    item.widget().deleteLater()
+                w = item.widget() if item is not None else None
+                if w is not None:
+                    w.hide()
+                    w.deleteLater()
         self.lbl_nota.setText("")
 
     def poner_etapa(self, etapa: str) -> None:
@@ -3288,12 +3444,18 @@ class PropiedadesEdificio(QWidget):
             self.lbl_nota.setText("Los cambios se deshacen con Ctrl+Z.")
 
     # -- vínculos y extremos (U5) ---------------------------------------------------
-    def _segmentado(self, opciones, actual, al_elegir) -> QWidget:
+    def _segmentado(
+        self,
+        opciones: Iterable[tuple[_V, str, str]],
+        actual: _V,
+        al_elegir: Callable[[_V], object],
+    ) -> QWidget:
         """Botones segmentados con ícono y nombre (como el vínculo de la ventana
         Columna): ``opciones`` es ``[(valor, nombre, ícono)]``."""
         botones = []
         for valor, nombre, icono in opciones:
-            b = QPushButton(nombre, objectName="segmento", checkable=True)
+            b = estilo.nombrado(QPushButton(nombre), "segmento")
+            b.setCheckable(True)
             b.setIcon(iconos.qicon(icono, estilo.actual, 16, self.devicePixelRatioF()))
             b.setToolTip(nombre)
             b.setAccessibleName(nombre)
@@ -3361,14 +3523,14 @@ class PropiedadesEdificio(QWidget):
         for k, (simbolo, unidad) in enumerate(RESORTES):
             campo = QLineEdit(texto_exacto(resortes[k]) if resortes else "")
             campo.setPlaceholderText("0")
-            campo.setAlignment(Qt.AlignRight)
+            campo.setAlignment(Qt.AlignmentFlag.AlignRight)
             campo.setAccessibleName(f"Resorte {simbolo} [{unidad}]")
             campo.setToolTip(f"Rigidez {simbolo} en ejes globales, en {unidad}")
             campo.editingFinished.connect(aplicar)
             campos.append(campo)
             g.addWidget(QLabel(simbolo), k, 0)
             g.addWidget(campo, k, 1)
-            g.addWidget(QLabel(unidad, objectName="tenue"), k, 2)
+            g.addWidget(estilo.nombrado(QLabel(unidad), "tenue"), k, 2)
         g.setColumnStretch(1, 1)
         self.form.addRow(caja)
         self._nota(
@@ -3421,7 +3583,7 @@ class PropiedadesEdificio(QWidget):
             control = self._segmentado(
                 opciones,
                 bool(datos.get(clave)),
-                lambda a, c=clave, t=texto: poner(c, a, t),
+                partial(poner, clave, texto=texto),
             )
             self.form.addRow(QLabel(etiqueta))
             self.form.addRow(control)
@@ -3512,13 +3674,13 @@ class PropiedadesEdificio(QWidget):
         else:
             self.lbl_nota.setText("Cambia todos a la vez; se deshace con un Ctrl+Z.")
 
-    def _control_varios(self, mf: ModeloFisico, lista: str, todos: list[dict], col: Col):
+    def _control_varios(self, mf: ModeloFisico, lista: str, todos: list[dict], col: Col) -> QWidget:
         modelo = _TablaSuelta(self.estado, lista, mf)
         textos = {modelo._texto(d, col) for d in todos}
         comun = textos.pop() if len(textos) == 1 else None
         ids = [d["id"] for d in todos]
 
-        def aplicar(valor) -> None:
+        def aplicar(valor: object) -> None:
             try:
                 nuevo = modelo.valor(col, todos[0], valor)
             except ValueError as e:
@@ -3538,16 +3700,19 @@ class PropiedadesEdificio(QWidget):
                 combo.addItem(VARIOS)
             combo.addItems(opciones)
             combo.setCurrentText(comun if comun is not None else VARIOS)
-            combo.activated.connect(
-                lambda _k: combo.currentText() != VARIOS and aplicar(combo.currentText())
-            )
+
+            def elegido(_k: int) -> None:
+                if combo.currentText() != VARIOS:
+                    aplicar(combo.currentText())
+
+            combo.activated.connect(elegido)
             return combo
         campo = QLineEdit(comun or "")
         if comun is None:
             campo.setPlaceholderText(VARIOS)
         campo.setProperty("clave", col.clave)
         if col.tipo in TIPOS_NUMERO:
-            campo.setAlignment(Qt.AlignRight)
+            campo.setAlignment(Qt.AlignmentFlag.AlignRight)
 
         def terminado() -> None:
             if comun is None and not campo.text().strip():
@@ -3558,7 +3723,7 @@ class PropiedadesEdificio(QWidget):
         return campo
 
     def _titulo_seccion(self, texto: str) -> None:
-        etiqueta = QLabel(texto.upper(), objectName="seccion")
+        etiqueta = estilo.nombrado(QLabel(texto.upper()), "seccion")
         etiqueta.setContentsMargins(0, 8, 0, 0)
         self.form.addRow(etiqueta)
 
@@ -3573,7 +3738,7 @@ class PropiedadesEdificio(QWidget):
         r = self.estado.reparto()
         if losa["id"] not in r.repartidas:
             aviso = next((a for a in r.avisos if a.losa == losa["id"]), None)
-            texto = QLabel(aviso.texto if aviso else "Sin repartir", objectName="aviso")
+            texto = estilo.nombrado(QLabel(aviso.texto if aviso else "Sin repartir"), "aviso")
             texto.setWordWrap(True)
             self.form.addRow(texto)
 
@@ -3607,7 +3772,7 @@ class PropiedadesEdificio(QWidget):
                 h.setContentsMargins(0, 0, 0, 0)
                 h.setSpacing(6)
                 h.addWidget(control)
-                h.addWidget(QLabel(unidad, objectName="tenue"))
+                h.addWidget(estilo.nombrado(QLabel(unidad), "tenue"))
                 h.addStretch()
                 control = caja
             self.form.addRow(titulo, control)
@@ -3658,7 +3823,7 @@ class PropiedadesEdificio(QWidget):
         self._titulo_seccion("Cargas que recibe")
         puntuales = r.puntuales_de(apoyo)
         if not r.de(apoyo) and not puntuales:
-            self.form.addRow(QLabel("No recibe cargas de losas.", objectName="tenue"))
+            self.form.addRow(estilo.nombrado(QLabel("No recibe cargas de losas."), "tenue"))
             return
         el = mf.elemento(*apoyo)
         largo = math.dist(el["p1"], el["p2"])
@@ -3679,7 +3844,7 @@ class PropiedadesEdificio(QWidget):
         g.setHorizontalSpacing(10)
         g.setVerticalSpacing(3)
         for k, titulo in enumerate(("", "kN", "máx kN/m")):
-            g.addWidget(QLabel(titulo, objectName="tenue"), 0, k, Qt.AlignRight)
+            g.addWidget(estilo.nombrado(QLabel(titulo), "tenue"), 0, k, Qt.AlignmentFlag.AlignRight)
         for fila, c in enumerate((*casos_con_carga(r), "total"), start=1):
             qmax = max((q for _, q in diagrama(r, apoyo, c)), default=0.0)
             celdas = (
@@ -3691,7 +3856,12 @@ class PropiedadesEdificio(QWidget):
                 etiqueta = QLabel(texto)
                 if c == caso:
                     etiqueta.setStyleSheet(f"color: {estilo.ACENTO}; font-weight: 600;")
-                g.addWidget(etiqueta, fila, k, Qt.AlignLeft if k == 0 else Qt.AlignRight)
+                g.addWidget(
+                    etiqueta,
+                    fila,
+                    k,
+                    Qt.AlignmentFlag.AlignLeft if k == 0 else Qt.AlignmentFlag.AlignRight,
+                )
         self.form.addRow(tabla)
         area = r.area_tributaria(apoyo)
         self.form.addRow("Área tributaria", QLabel(f"{rotulos.coma(area, 2)} {mf.longitud}²"))
@@ -3749,7 +3919,7 @@ class PropiedadesEdificio(QWidget):
         self.lbl_nota.setText("Hacé clic en una losa, una viga o un muro para ver sus cargas.")
 
     def _nota(self, texto: str) -> None:
-        nota = QLabel(texto, objectName="tenue")
+        nota = estilo.nombrado(QLabel(texto), "tenue")
         nota.setWordWrap(True)
         self.form.addRow(nota)
 
@@ -3771,12 +3941,12 @@ class PropiedadesEdificio(QWidget):
         campo.setFixedWidth(56)
         campo.setAccessibleName(f"{nombre} ({simbolo})")
         h.addWidget(campo)
-        medida = QLabel(unidad, objectName="tenue")
+        medida = estilo.nombrado(QLabel(unidad), "tenue")
         medida.setContentsMargins(3, 0, 0, 0)
         h.addWidget(medida)
         h.addStretch()
         if cita and tipo not in ("W", "H"):  # el viento y el empuje la llevan en su título
-            articulo = QLabel(cita, objectName="tenue")
+            articulo = estilo.nombrado(QLabel(cita), "tenue")
             articulo.setStyleSheet("font-size: 8pt;")
             h.addWidget(articulo)
         caja.setToolTip(ayuda)
@@ -3816,8 +3986,8 @@ class PropiedadesEdificio(QWidget):
         campo.setToolTip("Escribí x ; y o el cruce de dos ejes, por ejemplo A-1")
         if not cruce:
             return
-        etiqueta = QLabel(cruce, campo, objectName="tenue")
-        etiqueta.setAttribute(Qt.WA_TransparentForMouseEvents)
+        etiqueta = estilo.nombrado(QLabel(cruce, campo), "tenue")
+        etiqueta.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         ancho = etiqueta.sizeHint().width()
         etiqueta.setGeometry(8, 0, ancho, campo.sizeHint().height())
         campo.setTextMargins(ancho + 6, 0, 0, 0)
@@ -3847,7 +4017,7 @@ class PropiedadesEdificio(QWidget):
         modelo = _TablaSuelta(self.estado, lista, mf)
         texto = modelo._texto(datos, col)
 
-        def aplicar(valor) -> None:
+        def aplicar(valor: object) -> None:
             try:
                 nuevo = modelo.valor(col, datos, valor)
             except ValueError as e:
@@ -3868,7 +4038,7 @@ class PropiedadesEdificio(QWidget):
         campo = QLineEdit(texto)
         campo.setProperty("clave", col.clave)
         if col.tipo in TIPOS_NUMERO:
-            campo.setAlignment(Qt.AlignRight)
+            campo.setAlignment(Qt.AlignmentFlag.AlignRight)
         campo.editingFinished.connect(lambda: aplicar(campo.text()))
         return campo
 
@@ -3882,7 +4052,7 @@ def con_unidad(control: QWidget, unidad: str) -> QWidget:
     h.setContentsMargins(0, 0, 0, 0)
     h.setSpacing(6)
     h.addWidget(control, 1)
-    h.addWidget(QLabel(unidad, objectName="tenue"))
+    h.addWidget(estilo.nombrado(QLabel(unidad), "tenue"))
     return caja
 
 
@@ -3894,7 +4064,7 @@ def _flecha(p: QPainter, a: QPointF, b: QPointF, color: QColor, ancho: float, pu
     if largo == 0:
         return
     ux, uy = (b.x() - a.x()) / largo, (b.y() - a.y()) / largo
-    p.setPen(Qt.NoPen)
+    p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(color)
     base = QPointF(b.x() - punta * ux, b.y() - punta * uy)
     lado = QPointF(0.4 * punta * uy, -0.4 * punta * ux)
@@ -3907,7 +4077,7 @@ def _centro_de_masa(p: QPainter, c: QPointF, r: float) -> None:
     p.setPen(QPen(QColor(estilo.TEXTO), 1.2))
     p.setBrush(QColor(estilo.PANEL))
     p.drawEllipse(caja)
-    p.setPen(Qt.NoPen)
+    p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(estilo.TEXTO))
     p.drawPie(caja, 0, 90 * 16)
     p.drawPie(caja, 180 * 16, 90 * 16)
@@ -3925,7 +4095,7 @@ def _rotulo(
     p.setBrush(QColor(estilo.PANEL))
     p.drawRoundedRect(r, 3, 3)
     p.setPen(QColor(estilo.TEXTO))
-    p.drawText(r, Qt.AlignCenter, texto)
+    p.drawText(r, Qt.AlignmentFlag.AlignCenter, texto)
     p.setFont(anterior)
 
 
@@ -3939,9 +4109,9 @@ class DiagramaEmpuje(QWidget):
         self.z_cabeza, self.z_base = z_cabeza, z_base
         self.setMinimumHeight(170)
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         texto = QColor(estilo.TEXTO)
         w, h = self.width(), self.height()
         x0, y0, y1 = w * 0.62, 14.0, h - 26.0
@@ -3982,7 +4152,7 @@ class DiagramaCarga(QWidget):
         puntos: list[tuple],
         largo: float,
         longitud: str,
-        fuerzas: list[tuple[float, float]] = (),
+        fuerzas: Sequence[tuple[float, float]] = (),
     ) -> None:
         super().__init__()
         self.puntos, self.largo, self.longitud = puntos, largo, longitud
@@ -3990,9 +4160,9 @@ class DiagramaCarga(QWidget):
         self.fuerzas = list(fuerzas)
         self.setMinimumHeight(124 if self.fuerzas else 96)
 
-    def paintEvent(self, _evento) -> None:
+    def paintEvent(self, _evento: QPaintEvent) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         f = QFont(self.font().family(), 8)
         p.setFont(f)
         # Con fuerzas concentradas, sus valores van en una franja debajo del máximo.
@@ -4023,16 +4193,18 @@ class DiagramaCarga(QWidget):
             p.setPen(QColor(estilo.TEXTO))
             texto = f"{_kn(fuerza)} kN"
             if x + 70 > der:
-                p.drawText(QRectF(x - 74, y - 6, 70, 14), Qt.AlignRight, texto)
+                p.drawText(QRectF(x - 74, y - 6, 70, 14), Qt.AlignmentFlag.AlignRight, texto)
             else:
-                p.drawText(QRectF(x + 4, y - 6, 70, 14), Qt.AlignLeft, texto)
+                p.drawText(QRectF(x + 4, y - 6, 70, 14), Qt.AlignmentFlag.AlignLeft, texto)
         # La viga y sus extremos.
         p.setPen(QPen(QColor(estilo.ESTRUCTURA), 2))
         p.drawLine(QPointF(izq, abajo), QPointF(der, abajo))
         p.setPen(QColor(estilo.TEXTO_3))
-        p.drawText(QRectF(izq, abajo + 2, 60, 14), Qt.AlignLeft, "0")
+        p.drawText(QRectF(izq, abajo + 2, 60, 14), Qt.AlignmentFlag.AlignLeft, "0")
         p.drawText(
-            QRectF(der - 80, abajo + 2, 80, 14), Qt.AlignRight, f"{_n(self.largo)} {self.longitud}"
+            QRectF(der - 80, abajo + 2, 80, 14),
+            Qt.AlignmentFlag.AlignRight,
+            f"{_n(self.largo)} {self.longitud}",
         )
         if not self.puntos:
             return
@@ -4041,7 +4213,7 @@ class DiagramaCarga(QWidget):
         p.setPen(QColor(estilo.ACENTO))
         p.drawText(
             QRectF(cima.x() - 60, arriba - franja - 17, 120, 14),
-            Qt.AlignCenter,
+            Qt.AlignmentFlag.AlignCenter,
             f"{_kn(q_max, 2)} kN/m",
         )
 
@@ -4071,14 +4243,14 @@ class _TablaSuelta(TablaFisico):
 # --- Gestor de plantas ------------------------------------------------------------------
 
 
-def _caja(titulo: str, contenido) -> QWidget:
+def _caja(titulo: str, contenido: QLayout) -> QWidget:
     w = QWidget()
     c = QVBoxLayout(w)
     c.setContentsMargins(0, 0, 0, 0)
     c.setSpacing(6)
-    c.addWidget(QLabel(titulo.upper(), objectName="seccion"))
-    caja = QWidget(objectName="caja_ajustes")
-    caja.setAttribute(Qt.WA_StyledBackground)
+    c.addWidget(estilo.nombrado(QLabel(titulo.upper()), "seccion"))
+    caja = estilo.nombrado(QWidget(), "caja_ajustes")
+    caja.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     kc = QVBoxLayout(caja)
     kc.setContentsMargins(14, 12, 14, 12)
     kc.addLayout(contenido)
@@ -4102,12 +4274,12 @@ class GestorPlantas(QDialog):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        cabecera = QWidget(objectName="barra")
-        cabecera.setAttribute(Qt.WA_StyledBackground)
+        cabecera = estilo.nombrado(QWidget(), "barra")
+        cabecera.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         c = QHBoxLayout(cabecera)
         c.setContentsMargins(16, 10, 16, 10)
-        c.addWidget(QLabel("Plantas", objectName="titulo"))
-        c.addWidget(QLabel(estado.sesion.titulo, objectName="tenue"))
+        c.addWidget(estilo.nombrado(QLabel("Plantas"), "titulo"))
+        c.addWidget(estilo.nombrado(QLabel(estado.sesion.titulo), "tenue"))
         c.addStretch()
         raiz.addWidget(cabecera)
 
@@ -4117,9 +4289,8 @@ class GestorPlantas(QDialog):
         izq = QVBoxLayout()
         izq.setSpacing(8)
         izq.addWidget(
-            QLabel(
-                "De arriba hacia abajo. El nivel es la cara superior de la losa.",
-                objectName="tenue",
+            estilo.nombrado(
+                QLabel("De arriba hacia abajo. El nivel es la cara superior de la losa."), "tenue"
             )
         )
         self.tabla = QTableWidget(0, 4)
@@ -4132,19 +4303,19 @@ class GestorPlantas(QDialog):
             ]
         )
         self.tabla.verticalHeader().hide()
-        self.tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.tabla.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         cab = self.tabla.horizontalHeader()
-        cab.setSectionResizeMode(0, QHeaderView.Stretch)
+        cab.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for j in (1, 2, 3):
-            cab.setSectionResizeMode(j, QHeaderView.ResizeToContents)
+            cab.setSectionResizeMode(j, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla.itemSelectionChanged.connect(self._elegida)
         izq.addWidget(self.tabla, 1)
         botones = QHBoxLayout()
         self.b_arriba = QPushButton("Agregar arriba")
         self.b_abajo = QPushButton("Agregar abajo")
-        self.b_quitar = QPushButton("Quitar planta", objectName="peligro")
+        self.b_quitar = estilo.nombrado(QPushButton("Quitar planta"), "peligro")
         self.b_arriba.clicked.connect(lambda: self.agregar(arriba=True))
         self.b_abajo.clicked.connect(lambda: self.agregar(arriba=False))
         self.b_quitar.clicked.connect(self.quitar)
@@ -4195,15 +4366,17 @@ class GestorPlantas(QDialog):
         self.caja_destinos.setHorizontalSpacing(14)
         g.addLayout(self.caja_destinos, 3, 1, 1, 3)
         self.c_destinos: dict[int, QCheckBox] = {}
-        nota = QLabel(
-            "Las columnas y los muros copiados van del piso de abajo al de destino. Lo que "
-            "ya hay en el destino se conserva.",
-            objectName="tenue",
+        nota = estilo.nombrado(
+            QLabel(
+                "Las columnas y los muros copiados van del piso de abajo al de destino. Lo que "
+                "ya hay en el destino se conserva."
+            ),
+            "tenue",
         )
         nota.setWordWrap(True)
         g.addWidget(nota, 4, 0, 1, 4)
         fila = QHBoxLayout()
-        self.lbl_copia = QLabel(objectName="tenue")
+        self.lbl_copia = estilo.nombrado(QLabel(), "tenue")
         fila.addWidget(self.lbl_copia)
         fila.addStretch()
         self.b_copiar = QPushButton("Copiar")
@@ -4211,7 +4384,7 @@ class GestorPlantas(QDialog):
         fila.addWidget(self.b_copiar)
         g.addLayout(fila, 5, 0, 1, 4)
         der.addWidget(_caja("Copiar elementos", g))
-        self.lbl_error = QLabel(objectName="aviso")
+        self.lbl_error = estilo.nombrado(QLabel(), "aviso")
         self.lbl_error.setWordWrap(True)
         self.lbl_error.hide()
         der.addWidget(self.lbl_error)
@@ -4219,18 +4392,18 @@ class GestorPlantas(QDialog):
         medio.addLayout(der, 2)
         raiz.addLayout(medio, 1)
 
-        pie = QWidget(objectName="pie_ajustes")
-        pie.setAttribute(Qt.WA_StyledBackground)
+        pie = estilo.nombrado(QWidget(), "pie_ajustes")
+        pie.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         p = QHBoxLayout(pie)
         p.setContentsMargins(16, 10, 16, 10)
         p.addWidget(
-            QLabel(
-                "Los cambios se aplican al aceptar y se deshacen con Ctrl+Z.", objectName="tenue"
+            estilo.nombrado(
+                QLabel("Los cambios se aplican al aceptar y se deshacen con Ctrl+Z."), "tenue"
             )
         )
         p.addStretch()
-        cancelar = QPushButton("Cancelar", objectName="fantasma")
-        aceptar = QPushButton("Aceptar", objectName="primario")
+        cancelar = estilo.nombrado(QPushButton("Cancelar"), "fantasma")
+        aceptar = estilo.nombrado(QPushButton("Aceptar"), "primario")
         cancelar.clicked.connect(self.reject)
         aceptar.clicked.connect(self.accept)
         p.addWidget(cancelar)
@@ -4268,7 +4441,9 @@ class GestorPlantas(QDialog):
             for j, v in enumerate(valores):
                 item = QTableWidgetItem(v)
                 if j:
-                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
                 self.tabla.setItem(k, j, item)
             if piso["id"] == self.elegida:
                 self.tabla.selectRow(k)
@@ -4287,16 +4462,17 @@ class GestorPlantas(QDialog):
         self._planta_elegida()
 
     def _planta_elegida(self) -> None:
-        hay = self.elegida is not None
+        elegida = self.elegida
+        hay = elegida is not None
         for w in (self.e_nombre, self.e_nivel, self.e_entrepiso, self.c_mover, self.b_quitar):
             w.setEnabled(hay)
-        if not hay:
+        if elegida is None:
             self.e_nombre.clear()
             return
-        piso = self.mf.elemento("pisos", self.elegida)
+        piso = self.mf.elemento("pisos", elegida)
         self.e_nombre.setText(piso["nombre"])
         self.e_nivel.setValue(piso["nivel"])
-        abajo = self.mf.piso_de_abajo(self.elegida)
+        abajo = self.mf.piso_de_abajo(elegida)
         self.e_entrepiso.setEnabled(abajo is not None)
         self.e_entrepiso.setValue(
             piso["nivel"] - self.mf.nivel(abajo) if abajo is not None else 0.01
@@ -4304,7 +4480,8 @@ class GestorPlantas(QDialog):
 
     def _destinos(self) -> None:
         while self.caja_destinos.count():
-            w = self.caja_destinos.takeAt(0).widget()
+            item = self.caja_destinos.takeAt(0)
+            w = item.widget() if item is not None else None
             if w is not None:
                 w.deleteLater()
         self.c_destinos.clear()
@@ -4330,7 +4507,7 @@ class GestorPlantas(QDialog):
             self._planta_elegida()
 
     # -- cambios ----------------------------------------------------------------------
-    def _probar(self, cambio: Callable[[ModeloFisico], object]) -> object:
+    def _probar(self, cambio: Callable[[ModeloFisico], _V]) -> _V | None:
         copia = ModeloFisico.desde_json(self.mf.a_json())
         try:
             resultado = cambio(copia)
@@ -4378,53 +4555,55 @@ class GestorPlantas(QDialog):
             self._llenar()
 
     def quitar(self) -> None:
-        if self.elegida is None:
+        elegida = self.elegida
+        if elegida is None:
             return
-        n = self.mf.elementos_en_piso(self.elegida) + sum(
+        n = self.mf.elementos_en_piso(elegida) + sum(
             1
             for lista in ("columnas", "muros")
             for el in self.mf.lista(lista)
-            if el["desde"] == self.elegida
+            if el["desde"] == elegida
         )
         if n and not self.confirmar(n):
             return
-        self._probar(lambda m: m.quitar_piso(self.elegida))
+        self._probar(lambda m: m.quitar_piso(elegida))
 
     def confirmar(self, n: int) -> bool:
+        if self.elegida is None:
+            raise LookupError("No hay planta elegida para quitar")
         nombre = self.mf.elemento("pisos", self.elegida)["nombre"]
         r = avisos.pregunta(
             self,
             "Quitar planta",
             f"{nombre} tiene {n} elementos que la usan. Se quitan junto con la planta. ¿Seguir?",
         )
-        return r == QMessageBox.Yes
+        return r == QMessageBox.StandardButton.Yes
 
     def _nombre(self) -> None:
         texto = self.e_nombre.text().strip()
-        if (
-            self.elegida is not None
-            and texto
-            and texto != self.mf.elemento("pisos", self.elegida)["nombre"]
-        ):
-            self._probar(lambda m: m.editar("pisos", self.elegida, nombre=texto))
+        elegida = self.elegida
+        if elegida is not None and texto and texto != self.mf.elemento("pisos", elegida)["nombre"]:
+            self._probar(lambda m: m.editar("pisos", elegida, nombre=texto))
 
     def _nivel(self) -> None:
-        if self.elegida is None or self.e_nivel.value() == self.mf.nivel(self.elegida):
+        elegida = self.elegida
+        if elegida is None or self.e_nivel.value() == self.mf.nivel(elegida):
             return
         valor, mover = self.e_nivel.value(), self.c_mover.isChecked()
-        self._probar(lambda m: m.cambiar_nivel(self.elegida, valor, mover_arriba=mover))
+        self._probar(lambda m: m.cambiar_nivel(elegida, valor, mover_arriba=mover))
 
     def _entrepiso(self) -> None:
-        if self.elegida is None:
+        elegida = self.elegida
+        if elegida is None:
             return
-        abajo = self.mf.piso_de_abajo(self.elegida)
+        abajo = self.mf.piso_de_abajo(elegida)
         if abajo is None:
             return
         nivel = self.mf.nivel(abajo) + self.e_entrepiso.value()
-        if nivel == self.mf.nivel(self.elegida):
+        if nivel == self.mf.nivel(elegida):
             return
         mover = self.c_mover.isChecked()
-        self._probar(lambda m: m.cambiar_nivel(self.elegida, nivel, mover_arriba=mover))
+        self._probar(lambda m: m.cambiar_nivel(elegida, nivel, mover_arriba=mover))
 
     def copiar(self) -> None:
         origen = self.c_origen.currentData()
